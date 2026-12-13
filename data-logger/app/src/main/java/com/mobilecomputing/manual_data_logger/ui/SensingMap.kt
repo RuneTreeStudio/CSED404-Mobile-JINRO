@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -86,6 +87,7 @@ fun SensingMap(
     val fix = state.fix
     val stale = isStale(fix)
     var following by remember { mutableStateOf(true) }
+    var legendOpen by remember { mutableStateOf(false) }
     val touching = remember { AtomicBoolean() }
 
     val onTap by rememberUpdatedState { latitude: Double, longitude: Double, tolerance: Double ->
@@ -151,7 +153,9 @@ fun SensingMap(
     Box(modifier.clipToBounds()) {
         AndroidView(modifier = Modifier.fillMaxSize(), factory = { mapView })
         Legend(
-            Modifier
+            open = legendOpen,
+            onToggle = { legendOpen = !legendOpen },
+            modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(8.dp)
         )
@@ -194,17 +198,22 @@ fun isStale(fix: Fix?): Boolean {
 }
 
 @Composable
-private fun Legend(modifier: Modifier) {
+private fun Legend(open: Boolean, onToggle: () -> Unit, modifier: Modifier) {
     Surface(
+        onClick = onToggle,
         modifier = modifier,
         shape = RoundedCornerShape(8.dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
     ) {
-        Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-            LegendRow(CURRENT_COLOR, "Actuel ou le plus proche")
-            LegendRow(VALIDATE_COLOR, "À valider")
-            LegendRow(CROSSING_COLOR, "Avec feu")
-            LegendRow(CROSSING_COLOR, "Feu probable", dashed = true)
+        if (open) {
+            Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                LegendRow(CURRENT_COLOR, "Actuel ou le plus proche")
+                LegendRow(VALIDATE_COLOR, "À valider")
+                LegendRow(CROSSING_COLOR, "Avec feu")
+                LegendRow(CROSSING_COLOR, "Feu probable", dashed = true)
+            }
+        } else {
+            Icon(Icons.Rounded.Info, contentDescription = "Légende", modifier = Modifier.padding(8.dp))
         }
     }
 }

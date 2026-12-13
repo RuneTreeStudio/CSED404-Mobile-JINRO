@@ -2,29 +2,44 @@ package com.mobilecomputing.manual_data_logger.ui
 
 import android.Manifest
 import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Dialpad
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
@@ -33,7 +48,6 @@ import com.google.accompanist.permissions.rememberMultiplePermissionsState
 import com.mobilecomputing.manual_data_logger.sensing.Match
 import com.mobilecomputing.manual_data_logger.sensing.Mode
 import com.mobilecomputing.manual_data_logger.sensing.SensingState
-import kotlin.math.roundToInt
 
 private val SESSION_PERMISSIONS = buildList {
     add(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -43,12 +57,15 @@ private val SESSION_PERMISSIONS = buildList {
     }
 }
 
-@OptIn(ExperimentalPermissionsApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun SensingScreen(viewModel: TrafficLightViewModel) {
     val state by viewModel.sensing.collectAsState()
-    val crossings by viewModel.crossings.collectAsState()
-    val lightLog by viewModel.lightLog.collectAsState()
+    if (state.running) SessionScreen(state, viewModel) else StartScreen(viewModel)
+}
+
+@OptIn(ExperimentalPermissionsApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun StartScreen(viewModel: TrafficLightViewModel) {
     val permissions = rememberMultiplePermissionsState(SESSION_PERMISSIONS) { results ->
         if (results[Manifest.permission.ACCESS_FINE_LOCATION] == true) viewModel.startSensing()
     }
@@ -59,9 +76,6 @@ fun SensingScreen(viewModel: TrafficLightViewModel) {
         topBar = {
             TopAppBar(
                 title = { Text("Suivi automatique", fontWeight = FontWeight.Bold) },
-                actions = {
-                    if (state.running) TextButton(onClick = viewModel::stopSensing) { Text("Arrêter") }
-                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -69,153 +83,179 @@ fun SensingScreen(viewModel: TrafficLightViewModel) {
             )
         }
     ) { innerPadding ->
-        if (state.running) {
-            LifecycleStartEffect(Unit) {
-                viewModel.setSensingWatched(true)
-                onStopOrDispose { viewModel.setSensingWatched(false) }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Text(
+                "Le suivi repère le passage piéton où vous êtes et celui vers lequel vous allez, " +
+                    "même écran éteint. Il s'arrête quand vous le décidez."
+            )
+            if (!locationGranted) {
+                Text("La position précise est nécessaire.", color = MaterialTheme.colorScheme.error)
             }
-            // Fixed shares, so the map does not jump each time the text below changes.
-            Column(
+            Button(
+                onClick = {
+                    // Asks again for whatever is missing; only location is required.
+                    if (permissions.allPermissionsGranted) viewModel.startSensing()
+                    else permissions.launchMultiplePermissionRequest()
+                },
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                SensingMap(
-                    state = state,
-                    crossings = crossings,
-                    onPick = viewModel::pickCrossing,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                )
+                    .fillMaxWidth()
+                    .height(64.dp)
+            ) { Text("Démarrer le suivi") }
+        }
+    }
+}
+
+@Composable
+private fun SessionScreen(state: SensingState, viewModel: TrafficLightViewModel) {
+    val crossings by viewModel.crossings.collectAsState()
+
+    LifecycleStartEffect(Unit) {
+        viewModel.setSensingWatched(true)
+        onStopOrDispose { viewModel.setSensingWatched(false) }
+    }
+    // The map gives up space to the panel rather than going under it, so the user stays in view.
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f)) {
+            SensingMap(
+                state = state,
+                crossings = crossings,
+                onPick = viewModel::pickCrossing,
+                modifier = Modifier.fillMaxSize()
+            )
+            FilledTonalButton(
+                onClick = viewModel::stopSensing,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+            ) { Text("Arrêter") }
+        }
+        EntryPanel(state, viewModel)
+    }
+}
+
+/** What the session is about, opening on tap to record the light. */
+@Composable
+private fun EntryPanel(state: SensingState, viewModel: TrafficLightViewModel) {
+    val lightLog by viewModel.lightLog.collectAsState()
+    val counterValue by viewModel.counterValue.collectAsState()
+    var open by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = open) { open = false }
+
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 8.dp) {
+        Column {
+            Banner(
+                state = state,
+                detail = state.detail(lightLog.numbers),
+                pendingCounter = counterValue,
+                open = open,
+                onClick = { open = !open }
+            )
+            Question(state, viewModel)
+            AnimatedVisibility(open) {
                 Column(
                     modifier = Modifier
-                        .weight(0.8f)
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                ) { SessionDetails(state, lightLog.numbers, viewModel) }
-                SignalButtons(viewModel, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
-            }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Text(
-                    "Le suivi repère le passage piéton où vous êtes et celui vers lequel vous allez, " +
-                        "même écran éteint. Il s'arrête quand vous le décidez."
-                )
-                if (!locationGranted) {
-                    Text("La position précise est nécessaire.", color = MaterialTheme.colorScheme.error)
+                        .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (state.matched != null) {
+                        Text(
+                            "Ce n'est pas le bon ? Touchez le bon passage sur la carte.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    EntryPad(counterValue, viewModel, onSubmitted = { open = false })
                 }
-                Button(
-                    onClick = {
-                        // Asks again for whatever is missing; only location is required.
-                        if (permissions.allPermissionsGranted) viewModel.startSensing()
-                        else permissions.launchMultiplePermissionRequest()
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(64.dp)
-                ) { Text("Démarrer le suivi") }
             }
         }
     }
 }
 
+/** Always two lines high, so the map above does not jump each time the text changes. */
 @Composable
-private fun SessionDetails(
+private fun Banner(
     state: SensingState,
-    lightNumbers: Map<String, Long>,
-    viewModel: TrafficLightViewModel
+    detail: String?,
+    pendingCounter: String,
+    open: Boolean,
+    onClick: () -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            state.summary(),
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold
-        )
-        ModeDetails(state, lightNumbers, viewModel)
-        state.fix?.let {
-            if (isStale(it)) {
-                Text("Signal GPS perdu", color = MaterialTheme.colorScheme.error)
-            } else {
+    val lost = state.fix != null && isStale(state.fix)
+    Surface(onClick = onClick, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
                 Text(
-                    "${state.motion.label()} · GPS ±${it.accuracy.roundToInt()} m",
-                    style = MaterialTheme.typography.bodyMedium
+                    state.summary(),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    if (lost) "Signal GPS perdu" else detail.orEmpty(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (lost) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-        }
-        if (state.inferredGreens > 0) {
-            Text(
-                "Traversées détectées : ${state.inferredGreens}",
-                style = MaterialTheme.typography.bodyMedium
+            // An entry left unfinished keeps its start time, so it must not be forgotten.
+            if (!open && pendingCounter.isNotEmpty()) {
+                Text(
+                    pendingCounter,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Icon(
+                if (open) Icons.Rounded.KeyboardArrowDown else Icons.Rounded.Dialpad,
+                contentDescription = if (open) "Fermer la saisie" else "Saisir un feu",
+                tint = MaterialTheme.colorScheme.primary
             )
         }
     }
 }
 
+/** Shown only when the app needs the user to say where they are. */
 @Composable
-private fun ModeDetails(
-    state: SensingState,
-    lightNumbers: Map<String, Long>,
-    viewModel: TrafficLightViewModel
-) {
+private fun Question(state: SensingState, viewModel: TrafficLightViewModel) {
     val fix = state.fix ?: return
-    when (val mode = state.mode) {
-        is Mode.Detecting -> when (val match = mode.match) {
-            is Match.Matched -> {
-                val number = lightNumbers[match.candidate.crossing.id]
-                Text(listOfNotNull(number?.let(::lightName), match.candidate.label(fix)).joinToString(" · "))
-                Hint("Ce n'est pas le bon ? Touchez le bon passage sur la carte.")
-            }
-            is Match.Ambiguous -> {
-                Text("Lequel ? Touchez-le ici ou sur la carte.")
-                match.candidates.forEachIndexed { i, candidate ->
-                    SuggestionChip(
-                        onClick = { viewModel.pickCrossing(candidate) },
-                        label = { Text("${i + 1} · ${candidate.label(fix)}") }
-                    )
-                }
-            }
-            Match.None -> {
-                Text("Tournez-vous vers le passage, téléphone à plat, ou touchez-le sur la carte.")
-                NearestDistance(state)
+    val mode = state.mode
+    val match = (mode as? Mode.Detecting)?.match
+    if (match is Match.Ambiguous) {
+        Row(
+            modifier = Modifier
+                .horizontalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            match.candidates.forEachIndexed { i, candidate ->
+                SuggestionChip(
+                    onClick = { viewModel.pickCrossing(candidate) },
+                    label = { Text("${i + 1} · ${candidate.label(fix)}") }
+                )
             }
         }
-        is Mode.Predicting -> {
-            Text("À ${formatDistance(mode.distanceMetres)}, arrivée dans ${formatEta(mode.etaSeconds)}")
-            Text(mode.crossing.label(mode.direction, fix))
-        }
-        is Mode.Unmapped -> {
-            Text(
-                if (mode.known != null) "La carte indique un passage sans feu ici."
-                else "Placez-vous face au passage, téléphone à plat."
-            )
-            OutlinedButton(onClick = viewModel::confirmCrossingHere) { Text("Il y a un feu ici") }
-            NearestDistance(state)
-        }
-        Mode.Idle -> NearestDistance(state)
+    } else if (mode is Mode.Unmapped) {
+        OutlinedButton(
+            onClick = viewModel::confirmCrossingHere,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp)
+        ) { Text("Il y a un feu ici") }
     }
-}
-
-@Composable
-private fun NearestDistance(state: SensingState) {
-    state.nearest?.let { Hint("Passage avec feu le plus proche : ${formatDistance(it.distanceMetres)}") }
-}
-
-@Composable
-private fun Hint(text: String) = Text(
-    text,
-    style = MaterialTheme.typography.bodyMedium,
-    color = MaterialTheme.colorScheme.onSurfaceVariant
-)
-
-private fun formatEta(seconds: Double): String {
-    val total = seconds.roundToInt()
-    return if (total < 60) "$total s" else "${total / 60} min ${total % 60} s"
 }

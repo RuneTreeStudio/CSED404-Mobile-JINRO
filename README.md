@@ -9,8 +9,8 @@ when they walk across.
 
 | On the way | At the crossing | Manual entry | Light history | Light map |
 | --- | --- | --- | --- | --- |
-| ![Tracking screen announcing the next crossing](docs/screenshots/tracking-approach.png) | ![Tracking screen showing the identified light](docs/screenshots/tracking-at-crossing.png) | ![Keypad with a countdown value](docs/screenshots/keypad.png) | ![States of each light](docs/screenshots/lights-list.png) | ![Map with one marker per light](docs/screenshots/lights-map.png) |
-| Next crossing and arrival time | Crossing identified, ready to log | Countdown, then red or green | Tapped (*Saisi*) and inferred (*Déduit*) states | One marker per light |
+| ![Tracking screen announcing the next crossing](docs/screenshots/tracking-approach.png) | ![Tracking screen showing the identified light](docs/screenshots/tracking-at-crossing.png) | ![Keypad open under the map, with a countdown value](docs/screenshots/keypad.png) | ![States of each light](docs/screenshots/lights-list.png) | ![Map with one marker per light](docs/screenshots/lights-map.png) |
+| Next crossing and arrival time | Crossing identified, ready to log | Tap the banner: countdown, then red or green | Tapped (*Saisi*) and inferred (*Déduit*) states | One marker per light |
 
 ## How it works
 
@@ -94,8 +94,7 @@ nothing in the walk shows it.
   tapped while crossing marks the inferred green as contradicted.
 - **A tap describes the moment it was made.** Its time is the first countdown digit typed, or the button press
   if there is none.
-- **Taps without an identified crossing**, such as those made outside a session, are kept apart until the user
-  picks their light.
+- **Taps without an identified crossing** are kept apart until the user picks their light.
 - **Probable lights:** of the 505 crossings with a light, 349 are only assumed to have one because a traffic
   signal is within 35 m. Walking across does not prove it, so the app asks the user to confirm or reject it.
 

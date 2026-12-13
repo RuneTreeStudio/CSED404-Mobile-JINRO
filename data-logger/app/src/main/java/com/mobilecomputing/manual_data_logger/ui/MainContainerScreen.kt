@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.automirrored.rounded.List
-import androidx.compose.material.icons.rounded.Dialpad
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -16,7 +15,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 
 enum class AppTab(val title: String, val icon: ImageVector) {
-    KEYPAD("Saisie", Icons.Rounded.Dialpad),
     SENSING("Suivi", Icons.AutoMirrored.Rounded.DirectionsWalk),
     LIST("Liste", Icons.AutoMirrored.Rounded.List),
     MAP("Carte", Icons.Rounded.Map)
@@ -26,7 +24,7 @@ enum class AppTab(val title: String, val icon: ImageVector) {
 fun MainContainerScreen(
     viewModel: TrafficLightViewModel = viewModel()
 ) {
-    var selectedTab by remember { mutableStateOf(AppTab.KEYPAD) }
+    var selectedTab by remember { mutableStateOf(AppTab.SENSING) }
 
     val context = LocalContext.current
     val uiMessage by viewModel.uiMessage.collectAsState()
@@ -58,7 +56,6 @@ fun MainContainerScreen(
                 .padding(innerPadding)
         ) {
             when (selectedTab) {
-                AppTab.KEYPAD -> TrafficLightScreen(viewModel = viewModel)
                 AppTab.SENSING -> SensingScreen(viewModel = viewModel)
                 AppTab.LIST -> TrafficLightListScreen(viewModel = viewModel)
                 AppTab.MAP -> TrafficLightMapScreen(viewModel = viewModel)

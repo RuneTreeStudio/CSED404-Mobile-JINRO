@@ -6,7 +6,6 @@ import com.mobilecomputing.manual_data_logger.sensing.Candidate
 import com.mobilecomputing.manual_data_logger.sensing.Fix
 import com.mobilecomputing.manual_data_logger.sensing.Match
 import com.mobilecomputing.manual_data_logger.sensing.Mode
-import com.mobilecomputing.manual_data_logger.sensing.Motion
 import com.mobilecomputing.manual_data_logger.sensing.SensingState
 import com.mobilecomputing.manual_data_logger.sensing.directedFrom
 import com.mobilecomputing.manual_data_logger.sensing.offsetMetres
@@ -31,11 +30,31 @@ fun SensingState.summary(): String = when (val mode = mode) {
     Mode.Idle -> if (fix == null) "Recherche de la position…" else "Aucun passage à proximité"
 }
 
-fun Motion.label(): String = when (this) {
-    Motion.UNKNOWN -> "Mouvement inconnu"
-    Motion.WAITING -> "À l'arrêt"
-    Motion.WALKING -> "Marche"
-    Motion.RUNNING -> "Course"
+/** The line under [summary]: which light it is about, or what the user should do. */
+fun SensingState.detail(lightNumbers: Map<String, Long>): String? {
+    val fix = fix ?: return null
+    return when (val mode = mode) {
+        is Mode.Detecting -> when (val match = mode.match) {
+            is Match.Matched -> listOfNotNull(
+                lightNumbers[match.candidate.crossing.id]?.let(::lightName),
+                match.candidate.label(fix)
+            ).joinToString(" · ")
+            is Match.Ambiguous -> "Lequel ? Touchez-le ici ou sur la carte."
+            Match.None -> "Faites-y face, téléphone à plat, ou touchez-le."
+        }
+        is Mode.Predicting ->
+            "À ${formatDistance(mode.distanceMetres)}, dans ${formatEta(mode.etaSeconds)} · " +
+                mode.crossing.label(mode.direction, fix)
+        is Mode.Unmapped ->
+            if (mode.known != null) "La carte indique un passage sans feu."
+            else "Faites-y face, téléphone à plat."
+        Mode.Idle -> nearest?.let { "Feu le plus proche : ${formatDistance(it.distanceMetres)}" }
+    }
+}
+
+private fun formatEta(seconds: Double): String {
+    val total = seconds.roundToInt()
+    return if (total < 60) "$total s" else "${total / 60} min ${total % 60} s"
 }
 
 fun formatDistance(metres: Double): String =

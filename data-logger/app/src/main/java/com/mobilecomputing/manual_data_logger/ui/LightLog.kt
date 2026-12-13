@@ -9,7 +9,7 @@ import com.mobilecomputing.manual_data_logger.sensing.SensingConfig
 import com.mobilecomputing.manual_data_logger.sensing.directedFrom
 import com.mobilecomputing.manual_data_logger.sensing.distanceFrom
 
-private const val ASSIGN_RADIUS_M = 60.0 // positions taken outside a session can be stale
+private const val ASSIGN_RADIUS_M = 60.0 // positions taken without a recent fix can be stale
 private const val MAX_ASSIGN_CHOICES = 6
 
 /** One timestamped state of a light. */

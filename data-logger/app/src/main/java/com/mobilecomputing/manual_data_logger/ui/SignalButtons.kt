@@ -23,11 +23,16 @@ import com.google.accompanist.permissions.rememberPermissionState
 /** Records a green or red light, or asks for location first if it is not granted. */
 @OptIn(ExperimentalPermissionsApi::class)
 @Composable
-fun SignalButtons(viewModel: TrafficLightViewModel, modifier: Modifier = Modifier) {
+fun SignalButtons(
+    viewModel: TrafficLightViewModel,
+    onSubmitted: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val permission = rememberPermissionState(Manifest.permission.ACCESS_FINE_LOCATION)
     val submit = { isRed: Boolean ->
         if (permission.status.isGranted) {
             viewModel.submitPoint(isRed)
+            onSubmitted()
         } else {
             permission.launchPermissionRequest()
         }
