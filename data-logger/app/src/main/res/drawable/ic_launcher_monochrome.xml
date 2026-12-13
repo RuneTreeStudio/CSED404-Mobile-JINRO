@@ -1,0 +1,26 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.92"
+        android:scaleY="0.92">
+        <!-- Single-colour version for themed icons: the lights are holes in the housing -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M46,24h16a9,9 0 0 1 9,9v42a9,9 0 0 1 -9,9h-16a9,9 0 0 1 -9,-9v-42a9,9 0 0 1 9,-9z M54,40V28A12,12 0 1 1 42,40z M42,68a12,12 0 1 1 24,0a12,12 0 1 1 -24,0z" />
+        <group
+            android:scaleX="0.85"
+            android:scaleY="0.85"
+            android:translateX="43.4"
+            android:translateY="57.6">
+            <path
+                android:fillColor="#FFFFFF"
+                android:pathData="M13.5,5.5c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM9.8,8.9L7,23h2.1l1.8,-8 2.1,2v6h2v-7.5l-2.1,-2 0.6,-3C14.8,12 16.8,13 19,13v-2c-1.9,0 -3.5,-1 -4.3,-2.4l-1,-1.6c-0.4,-0.6 -1,-1 -1.7,-1 -0.3,0 -0.5,0.1 -0.8,0.1L6,8.3V13h2V9.6l1.8,-0.7" />
+        </group>
+    </group>
+</vector>
