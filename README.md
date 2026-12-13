@@ -98,8 +98,27 @@ nothing in the walk shows it.
 - **Probable lights:** of the 505 crossings with a light, 349 are only assumed to have one because a traffic
   signal is within 35 m. Walking across does not prove it, so the app asks the user to confirm or reject it.
 
+### 6. Estimate the cycle (on a computer)
+
+`tools/estimate_cycles.py` works out when each light turns green from a copy of the app's database. It is
+not part of the app yet.
+
+- **Every possible cycle is scored** by how well it explains the waits, crossings, taps and countdowns.
+  Common cycles start with a higher score.
+- **Lights within 60 m** are taken as one intersection with one cycle. An intersection already settled makes
+  its cycle more likely for those within 600 m, without deciding for them.
+- **Weekdays, Saturdays and Sundays are kept apart**, as are distant hours: signal plans change with both.
+- **Below 90% confidence the cycle is reported as undetermined**, with the likeliest values.
+
+Pohang publishes no signal timings, so two rules come from elsewhere. How common each cycle is comes from the
+[signal plans of Incheon](https://www.data.go.kr/data/15095520/fileData.do), where 98% of evening cycles are
+multiples of 10 s. Until someone taps red as a green ends or enters its countdown, its length is only an
+estimate from the [Korean rule](https://mediahub.seoul.go.kr/archives/172891): 7 s plus 1 s per metre, longer
+in protected zones.
+
 ## Limits
 
+- Estimated cycles are only valid for the kind of day and the hours they were logged in.
 - The crossing map only covers Pohang. Elsewhere, the user has to add crossings.
 - Thresholds are starting values, to be tuned on real walks. Debug builds record each session's raw samples
   for this.
@@ -117,6 +136,7 @@ All paths are in `data-logger/app/src/main/java/com/mobilecomputing/manual_data_
 | All thresholds | `sensing/SensingConfig.kt` |
 | Grouping states by light | `ui/LightLog.kt` |
 | Storage (Room) | `data/db/` |
+| Cycle estimation (Python) | `data-logger/tools/estimate_cycles.py` |
 
 The sensing logic does not depend on Android, so unit tests can replay simulated walks through it.
 
@@ -126,6 +146,8 @@ The sensing logic does not depend on Android, so unit tests can replay simulated
 cd data-logger
 ./gradlew installDebug        # gradlew.bat on Windows
 ./gradlew testDebugUnitTest
+python3 -m unittest discover tools
+python3 tools/estimate_cycles.py copy-of-database.sqlite    # --help for the options
 ```
 
 ## Map data

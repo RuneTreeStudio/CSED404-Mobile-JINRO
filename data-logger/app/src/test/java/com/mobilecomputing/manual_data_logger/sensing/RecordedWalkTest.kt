@@ -59,7 +59,7 @@ class RecordedWalkTest {
         crossed.forEach {
             val setOff = Instant.ofEpochMilli(it.startedMs + wallOffset).atZone(ZoneId.of("Asia/Seoul"))
             println(
-                "REPLAY %tT %s %s wait %d s, confidence %.2f".format(
+                "REPLAY %tF %<tT %s %s wait %d s, confidence %.2f".format(
                     setOff, it.crossing.id, it.direction, it.waitMs / 1000, it.confidence
                 )
             )
