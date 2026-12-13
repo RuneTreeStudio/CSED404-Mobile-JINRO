@@ -1,7 +1,11 @@
 package com.mobilecomputing.manual_data_logger.ui
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Intent
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.horizontalScroll
@@ -41,9 +45,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
@@ -102,6 +109,7 @@ private fun StartScreen(viewModel: TrafficLightViewModel) {
             if (!locationGranted) {
                 Text("La position précise est nécessaire.", color = MaterialTheme.colorScheme.error)
             }
+            BatteryExemption()
             Button(
                 onClick = {
                     // Asks again for whatever is missing; only location is required.
@@ -114,6 +122,41 @@ private fun StartScreen(viewModel: TrafficLightViewModel) {
             ) { Text("Démarrer le suivi") }
         }
     }
+}
+
+/**
+ * Offers to exempt the app from battery optimization until it is. Samsung phones freeze the app a
+ * couple of minutes after the screen goes off otherwise, foreground service or not.
+ */
+@SuppressLint("BatteryLife") // sensing with the screen off is what a session is for
+@Composable
+private fun BatteryExemption() {
+    val context = LocalContext.current
+    val powerManager = remember { context.getSystemService(PowerManager::class.java) }
+    var exempt by remember {
+        mutableStateOf(powerManager.isIgnoringBatteryOptimizations(context.packageName))
+    }
+    LifecycleResumeEffect(Unit) { // the answer is given in a system dialog
+        exempt = powerManager.isIgnoringBatteryOptimizations(context.packageName)
+        onPauseOrDispose { }
+    }
+    if (exempt) return
+
+    Text(
+        "Écran éteint, le téléphone peut interrompre le suivi après quelques minutes. " +
+            "Autorisez l'application à fonctionner sans restriction de batterie."
+    )
+    OutlinedButton(
+        onClick = {
+            context.startActivity(
+                Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    "package:${context.packageName}".toUri()
+                )
+            )
+        },
+        modifier = Modifier.fillMaxWidth()
+    ) { Text("Autoriser en arrière-plan") }
 }
 
 @Composable
