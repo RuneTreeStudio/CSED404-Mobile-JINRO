@@ -76,7 +76,7 @@ heading.
 | Crosses without waiting, or after a shorter pause | **Green** while crossing |
 | Waits over 2 min, then crosses | **Green** while crossing: no red lasts that long, so they were not waiting for it |
 
-- The decision is made once the user is about 80% across. The path walked identifies the crossing far better
+- The decision is made once the user is about 75% across. The path walked identifies the crossing far better
   than the heading while waiting. If two crossings still fit, nothing is recorded.
 - Crossing without waiting gives less evidence, so its checks are stricter: a straight path of at least 10 m
   along the crossing, at walking or running speed, without a long stop. This excludes bikes and people on
