@@ -62,6 +62,9 @@ enum class Tier(val intervalMs: Long, val highAccuracy: Boolean, val usesMotionS
     AT_CROSSING(1_000, true, true)
 }
 
+/** A crossing with a signal, and how far its closest point is. */
+data class Nearest(val crossing: Crossing, val distanceMetres: Double)
+
 data class SensingState(
     val running: Boolean = false,
     val fix: Fix? = null,
@@ -69,6 +72,7 @@ data class SensingState(
     val motion: Motion = Motion.UNKNOWN,
     val tier: Tier = Tier.NEAR,
     val mode: Mode = Mode.Idle,
+    val nearest: Nearest? = null,
     val inferredGreens: Int = 0
 ) {
     /** The crossing an observation made now belongs to, if that is clear. */

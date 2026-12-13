@@ -10,6 +10,7 @@ object SensingConfig {
     const val STATIONARY_AFTER_MS = 120_000L
     const val AT_CROSSING_TIMEOUT_MS = 300_000L // longer than any red light: not waiting to cross
     const val STATIONARY_EXIT_M = 30.0
+    const val WATCHED_INTERVAL_MS = 1_000L // GPS rate while the user looks at the live map
     const val FIX_MAX_AGE_MS = 5_000L // older fixes are not tied to an observation
 
     // Matching

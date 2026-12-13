@@ -9,6 +9,7 @@ import com.mobilecomputing.manual_data_logger.sensing.Mode
 import com.mobilecomputing.manual_data_logger.sensing.Motion
 import com.mobilecomputing.manual_data_logger.sensing.SensingState
 import com.mobilecomputing.manual_data_logger.sensing.directedFrom
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -35,6 +36,9 @@ fun Motion.label(): String = when (this) {
     Motion.WALKING -> "Marche"
     Motion.RUNNING -> "Course"
 }
+
+fun formatDistance(metres: Double): String =
+    if (metres < 1_000) "${metres.roundToInt()} m" else "%.1f km".format(Locale.FRANCE, metres / 1_000)
 
 /** e.g. "Vers NE, 3 m à droite": enough to tell neighbouring crossings apart on the spot. */
 fun Candidate.label(from: Fix): String = crossing.label(direction, from)

@@ -40,6 +40,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -123,10 +125,13 @@ class SensingService : Service(), SensorEventListener {
     private fun collectLocation() {
         val locationService = LocationService(this)
         scope.launch {
-            tier.flatMapLatest {
+            combine(tier, SensingSession.watched) { tier, watched ->
+                if (watched) SensingConfig.WATCHED_INTERVAL_MS to true
+                else tier.intervalMs to tier.highAccuracy
+            }.distinctUntilChanged().flatMapLatest { (intervalMs, highAccuracy) ->
                 locationService.locationUpdates(
-                    it.intervalMs,
-                    if (it.highAccuracy) Priority.PRIORITY_HIGH_ACCURACY
+                    intervalMs,
+                    if (highAccuracy) Priority.PRIORITY_HIGH_ACCURACY
                     else Priority.PRIORITY_BALANCED_POWER_ACCURACY
                 )
             }.catch {

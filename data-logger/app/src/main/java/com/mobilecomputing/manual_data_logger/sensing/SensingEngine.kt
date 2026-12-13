@@ -66,8 +66,10 @@ class SensingEngine(private val onCrossed: (Crossed) -> Unit) {
         val fix = lastFix ?: return state
         val currentMotion = motion.update(nowMs)
         val heading = headings.select(nowMs, fix, currentMotion)
-        val nearest = signalled.minOfOrNull { it.distanceFrom(fix.latitude, fix.longitude) }
-        val tier = polling.update(fix, nearest, currentMotion, motion.sinceMs)
+        val nearest = signalled
+            .map { Nearest(it, it.distanceFrom(fix.latitude, fix.longitude)) }
+            .minByOrNull { it.distanceMetres }
+        val tier = polling.update(fix, nearest?.distanceMetres, currentMotion, motion.sinceMs)
 
         val match = pinnedMatch(fix) ?: CrossingMatcher.match(fix, heading, signalled)
         val mode = modes.update(
@@ -82,7 +84,7 @@ class SensingEngine(private val onCrossed: (Crossed) -> Unit) {
             onCrossed(it)
         }
 
-        state = SensingState(true, fix, heading, currentMotion, tier, mode, inferredGreens)
+        state = SensingState(true, fix, heading, currentMotion, tier, mode, nearest, inferredGreens)
         return state
     }
 

@@ -12,6 +12,9 @@ object SensingSession {
     private val _state = MutableStateFlow(SensingState())
     val state: StateFlow<SensingState> = _state.asStateFlow()
 
+    /** True while the live map is on screen. GPS then runs at full rate in every [Tier]. */
+    internal val watched = MutableStateFlow(false)
+
     private var engine: SensingEngine? = null
 
     /** Needs fine location permission and a visible app, or Android refuses the service. */
@@ -21,6 +24,10 @@ object SensingSession {
 
     fun stop(context: Context) {
         context.stopService(Intent(context, SensingService::class.java))
+    }
+
+    fun setWatched(value: Boolean) {
+        watched.value = value
     }
 
     /** The user picked the crossing they are at. */

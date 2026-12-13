@@ -82,6 +82,8 @@ class TrafficLightViewModel(application: Application) : AndroidViewModel(applica
 
     fun stopSensing() = SensingSession.stop(getApplication())
 
+    fun setSensingWatched(watched: Boolean) = SensingSession.setWatched(watched)
+
     fun pickCrossing(candidate: Candidate) = SensingSession.pin(candidate)
 
     /** Records that there is a signal where the user stands, adding the crossing if it is unknown. */

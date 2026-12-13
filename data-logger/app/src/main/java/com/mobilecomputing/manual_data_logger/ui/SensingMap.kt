@@ -1,0 +1,367 @@
+package com.mobilecomputing.manual_data_logger.ui
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.DashPathEffect
+import android.graphics.Paint
+import android.graphics.Point
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.ViewConfiguration
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.mobilecomputing.manual_data_logger.data.db.Crossing
+import com.mobilecomputing.manual_data_logger.data.db.SignalStatus
+import com.mobilecomputing.manual_data_logger.sensing.Candidate
+import com.mobilecomputing.manual_data_logger.sensing.Fix
+import com.mobilecomputing.manual_data_logger.sensing.Heading
+import com.mobilecomputing.manual_data_logger.sensing.SensingConfig
+import com.mobilecomputing.manual_data_logger.sensing.SensingState
+import com.mobilecomputing.manual_data_logger.sensing.Tier
+import kotlinx.coroutines.delay
+import org.osmdroid.config.Configuration
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.CustomZoomButtonsController
+import org.osmdroid.views.MapView
+import org.osmdroid.views.Projection
+import org.osmdroid.views.overlay.CopyrightOverlay
+import org.osmdroid.views.overlay.FolderOverlay
+import org.osmdroid.views.overlay.Overlay
+import org.osmdroid.views.overlay.Polyline
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.hypot
+
+private val CROSSING_COLOR = Color(0xFF1565C0)
+private val CURRENT_COLOR = Color(0xFFFF8F00)
+private val VALIDATE_COLOR = Color(0xFF8E24AA)
+private val USER_COLOR = Color(0xFF00838F)
+private val STALE_COLOR = Color(0xFF757575)
+
+private val POHANG = GeoPoint(36.019, 129.343)
+private const val MOVE_MS = 400L // shorter than the time between two fixes
+private const val TAP_TOLERANCE_DP = 28f
+
+/** The user's live position among the crossings, with the one(s) the session is about highlighted. */
+@Composable
+fun SensingMap(
+    state: SensingState,
+    crossings: List<Crossing>,
+    onPick: (Candidate) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val fix = state.fix
+    val stale = isStale(fix)
+    var following by remember { mutableStateOf(true) }
+    val touching = remember { AtomicBoolean() }
+
+    val onTap by rememberUpdatedState { latitude: Double, longitude: Double, tolerance: Double ->
+        val candidate = state.crossingTapped(latitude, longitude, tolerance, crossings)
+        candidate?.let(onPick)
+        candidate != null
+    }
+    val crossingLayer = remember { FolderOverlay() }
+    val live = remember {
+        LiveOverlay(context.resources.displayMetrics.density) { lat, lon, m -> onTap(lat, lon, m) }
+    }
+    val mapView = remember {
+        createMapView(context).apply {
+            isTilesScaledToDpi = true
+            maxZoomLevel = 21.0
+            zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
+            controller.setZoom(13.0)
+            controller.setCenter(POHANG)
+            overlays.addAll(listOf(crossingLayer, live, CopyrightOverlay(context)))
+            onTouch(touching) { following = false }
+        }
+    }
+
+    LaunchedEffect(crossings) {
+        val density = context.resources.displayMetrics.density
+        crossingLayer.items.clear()
+        crossings.filter { it.hasSignal }.forEach {
+            crossingLayer.add(
+                crossingLine(it, CROSSING_COLOR.toArgb(), 4 * density).apply {
+                    if (it.signal == SignalStatus.NEAR) {
+                        outlinePaint.pathEffect = DashPathEffect(floatArrayOf(5 * density, 4 * density), 0f)
+                    }
+                }
+            )
+        }
+        mapView.invalidate()
+    }
+
+    val highlights = state.highlights()
+    LaunchedEffect(fix, state.heading, stale, highlights) {
+        live.fix = fix
+        live.heading = state.heading
+        live.stale = stale
+        live.highlights = highlights
+        mapView.invalidate()
+    }
+
+    // Zooms only when the tier changes, so the user's own zoom is kept in between.
+    val zoom = state.tier.zoom
+    var appliedZoom by remember { mutableStateOf<Double?>(null) }
+    LaunchedEffect(fix, zoom, following) {
+        if (fix == null || !following || touching.get()) return@LaunchedEffect
+        val position = GeoPoint(fix.latitude, fix.longitude)
+        if (appliedZoom == null) {
+            mapView.controller.setZoom(zoom)
+            mapView.controller.setCenter(position)
+        } else {
+            mapView.controller.animateTo(position, zoom.takeIf { it != appliedZoom }, MOVE_MS)
+        }
+        appliedZoom = zoom
+    }
+
+    Box(modifier.clipToBounds()) {
+        AndroidView(modifier = Modifier.fillMaxSize(), factory = { mapView })
+        Legend(
+            Modifier
+                .align(Alignment.TopStart)
+                .padding(8.dp)
+        )
+        if (!following) {
+            SmallFloatingActionButton(
+                onClick = {
+                    appliedZoom = null
+                    following = true
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(8.dp)
+            ) { Icon(Icons.Rounded.MyLocation, contentDescription = "Recentrer sur ma position") }
+        }
+    }
+}
+
+/** Wide enough to show the nearest crossing: each tier spans a range of distances to it. */
+private val Tier.zoom: Double
+    get() = when (this) {
+        Tier.AT_CROSSING -> 19.0
+        Tier.NEAR, Tier.STATIONARY -> 17.0
+        Tier.FAR -> 16.0
+    }
+
+/** True once [fix] is too old to be where the user is now. */
+@Composable
+fun isStale(fix: Fix?): Boolean {
+    var stale by remember { mutableStateOf(false) }
+    LaunchedEffect(fix) {
+        if (fix == null) return@LaunchedEffect
+        val remaining = fix.elapsedMs + SensingConfig.FIX_MAX_AGE_MS - SystemClock.elapsedRealtime()
+        if (remaining > 0) {
+            stale = false
+            delay(remaining)
+        }
+        stale = true
+    }
+    return stale
+}
+
+@Composable
+private fun Legend(modifier: Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+    ) {
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+            LegendRow(CURRENT_COLOR, "Actuel ou le plus proche")
+            LegendRow(VALIDATE_COLOR, "À valider")
+            LegendRow(CROSSING_COLOR, "Avec feu")
+            LegendRow(CROSSING_COLOR, "Feu probable", dashed = true)
+        }
+    }
+}
+
+@Composable
+private fun LegendRow(color: Color, text: String, dashed: Boolean = false) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(Modifier.width(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            if (dashed) repeat(2) { Box(Modifier.size(6.dp, 4.dp).background(color)) }
+            else Box(Modifier.size(16.dp, 4.dp).background(color))
+        }
+        Text(text, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+/** Draws what changes every second, and reports taps as a position and a tolerance in metres. */
+private class LiveOverlay(
+    private val density: Float,
+    private val onTap: (Double, Double, Double) -> Boolean
+) : Overlay() {
+    var fix: Fix? = null
+    var heading: Heading? = null
+    var stale = false
+    var highlights = emptyList<Highlight>()
+
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        textAlign = Paint.Align.CENTER
+        textSize = 14 * density
+        typeface = Typeface.DEFAULT_BOLD
+    }
+
+    override fun draw(canvas: Canvas, projection: Projection) {
+        highlights.forEach { drawHighlight(canvas, projection, it) }
+        fix?.let { drawUser(canvas, projection, it) }
+        // Last, so the user's dot never hides a number they have to read.
+        highlights.forEach { drawLabel(canvas, projection, it) }
+    }
+
+    private fun drawHighlight(canvas: Canvas, projection: Projection, highlight: Highlight) {
+        val (a, b) = projection.ends(highlight.crossing)
+        val width = if (highlight.role == HighlightRole.NEAREST) 6 * density else 10 * density
+        fun stroke(color: Color, width: Float) {
+            line.color = color.toArgb()
+            line.strokeWidth = width
+            canvas.drawLine(a.x.toFloat(), a.y.toFloat(), b.x.toFloat(), b.y.toFloat(), line)
+        }
+        stroke(Color.White, width + 4 * density)
+        stroke(highlight.color, width)
+    }
+
+    private fun drawLabel(canvas: Canvas, projection: Projection, highlight: Highlight) {
+        val label = highlight.label ?: return
+        val (a, b) = projection.ends(highlight.crossing)
+        val x = (a.x + b.x) / 2f
+        val y = (a.y + b.y) / 2f
+        disc(canvas, x, y, 11 * density, highlight.color)
+        canvas.drawText(label, x, y - (text.ascent() + text.descent()) / 2, text)
+    }
+
+    private fun drawUser(canvas: Canvas, projection: Projection, fix: Fix) {
+        val centre = projection.toPixels(GeoPoint(fix.latitude, fix.longitude), null)
+        val x = centre.x.toFloat()
+        val y = centre.y.toFloat()
+        val color = if (stale) STALE_COLOR else USER_COLOR
+
+        fill.color = color.copy(alpha = 0.15f).toArgb()
+        val radius = projection.metersToPixels(fix.accuracy, fix.latitude, projection.zoomLevel)
+        canvas.drawCircle(x, y, radius, fill)
+
+        // As wide as the heading is uncertain: a rough guess must not look like a compass.
+        heading?.takeIf { !stale }?.let {
+            fill.color = color.copy(alpha = 0.45f).toArgb()
+            val reach = 36 * density
+            canvas.drawArc(
+                RectF(x - reach, y - reach, x + reach, y + reach),
+                (it.degrees - it.sigma - 90).toFloat(), // 0° is east here, north on a compass
+                (2 * it.sigma).toFloat(),
+                true,
+                fill
+            )
+        }
+        disc(canvas, x, y, 8 * density, color)
+    }
+
+    private fun disc(canvas: Canvas, x: Float, y: Float, radius: Float, color: Color) {
+        fill.color = android.graphics.Color.WHITE
+        canvas.drawCircle(x, y, radius + 2 * density, fill)
+        fill.color = color.toArgb()
+        canvas.drawCircle(x, y, radius, fill)
+    }
+
+    override fun onSingleTapConfirmed(event: MotionEvent, mapView: MapView): Boolean {
+        val projection = mapView.projection
+        val point = projection.fromPixels(event.x.toInt(), event.y.toInt())
+        val pixelsPerMetre = projection.metersToPixels(1f, point.latitude, projection.zoomLevel)
+        return onTap(
+            point.latitude, point.longitude, (TAP_TOLERANCE_DP * density / pixelsPerMetre).toDouble()
+        )
+    }
+
+    private val Highlight.color: Color
+        get() = if (role == HighlightRole.TO_VALIDATE) VALIDATE_COLOR else CURRENT_COLOR
+
+    private fun Projection.ends(crossing: Crossing): Pair<Point, Point> = Pair(
+        toPixels(GeoPoint(crossing.latA, crossing.lonA), null),
+        toPixels(GeoPoint(crossing.latB, crossing.lonB), null)
+    )
+}
+
+/** Keeps [touching] up to date, and calls [onPan] on a one-finger drag. Zooming does not count. */
+private fun MapView.onTouch(touching: AtomicBoolean, onPan: () -> Unit) {
+    val slop = ViewConfiguration.get(context).scaledTouchSlop
+    var downX = 0f
+    var downY = 0f
+    var single = false
+    setOnTouchListener { _, event ->
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x
+                downY = event.y
+                single = true
+                touching.set(true)
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> single = false
+            MotionEvent.ACTION_MOVE ->
+                if (single && hypot(event.x - downX, event.y - downY) > slop) onPan()
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> touching.set(false)
+        }
+        false // the map still handles the gesture
+    }
+}
+
+/** A map with OpenStreetMap tiles. Sets up osmdroid, which must happen before a MapView exists. */
+fun createMapView(context: Context): MapView {
+    val prefs = context.getSharedPreferences("osmdroid", Context.MODE_PRIVATE)
+    Configuration.getInstance().load(context, prefs)
+    Configuration.getInstance().userAgentValue = context.packageName
+    return MapView(context).apply {
+        setTileSource(TileSourceFactory.MAPNIK)
+        setMultiTouchControls(true)
+    }
+}
+
+fun crossingLine(crossing: Crossing, color: Int, width: Float) = Polyline().apply {
+    setPoints(
+        listOf(GeoPoint(crossing.latA, crossing.lonA), GeoPoint(crossing.latB, crossing.lonB))
+    )
+    outlinePaint.color = color
+    outlinePaint.strokeWidth = width
+    setOnClickListener { _, _, _ -> false } // let taps reach the map
+}

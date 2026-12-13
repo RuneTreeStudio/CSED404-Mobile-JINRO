@@ -13,17 +13,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.viewinterop.AndroidView
-import com.mobilecomputing.manual_data_logger.data.db.Crossing
 import com.mobilecomputing.manual_data_logger.data.location.LocationService
 import com.mobilecomputing.manual_data_logger.sensing.Mode
-import org.osmdroid.config.Configuration
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
-import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.CopyrightOverlay
 import org.osmdroid.views.overlay.FolderOverlay
 import org.osmdroid.views.overlay.Marker
-import org.osmdroid.views.overlay.Polyline
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -48,14 +43,7 @@ fun TrafficLightMapScreen(
     val markerLayer = remember { FolderOverlay() }
 
     val mapView = remember {
-        // Must be set before the first MapView exists.
-        val prefs = context.getSharedPreferences("osmdroid", Context.MODE_PRIVATE)
-        Configuration.getInstance().load(context, prefs)
-        Configuration.getInstance().userAgentValue = context.packageName
-
-        MapView(context).apply {
-            setTileSource(TileSourceFactory.MAPNIK)
-            setMultiTouchControls(true)
+        createMapView(context).apply {
             controller.setZoom(15.0)
             overlays.addAll(
                 listOf(crossingLayer, highlightLayer, markerLayer, CopyrightOverlay(context))
@@ -132,15 +120,6 @@ fun TrafficLightMapScreen(
             AndroidView(modifier = Modifier.fillMaxSize(), factory = { mapView })
         }
     }
-}
-
-private fun crossingLine(crossing: Crossing, color: Int, width: Float) = Polyline().apply {
-    setPoints(
-        listOf(GeoPoint(crossing.latA, crossing.lonA), GeoPoint(crossing.latB, crossing.lonB))
-    )
-    outlinePaint.color = color
-    outlinePaint.strokeWidth = width
-    setOnClickListener { _, _, _ -> false } // let taps reach the map
 }
 
 private fun createMarkerDrawable(context: Context, color: Int): Drawable {
