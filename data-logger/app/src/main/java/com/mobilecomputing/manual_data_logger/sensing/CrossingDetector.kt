@@ -82,8 +82,10 @@ class CrossingDetector {
         }
         if (!motion.isMoving) return null
 
-        waitingAt?.let { start ->
+        waitingAt?.let { last ->
             waitingAt = null
+            // Moving is only confirmed after a moment, when the user may already be well onto the road.
+            val start = track.lastOrNull { it.fix.elapsedMs <= motionSinceMs }?.fix ?: last
             attempt = begin(start, motionSinceMs, motionSinceMs - waitingSinceMs, signalled)
         }
 

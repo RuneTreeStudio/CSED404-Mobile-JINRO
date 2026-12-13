@@ -36,6 +36,38 @@ class SensingEngineTest {
         assertTrue("found $found", found >= seeds.count() * 0.9)
     }
 
+    /** Seen on a real walk: GPS kept the user at the kerb as they set off, then caught up. */
+    @Test
+    fun gpsLaggingAtTheSetOff_stillInfersTheCrossing() {
+        val road = crossing("road", Vec(0.0, 0.0), Vec(0.0, 22.0))
+        val found = seeds.count { seed ->
+            val walker = Walker(listOf(road), Vec(-40.0, 6.0), seed, noiseMetres = 0.2, samplesPerFix = 12)
+            walker.walkTo(Vec(4.5, 6.0)) // ahead of the kerb on the map, which is a little off
+            walker.wait(40)
+            val setOff = walker.nowMs
+            walker.walkTo(Vec(2.0, 40.0), stuckFixes = 2)
+            walker.crossed.forEach { assertEquals(setOff.toDouble(), it.startedMs.toDouble(), 3_000.0) }
+            walker.crossed.size == 1
+        }
+        assertTrue("found $found", found >= seeds.count() * 0.9)
+    }
+
+    /** Also from a real walk: turning before the far kerb, which the map puts inside the pavement. */
+    @Test
+    fun cuttingTheFarCorner_stillInfersTheCrossing() {
+        val road = crossing("road", Vec(0.0, 0.0), Vec(0.0, 21.0))
+        val found = seeds.count { seed ->
+            val walker = Walker(listOf(road), Vec(-40.0, 3.0), seed, noiseMetres = 0.2, samplesPerFix = 12)
+            walker.walkTo(Vec(-5.0, 3.0))
+            walker.wait(40)
+            walker.walkTo(Vec(-4.0, 13.0))
+            walker.walkTo(Vec(2.0, 17.0))
+            walker.walkTo(Vec(40.0, 19.0))
+            walker.crossed.size == 1
+        }
+        assertTrue("found $found", found >= seeds.count() * 0.9)
+    }
+
     @Test
     fun turningTheCorner_infersTheCrossingActuallyWalked() {
         // Arrives heading north but crosses east, so the approach course points at the wrong one.

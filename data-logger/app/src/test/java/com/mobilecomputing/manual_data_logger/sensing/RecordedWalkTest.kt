@@ -1,0 +1,69 @@
+package com.mobilecomputing.manual_data_logger.sensing
+
+import com.mobilecomputing.manual_data_logger.data.db.SignalStatus
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+
+/**
+ * Replays a session recorded by [SessionRecorder] through the engine and prints the crossings it
+ * infers (`REPLAY` lines in the test report), to compare before and after changing [SensingConfig].
+ *
+ * Recordings are location traces, so they stay out of the repo: set `JINRO_SESSION` to the path of
+ * a session CSV. Skipped without it. Crossings whose signal was confirmed in the app are not marked
+ * in the map data; list their ids in `JINRO_CONFIRMED`, separated by commas.
+ */
+class RecordedWalkTest {
+    @Test
+    fun replay() {
+        val path = System.getenv("JINRO_SESSION")
+        assumeTrue("JINRO_SESSION is not set", !path.isNullOrBlank())
+        val rows = File(path!!).readLines().filterNot { it.startsWith("#") }.map { it.split(',') }
+        // Fixes are the only rows with both clocks; the one delivered fastest gives their offset.
+        val fixes = rows.filter { it[0] == "fix" && it.size == 12 }
+        assertTrue("no fixes in $path", fixes.isNotEmpty())
+        val wallOffset = fixes.minOf { it[2].toLong() - it[1].toLong() }
+
+        val confirmed = System.getenv("JINRO_CONFIRMED").orEmpty().split(',')
+        val crossings = pohangCrossings().map {
+            if (it.id in confirmed) it.copy(signal = SignalStatus.CONFIRMED) else it
+        }
+        val crossed = mutableListOf<Crossed>()
+        val engine = SensingEngine { crossed += it }.apply { setCrossings(crossings) }
+        rows.forEachIndexed { i, row ->
+            when (row[0]) {
+                "accel" -> if (row.size == 3) engine.onAccelerometer(row[1].toLong(), row[2].toFloat())
+                "compass" -> if (row.size == 4) {
+                    engine.onCompass(row[1].toLong(), row[2].toFloat(), row[3].toFloat())
+                    // The service reads the compass before each fix, and once a second on its own.
+                    if (rows.getOrNull(i + 1)?.get(0) != "fix") engine.refresh(row[1].toLong())
+                }
+                "fix" -> if (row.size == 12) engine.onFix(
+                    Fix(
+                        elapsedMs = row[1].toLong(),
+                        latitude = row[3].toDouble(),
+                        longitude = row[4].toDouble(),
+                        accuracy = row[5].toFloat(),
+                        speed = row[6].toFloatOrNull(),
+                        course = row[7].toFloatOrNull(),
+                        courseAccuracy = row[8].toFloatOrNull()
+                    ),
+                    nowMs = row[2].toLong() - wallOffset
+                )
+            }
+        }
+
+        crossed.forEach {
+            val setOff = Instant.ofEpochMilli(it.startedMs + wallOffset).atZone(ZoneId.of("Asia/Seoul"))
+            println(
+                "REPLAY %tT %s %s wait %d s, confidence %.2f".format(
+                    setOff, it.crossing.id, it.direction, it.waitMs / 1000, it.confidence
+                )
+            )
+        }
+        println("REPLAY ${crossed.size} crossings inferred")
+    }
+}

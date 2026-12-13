@@ -55,7 +55,7 @@ object SensingConfig {
     // Inferred greens
     const val MIN_WAIT_MS = 5_000L
     const val WAIT_RADIUS_M = 10.0
-    const val CROSSED_FRACTION = 0.8
+    const val CROSSED_FRACTION = 0.75 // people cut the corner before the far kerb
     const val MAX_TRACK_ERROR_DEG = 25.0
     const val MAX_FIX_ERROR_M = 20f
     const val MIN_CROSSING_SPEED = 0.6

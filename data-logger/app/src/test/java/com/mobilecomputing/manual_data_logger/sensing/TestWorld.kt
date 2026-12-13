@@ -36,8 +36,18 @@ fun fix(
 fun pohangCrossings(): List<Crossing> =
     File("src/main/assets/pohang_crossings.tsv").useLines { Crossing.parseTsv(it) }
 
-/** Moves a simulated user around and feeds the engine what a phone would report. */
-class Walker(crossings: List<Crossing>, start: Vec, seed: Long, private val noiseMetres: Double = 2.0) {
+/**
+ * Moves a simulated user around and feeds the engine what a phone would report.
+ *
+ * @param samplesPerFix accelerometer samples, 40 ms apart, between two GPS fixes
+ */
+class Walker(
+    crossings: List<Crossing>,
+    start: Vec,
+    seed: Long,
+    private val noiseMetres: Double = 2.0,
+    private val samplesPerFix: Int = 25
+) {
     private val random = Random(seed)
     private var position = start
     private var now = 1_000_000L
@@ -46,37 +56,46 @@ class Walker(crossings: List<Crossing>, start: Vec, seed: Long, private val nois
     val engine = SensingEngine { crossed += it }.apply { setCrossings(crossings) }
     val nowMs get() = now
 
-    fun walkTo(target: Vec, speed: Double = 1.4) {
+    /** For the first [stuckFixes] fixes, GPS still reports the user standing where they set off. */
+    fun walkTo(target: Vec, speed: Double = 1.4, stuckFixes: Int = 0) {
+        val step = speed * samplesPerFix * 0.04
+        var stuck = stuckFixes
         val total = (target - position).length
         val origin = position
         val bearing = (target - position).bearing
         var done = 0.0
         while (done < total) {
-            done = minOf(total, done + speed)
+            done = minOf(total, done + step)
             position = Vec(
                 origin.x + (target.x - origin.x) * done / total,
                 origin.y + (target.y - origin.y) * done / total
             )
-            second(speed, bearing)
+            if (stuck-- > 0) untilNextFix(speed, bearing, seenAt = origin, seenSpeed = 0.0)
+            else untilNextFix(speed, bearing)
         }
     }
 
-    fun wait(seconds: Int) = repeat(seconds) { second(0.0, 0.0) }
+    fun wait(seconds: Int) = repeat(seconds * 25 / samplesPerFix) { untilNextFix(0.0, 0.0) }
 
-    private fun second(speed: Double, bearing: Double) {
-        repeat(25) {
+    private fun untilNextFix(
+        speed: Double,
+        bearing: Double,
+        seenAt: Vec = position,
+        seenSpeed: Double = speed
+    ) {
+        repeat(samplesPerFix) {
             now += 40
             val shake = if (speed > 0) 4 * sin(2 * PI * 2 * now / 1000.0) else 0.0
             engine.onAccelerometer(now, (9.81 + shake + random.nextGaussian() * 0.1).toFloat())
         }
-        val reported = maxOf(0.0, speed + random.nextGaussian() * 0.1)
+        val reported = maxOf(0.0, seenSpeed + random.nextGaussian() * 0.1)
         engine.onFix(
             fix(
-                position.x + random.nextGaussian() * noiseMetres,
-                position.y + random.nextGaussian() * noiseMetres,
+                seenAt.x + random.nextGaussian() * noiseMetres,
+                seenAt.y + random.nextGaussian() * noiseMetres,
                 now,
                 speed = reported.toFloat(),
-                course = if (speed > 0) {
+                course = if (seenSpeed > 0) {
                     normalizeDegrees(bearing + random.nextGaussian() * 8).toFloat()
                 } else {
                     null
