@@ -48,6 +48,7 @@ private val SESSION_PERMISSIONS = buildList {
 fun SensingScreen(viewModel: TrafficLightViewModel) {
     val state by viewModel.sensing.collectAsState()
     val crossings by viewModel.crossings.collectAsState()
+    val lightLog by viewModel.lightLog.collectAsState()
     val permissions = rememberMultiplePermissionsState(SESSION_PERMISSIONS) { results ->
         if (results[Manifest.permission.ACCESS_FINE_LOCATION] == true) viewModel.startSensing()
     }
@@ -92,7 +93,7 @@ fun SensingScreen(viewModel: TrafficLightViewModel) {
                         .weight(0.8f)
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp, vertical = 12.dp)
-                ) { SessionDetails(state, viewModel) }
+                ) { SessionDetails(state, lightLog.numbers, viewModel) }
                 SignalButtons(viewModel, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
             }
         } else {
@@ -127,14 +128,18 @@ fun SensingScreen(viewModel: TrafficLightViewModel) {
 }
 
 @Composable
-private fun SessionDetails(state: SensingState, viewModel: TrafficLightViewModel) {
+private fun SessionDetails(
+    state: SensingState,
+    lightNumbers: Map<String, Long>,
+    viewModel: TrafficLightViewModel
+) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             state.summary(),
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold
         )
-        ModeDetails(state, viewModel)
+        ModeDetails(state, lightNumbers, viewModel)
         state.fix?.let {
             if (isStale(it)) {
                 Text("Signal GPS perdu", color = MaterialTheme.colorScheme.error)
@@ -155,12 +160,17 @@ private fun SessionDetails(state: SensingState, viewModel: TrafficLightViewModel
 }
 
 @Composable
-private fun ModeDetails(state: SensingState, viewModel: TrafficLightViewModel) {
+private fun ModeDetails(
+    state: SensingState,
+    lightNumbers: Map<String, Long>,
+    viewModel: TrafficLightViewModel
+) {
     val fix = state.fix ?: return
     when (val mode = state.mode) {
         is Mode.Detecting -> when (val match = mode.match) {
             is Match.Matched -> {
-                Text(match.candidate.label(fix))
+                val number = lightNumbers[match.candidate.crossing.id]
+                Text(listOfNotNull(number?.let(::lightName), match.candidate.label(fix)).joinToString(" · "))
                 Hint("Ce n'est pas le bon ? Touchez le bon passage sur la carte.")
             }
             is Match.Ambiguous -> {

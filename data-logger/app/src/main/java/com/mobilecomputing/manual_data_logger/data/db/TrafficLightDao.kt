@@ -26,4 +26,25 @@ interface TrafficLightDao {
 
     @Query("DELETE FROM traffic_light_points")
     suspend fun deleteAllPoints()
+
+    @Insert
+    suspend fun insertInferredGreen(green: InferredGreen)
+
+    @Query("SELECT * FROM inferred_greens")
+    fun getAllInferredGreensFlow(): Flow<List<InferredGreen>>
+
+    @Delete
+    suspend fun deleteInferredGreen(green: InferredGreen)
+
+    @Query("DELETE FROM inferred_greens")
+    suspend fun deleteAllInferredGreens()
+
+    @Insert
+    suspend fun insertLight(light: TrafficLight): Long
+
+    @Query("SELECT id FROM traffic_lights WHERE crossingId = :crossingId")
+    suspend fun getLightNumber(crossingId: String): Long?
+
+    @Query("SELECT * FROM traffic_lights")
+    fun getAllLightsFlow(): Flow<List<TrafficLight>>
 }

@@ -13,14 +13,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.viewinterop.AndroidView
+import com.mobilecomputing.manual_data_logger.data.db.Crossing
 import com.mobilecomputing.manual_data_logger.data.location.LocationService
 import com.mobilecomputing.manual_data_logger.sensing.Mode
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.overlay.CopyrightOverlay
 import org.osmdroid.views.overlay.FolderOverlay
 import org.osmdroid.views.overlay.Marker
-import java.text.SimpleDateFormat
-import java.util.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -28,10 +27,8 @@ fun TrafficLightMapScreen(
     viewModel: TrafficLightViewModel
 ) {
     val context = LocalContext.current
-    val points by viewModel.points.collectAsState()
+    val log by viewModel.lightLog.collectAsState()
     val locationService = remember { LocationService(context) }
-
-    val dateFormat = remember { SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()) }
 
     val crossings by viewModel.crossings.collectAsState()
     val sensing by viewModel.sensing.collectAsState()
@@ -55,7 +52,7 @@ fun TrafficLightMapScreen(
         val loc = locationService.getCurrentLocation()
         val center = when {
             loc != null -> GeoPoint(loc.latitude, loc.longitude)
-            points.isNotEmpty() -> GeoPoint(points.first().latitude, points.first().longitude)
+            log.lights.isNotEmpty() -> log.lights.first().crossing.centre
             else -> GeoPoint(48.8566, 2.3522)
         }
         mapView.controller.setCenter(center)
@@ -73,30 +70,44 @@ fun TrafficLightMapScreen(
         mapView.invalidate()
     }
 
-    LaunchedEffect(points) {
+    LaunchedEffect(log) {
         val redDrawable = createMarkerDrawable(context, 0xFFC62828.toInt())
         val greenDrawable = createMarkerDrawable(context, 0xFF2E7D32.toInt())
         markerLayer.items.clear()
 
-        for (point in points) {
+        fun addMarker(position: GeoPoint, isRed: Boolean, title: String, lines: List<String>) {
             val marker = Marker(mapView)
-            marker.position = GeoPoint(point.latitude, point.longitude)
-            marker.icon = if (point.isRed) redDrawable else greenDrawable
-
-            val stateStr = if (point.isRed) "Feu Rouge" else "Feu Vert"
-            val counterStr = point.counterValue ?: "Non spécifié"
-            val dateStr = dateFormat.format(Date(point.datetime))
-
-            marker.title = "$stateStr (Compteur: $counterStr)"
-            marker.snippet = "Date: $dateStr\nCap: ${point.orientation.toInt()}°"
-
+            marker.position = position
+            marker.icon = if (isRed) redDrawable else greenDrawable
+            marker.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+            marker.title = title
+            marker.snippet = lines.joinToString("<br>") // osmdroid reads it as HTML
             marker.setOnMarkerClickListener { m, map ->
                 m.showInfoWindow()
                 map.controller.animateTo(m.position)
                 true
             }
-
             markerLayer.add(marker)
+        }
+
+        for (point in log.unassigned) {
+            val entry = LightEntry.Tapped(point)
+            addMarker(
+                GeoPoint(point.latitude, point.longitude),
+                point.isRed,
+                "Sans feu identifié",
+                listOf(entry.line(), "Compteur : ${point.counterValue ?: "non spécifié"}")
+            )
+        }
+        for (light in log.lights) {
+            val hidden = light.entries.size - MAX_POPUP_ENTRIES
+            addMarker(
+                light.crossing.centre,
+                light.latest.isRed,
+                lightName(light.number),
+                light.entries.take(MAX_POPUP_ENTRIES).map { it.line() } +
+                    listOfNotNull("… et $hidden de plus".takeIf { hidden > 0 })
+            )
         }
         mapView.invalidate()
     }
@@ -121,6 +132,13 @@ fun TrafficLightMapScreen(
         }
     }
 }
+
+private const val MAX_POPUP_ENTRIES = 5
+
+private val Crossing.centre: GeoPoint
+    get() = GeoPoint((latA + latB) / 2, (lonA + lonB) / 2)
+
+private fun LightEntry.line() = "${formatDateTime(datetime)} : ${stateLabel()} (${sourceLabel().lowercase()})"
 
 private fun createMarkerDrawable(context: Context, color: Int): Drawable {
     val size = 64

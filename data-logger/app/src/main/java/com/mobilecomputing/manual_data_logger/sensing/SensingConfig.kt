@@ -61,4 +61,13 @@ object SensingConfig {
     const val MIN_CROSSING_SPEED = 0.6
     const val CROSSING_GRACE_MS = 10_000L
     const val MAX_PEDESTRIAN_SPEED = 6.0
+    const val MAX_RED_WAIT_MS = 120_000L // longer than any red light: not waiting for the light
+
+    // Crossings walked without waiting. Stricter, since nothing but the track supports them.
+    const val DIRECT_MIN_TRACK_M = 10.0 // on a short crossing, GPS noise alone could cover less
+    const val DIRECT_MAX_FIX_ERROR_M = 15f
+    const val DIRECT_MAX_ASIDE_M = 5.0 // on average; the opposite pavement can be 10 m away
+    const val DIRECT_MAX_SPEED = 3.5 // excludes bikes and cars on the road alongside
+    const val DIRECT_MAX_GAP_MS = 5_000L
+    const val TRACK_KEPT_MS = 120_000L
 }

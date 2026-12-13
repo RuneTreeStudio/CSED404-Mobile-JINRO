@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.mobilecomputing.manual_data_logger.data.db.AppDatabase
 import com.mobilecomputing.manual_data_logger.data.db.Crossing
 import com.mobilecomputing.manual_data_logger.data.db.CrossingGeometry
+import com.mobilecomputing.manual_data_logger.data.db.InferredGreen
 import com.mobilecomputing.manual_data_logger.data.db.SignalStatus
 import com.mobilecomputing.manual_data_logger.data.db.TrafficLightPoint
 import com.mobilecomputing.manual_data_logger.data.location.LocationService
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -40,9 +42,6 @@ class TrafficLightViewModel(application: Application) : AndroidViewModel(applica
     private val _counterValue = MutableStateFlow("")
     val counterValue: StateFlow<String> = _counterValue.asStateFlow()
 
-    private val _points = MutableStateFlow<List<TrafficLightPoint>>(emptyList())
-    val points: StateFlow<List<TrafficLightPoint>> = _points.asStateFlow()
-
     private var typingStartDatetime: Long? = null
 
     val heading: StateFlow<Float> = compassService.heading
@@ -52,17 +51,20 @@ class TrafficLightViewModel(application: Application) : AndroidViewModel(applica
     val crossings: StateFlow<List<Crossing>> = crossingDao.getAllFlow()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val lightLog: StateFlow<LightLog> = combine(
+        dao.getAllLightsFlow(),
+        crossingDao.getAllFlow(),
+        dao.getAllPointsFlow(),
+        dao.getAllInferredGreensFlow(),
+        ::buildLightLog
+    ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LightLog())
+
     private val _uiMessage = MutableStateFlow<String?>(null)
     val uiMessage: StateFlow<String?> = _uiMessage.asStateFlow()
 
     init {
         compassService.start()
         viewModelScope.launch { seedCrossings() }
-        viewModelScope.launch {
-            dao.getAllPointsFlow().collect { list ->
-                _points.value = list
-            }
-        }
     }
 
     /** Runs on every start, so an app update can bring new crossings. */
@@ -91,7 +93,7 @@ class TrafficLightViewModel(application: Application) : AndroidViewModel(applica
         val state = sensing.value
         val known = (state.mode as? Mode.Unmapped)?.known
         if (known != null) {
-            viewModelScope.launch { crossingDao.confirmSignal(known.crossing.id) }
+            setHasSignal(known.crossing, true)
             return
         }
         val fix = state.fix ?: return
@@ -116,6 +118,13 @@ class TrafficLightViewModel(application: Application) : AndroidViewModel(applica
         viewModelScope.launch {
             crossingDao.insertMissing(listOf(crossing))
             _uiMessage.value = "Passage ajouté."
+        }
+    }
+
+    /** The user's answer about a light the map is unsure of. */
+    fun setHasSignal(crossing: Crossing, hasSignal: Boolean) {
+        viewModelScope.launch {
+            crossingDao.setSignal(crossing.id, if (hasSignal) SignalStatus.CONFIRMED else SignalStatus.NONE)
         }
     }
 
@@ -173,11 +182,10 @@ class TrafficLightViewModel(application: Application) : AndroidViewModel(applica
                 locationAccuracy = fix?.accuracy ?: location?.takeIf { it.hasAccuracy() }?.accuracy
             )
 
-            dao.insertPoint(point)
-            match?.let { crossingDao.confirmSignal(it.crossing.id) }
+            val lightNumber = database.savePoint(point)
 
             val color = if (isRed) "Feu Rouge" else "Feu Vert"
-            val link = if (match != null) " (passage identifié)" else ""
+            val link = if (lightNumber != null) " (${lightName(lightNumber)})" else ""
             _uiMessage.value = "$color enregistré avec succès !$link"
             onComplete()
         }
@@ -189,9 +197,23 @@ class TrafficLightViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    fun deleteAllPoints() {
+    fun deleteInferredGreen(green: InferredGreen) {
+        viewModelScope.launch {
+            dao.deleteInferredGreen(green)
+        }
+    }
+
+    /** Lights keep their number. */
+    fun deleteAllEntries() {
         viewModelScope.launch {
             dao.deleteAllPoints()
+            dao.deleteAllInferredGreens()
+        }
+    }
+
+    fun assignPoint(point: TrafficLightPoint, crossing: Crossing) {
+        viewModelScope.launch {
+            database.savePoint(point.assignedTo(crossing))
         }
     }
 

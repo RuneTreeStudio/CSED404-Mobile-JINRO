@@ -1,46 +1,55 @@
 package com.mobilecomputing.manual_data_logger.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.mobilecomputing.manual_data_logger.data.db.Crossing
+import com.mobilecomputing.manual_data_logger.data.db.SignalStatus
 import com.mobilecomputing.manual_data_logger.data.db.TrafficLightPoint
-import com.mobilecomputing.manual_data_logger.ui.theme.ManualDataLoggerTheme
 import java.text.SimpleDateFormat
 import java.util.*
 
+private val RED = Color(0xFFC62828)
+private val GREEN = Color(0xFF2E7D32)
+
+/** One card per physical light, with its states as a list inside. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TrafficLightListScreen(
     viewModel: TrafficLightViewModel
 ) {
-    val points by viewModel.points.collectAsState()
-    val dateFormat = remember { SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()) }
+    val log by viewModel.lightLog.collectAsState()
+    val crossings by viewModel.crossings.collectAsState()
+    var assigning by remember { mutableStateOf<TrafficLightPoint?>(null) }
+    var confirmingDelete by remember { mutableStateOf(false) }
+    val isEmpty = log.lights.isEmpty() && log.unassigned.isEmpty()
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Points Enregistrés (${points.size})", fontWeight = FontWeight.Bold) },
+                title = { Text("Feux enregistrés (${log.lights.size})", fontWeight = FontWeight.Bold) },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
                 ),
                 actions = {
-                    if (points.isNotEmpty()) {
-                        IconButton(onClick = { viewModel.deleteAllPoints() }) {
+                    if (!isEmpty) {
+                        IconButton(onClick = { confirmingDelete = true }) {
                             Icon(Icons.Rounded.Delete, contentDescription = "Tout supprimer")
                         }
                     }
@@ -48,7 +57,7 @@ fun TrafficLightListScreen(
             )
         }
     ) { innerPadding ->
-        if (points.isEmpty()) {
+        if (isEmpty) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -56,7 +65,7 @@ fun TrafficLightListScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "Aucun point de feu enregistré pour le moment.",
+                    text = "Aucun feu enregistré pour le moment.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -65,15 +74,120 @@ fun TrafficLightListScreen(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(innerPadding),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                items(points, key = { it.id }) { point ->
-                    TrafficLightItemCard(
-                        point = point,
-                        dateFormat = dateFormat,
-                        onDelete = { viewModel.deletePoint(point) }
+                items(log.lights, key = { "light-${it.number}" }) { light ->
+                    LightCard(light, viewModel, onMove = { assigning = it })
+                }
+                if (log.unassigned.isNotEmpty()) {
+                    item(key = "unassigned") {
+                        UnassignedCard(
+                            log.unassigned,
+                            onAssign = { assigning = it },
+                            onDelete = viewModel::deletePoint
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    assigning?.let { point ->
+        AssignDialog(
+            point = point,
+            crossings = crossings,
+            numbers = log.numbers,
+            onPick = {
+                viewModel.assignPoint(point, it)
+                assigning = null
+            },
+            onDismiss = { assigning = null }
+        )
+    }
+    if (confirmingDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmingDelete = false },
+            title = { Text("Tout supprimer ?") },
+            text = { Text("Tous les états saisis et déduits seront effacés. Les feux gardent leur numéro.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteAllEntries()
+                    confirmingDelete = false
+                }) { Text("Supprimer") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingDelete = false }) { Text("Annuler") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun LightCard(
+    light: LoggedLight,
+    viewModel: TrafficLightViewModel,
+    onMove: (TrafficLightPoint) -> Unit
+) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val uncertain = light.crossing.signal == SignalStatus.NEAR
+
+    LogCard {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded }
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    lightName(light.number),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                val count = light.entries.size
+                Detail("Axe ${light.crossing.axisLabel()} · $count ${if (count > 1) "états" else "état"}")
+                if (!expanded) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        StateBadge(light.latest)
+                        Detail(formatDateTime(light.latest.datetime))
+                    }
+                }
+            }
+            Icon(
+                if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                contentDescription = if (expanded) "Réduire" else "Voir les états"
+            )
+        }
+        if (uncertain) {
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+                Detail("Feu probable : la carte n'en est pas sûre.")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { viewModel.setHasSignal(light.crossing, true) }) { Text("Il y a un feu") }
+                    TextButton(onClick = { viewModel.setHasSignal(light.crossing, false) }) { Text("Pas de feu") }
+                }
+            }
+        }
+        if (expanded) {
+            light.entries.forEach { entry ->
+                HorizontalDivider()
+                when (entry) {
+                    is LightEntry.Tapped -> EntryRow(
+                        entry,
+                        light.crossing,
+                        onClick = { onMove(entry.point) },
+                        onDelete = { viewModel.deletePoint(entry.point) }
+                    )
+                    is LightEntry.Inferred -> EntryRow(
+                        entry,
+                        light.crossing,
+                        onClick = null,
+                        onDelete = { viewModel.deleteInferredGreen(entry.green) }
                     )
                 }
             }
@@ -82,107 +196,150 @@ fun TrafficLightListScreen(
 }
 
 @Composable
-fun TrafficLightItemCard(
-    point: TrafficLightPoint,
-    dateFormat: SimpleDateFormat,
-    onDelete: () -> Unit
+private fun UnassignedCard(
+    points: List<TrafficLightPoint>,
+    onAssign: (TrafficLightPoint) -> Unit,
+    onDelete: (TrafficLightPoint) -> Unit
 ) {
-    val formattedDate = remember(point.datetime) {
-        dateFormat.format(Date(point.datetime))
-    }
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (point.isRed) Color(0xFFC62828).copy(alpha = 0.15f) else Color(0xFF2E7D32).copy(alpha = 0.15f)
-                ) {
-                    Text(
-                        text = if (point.isRed) "FEU ROUGE" else "FEU VERT",
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        color = if (point.isRed) Color(0xFFC62828) else Color(0xFF2E7D32),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp
-                    )
-                }
-
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Delete,
-                        contentDescription = "Supprimer",
-                        tint = MaterialTheme.colorScheme.error
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "Compteur: ",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = point.counterValue ?: "Non spécifié",
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Rounded.Schedule,
-                    contentDescription = "Date",
-                    modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.primary
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = formattedDate,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Rounded.LocationOn,
-                    contentDescription = "Position",
-                    modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.secondary
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "Lat: ${String.format(Locale.US, "%.5f", point.latitude)}, Lon: ${String.format(Locale.US, "%.5f", point.longitude)} • Cap: ${point.orientation.toInt()}°",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+    LogCard {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                "Sans feu identifié (${points.size})",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Detail("Touchez un état pour choisir son feu.")
+        }
+        points.forEach { point ->
+            HorizontalDivider()
+            EntryRow(
+                LightEntry.Tapped(point),
+                crossing = null,
+                onClick = { onAssign(point) },
+                onDelete = { onDelete(point) }
+            )
         }
     }
 }
+
+@Composable
+private fun EntryRow(entry: LightEntry, crossing: Crossing?, onClick: (() -> Unit)?, onDelete: () -> Unit) {
+    val contradicted = entry is LightEntry.Inferred && entry.contradicted
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            Modifier
+                .weight(1f)
+                .alpha(if (contradicted) 0.5f else 1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                StateBadge(entry)
+                Text(formatDateTime(entry.datetime), style = MaterialTheme.typography.bodyMedium)
+            }
+            val direction = entry.direction?.let { crossing?.directionLabel(it) }
+            Detail(listOfNotNull(entry.sourceLabel(), direction, entry.detail()).joinToString(" · "))
+            if (contradicted) Detail("Contredit par une saisie : traversée au rouge ?")
+        }
+        IconButton(onClick = onDelete) {
+            Icon(
+                Icons.Rounded.Delete,
+                contentDescription = "Supprimer",
+                tint = MaterialTheme.colorScheme.error
+            )
+        }
+    }
+}
+
+@Composable
+private fun AssignDialog(
+    point: TrafficLightPoint,
+    crossings: List<Crossing>,
+    numbers: Map<String, Long>,
+    onPick: (Crossing) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val choices = remember(point, crossings) {
+        assignChoices(point, crossings).filter { it.first.id != point.crossingId }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (point.crossingId == null) "Quel feu ?" else "Déplacer vers un autre feu") },
+        text = {
+            if (choices.isEmpty()) {
+                Text(
+                    if (point.latitude == 0.0 && point.longitude == 0.0) "La position de cet état est inconnue."
+                    else "Aucun autre feu à proximité."
+                )
+            } else {
+                LazyColumn {
+                    items(choices, key = { it.first.id }) { (crossing, metres) ->
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { onPick(crossing) }
+                                .padding(vertical = 12.dp)
+                        ) {
+                            Text(
+                                numbers[crossing.id]?.let(::lightName) ?: "Nouveau feu",
+                                fontWeight = FontWeight.Bold
+                            )
+                            Detail("Axe ${crossing.axisLabel()} · à ${formatDistance(metres)}")
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Annuler") } }
+    )
+}
+
+@Composable
+private fun LogCard(content: @Composable ColumnScope.() -> Unit) = Card(
+    modifier = Modifier.fillMaxWidth(),
+    shape = RoundedCornerShape(16.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    content = content
+)
+
+@Composable
+private fun StateBadge(entry: LightEntry) {
+    val color = if (entry.isRed) RED else GREEN
+    Surface(shape = RoundedCornerShape(8.dp), color = color.copy(alpha = 0.15f)) {
+        Text(
+            text = entry.stateLabel(),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            color = color,
+            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.labelMedium
+        )
+    }
+}
+
+@Composable
+private fun Detail(text: String) = Text(
+    text,
+    style = MaterialTheme.typography.bodySmall,
+    color = MaterialTheme.colorScheme.onSurfaceVariant
+)
+
+private fun LightEntry.detail(): String? = when (this) {
+    is LightEntry.Tapped -> point.counterValue?.let { "Compteur : $it" }
+    is LightEntry.Inferred -> {
+        val end = SimpleDateFormat("HH:mm:ss", Locale.FRANCE).format(Date(green.endDatetime))
+        if (turnedGreen) "Après ${green.waitDurationMs / 1000} s d'attente, vert jusqu'à $end au moins"
+        else "Traversée jusqu'à $end"
+    }
+}
+
+fun formatDateTime(millis: Long): String =
+    SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.FRANCE).format(Date(millis))

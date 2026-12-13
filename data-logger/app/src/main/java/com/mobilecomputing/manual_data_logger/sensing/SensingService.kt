@@ -61,7 +61,7 @@ class SensingService : Service(), SensorEventListener {
 
     private val engine = SensingEngine(::saveCrossed)
     private val tier = MutableStateFlow(Tier.NEAR)
-    private val dao by lazy { AppDatabase.getDatabase(this).crossingDao() }
+    private val database by lazy { AppDatabase.getDatabase(this) }
     private val compass by lazy { CompassService(this) }
     private val sensorManager by lazy { getSystemService(Context.SENSOR_SERVICE) as SensorManager }
     private val powerManager by lazy { getSystemService(Context.POWER_SERVICE) as PowerManager }
@@ -113,7 +113,7 @@ class SensingService : Service(), SensorEventListener {
         }
         SensingSession.attach(engine)
         scope.launch {
-            dao.getAllFlow().collect {
+            database.crossingDao().getAllFlow().collect {
                 engine.setCrossings(it)
                 onStateChanged()
             }
@@ -234,13 +234,14 @@ class SensingService : Service(), SensorEventListener {
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     private fun saveCrossed(crossed: Crossed) {
-        val startedAt = System.currentTimeMillis() - (SystemClock.elapsedRealtime() - crossed.startedMs)
+        val bootedAt = System.currentTimeMillis() - SystemClock.elapsedRealtime()
         saveScope.launch {
-            dao.insertInferredGreen(
+            database.saveInferredGreen(
                 InferredGreen(
                     crossingId = crossed.crossing.id,
                     crossingDirection = crossed.direction,
-                    datetime = startedAt,
+                    datetime = bootedAt + crossed.startedMs,
+                    endDatetime = bootedAt + crossed.endedMs,
                     waitDurationMs = crossed.waitMs,
                     confidence = crossed.confidence.toFloat()
                 )

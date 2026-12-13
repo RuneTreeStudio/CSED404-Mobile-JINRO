@@ -1,0 +1,104 @@
+package com.mobilecomputing.manual_data_logger.ui
+
+import com.mobilecomputing.manual_data_logger.data.db.CrossingDirection
+import com.mobilecomputing.manual_data_logger.data.db.InferredGreen
+import com.mobilecomputing.manual_data_logger.data.db.SignalStatus
+import com.mobilecomputing.manual_data_logger.data.db.TrafficLight
+import com.mobilecomputing.manual_data_logger.data.db.TrafficLightPoint
+import com.mobilecomputing.manual_data_logger.sensing.Vec
+import com.mobilecomputing.manual_data_logger.sensing.crossing
+import com.mobilecomputing.manual_data_logger.sensing.latLon
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LightLogTest {
+    private val north = crossing("north", Vec(0.0, 2.0), Vec(0.0, 18.0))
+    private val east = crossing("east", Vec(2.0, 0.0), Vec(18.0, 0.0))
+    private val lights = listOf(TrafficLight(1, "north"), TrafficLight(2, "east"))
+
+    private fun tap(seconds: Int, isRed: Boolean, crossingId: String? = "north", east: Double = 0.0, north: Double = 0.0): TrafficLightPoint {
+        val (lat, lon) = latLon(east, north)
+        return TrafficLightPoint(
+            latitude = lat, longitude = lon, orientation = 0f, datetime = seconds * 1000L,
+            counterValue = null, isRed = isRed, crossingId = crossingId
+        )
+    }
+
+    private fun green(seconds: Int, waited: Int, crossingId: String = "north") = InferredGreen(
+        crossingId = crossingId, crossingDirection = CrossingDirection.A_TO_B, datetime = seconds * 1000L,
+        endDatetime = (seconds + 12) * 1000L, waitDurationMs = waited * 1000L, confidence = 1f
+    )
+
+    private fun inferred(green: InferredGreen, vararg taps: TrafficLightPoint) =
+        buildLightLog(lights, listOf(north, east), taps.toList(), listOf(green))
+            .lights.first { it.crossing.id == green.crossingId }
+            .entries.filterIsInstance<LightEntry.Inferred>().single()
+
+    @Test
+    fun entriesAreGroupedByLight_latestFirst() {
+        val log = buildLightLog(
+            lights, listOf(north, east),
+            listOf(tap(100, true), tap(300, false), tap(400, true, "east"), tap(500, true, null)),
+            listOf(green(200, 30))
+        )
+        assertEquals(listOf(2L, 1L), log.lights.map { it.number })
+        assertEquals(listOf(300_000L, 200_000L, 100_000L), log.lights[1].entries.map { it.datetime })
+        assertEquals(listOf(500_000L), log.unassigned.map { it.datetime })
+        assertEquals(mapOf("north" to 1L, "east" to 2L), log.numbers)
+    }
+
+    @Test
+    fun onlyAWaitAsLongAsARedLight_meansItTurnedGreen() {
+        assertTrue(inferred(green(500, waited = 30)).turnedGreen)
+        assertTrue(inferred(green(500, waited = 120)).turnedGreen)
+        assertFalse(inferred(green(500, waited = 121)).turnedGreen)
+        assertFalse(inferred(green(500, waited = 0)).turnedGreen)
+    }
+
+    @Test
+    fun greenTappedDuringTheWait_overrulesTheTransition() {
+        assertFalse(inferred(green(500, 30), tap(490, isRed = false)).turnedGreen)
+        assertTrue(inferred(green(500, 30), tap(490, isRed = true)).turnedGreen)
+        assertTrue(inferred(green(500, 30), tap(460, isRed = false)).turnedGreen)
+        assertTrue(inferred(green(500, 30), tap(490, isRed = false, crossingId = "east")).turnedGreen)
+    }
+
+    @Test
+    fun redTappedWhileCrossing_contradictsTheGreen() {
+        assertTrue(inferred(green(500, 0), tap(505, isRed = true)).contradicted)
+        assertFalse(inferred(green(500, 0), tap(505, isRed = false)).contradicted)
+        assertFalse(inferred(green(500, 0), tap(520, isRed = true)).contradicted)
+
+        val light = buildLightLog(lights, listOf(north), listOf(tap(400, true)), listOf(green(500, 0)))
+            .lights.single()
+        assertFalse(light.latest.isRed)
+    }
+
+    @Test
+    fun lightsWithoutEntriesOrRejected_areHidden() {
+        val rejected = crossing("north", Vec(0.0, 2.0), Vec(0.0, 18.0), SignalStatus.NONE)
+        assertEquals(
+            emptyList<LoggedLight>(),
+            buildLightLog(lights, listOf(rejected, east), emptyList(), listOf(green(1, 0))).lights
+        )
+    }
+
+    @Test
+    fun assigning_offersNearbyLightsAndUsesTheNearestKerb() {
+        val far = crossing("far", Vec(200.0, 0.0), Vec(216.0, 0.0))
+        val plain = crossing("plain", Vec(0.0, 20.0), Vec(0.0, 36.0), SignalStatus.NONE)
+        val point = tap(1, true, null, east = 0.0, north = 20.0)
+        assertEquals(
+            listOf("north", "east"),
+            assignChoices(point, listOf(far, east, plain, north)).map { it.first.id }
+        )
+        val assigned = point.assignedTo(north)
+        assertEquals("north", assigned.crossingId)
+        assertEquals(CrossingDirection.B_TO_A, assigned.crossingDirection)
+
+        val nowhere = point.copy(latitude = 0.0, longitude = 0.0)
+        assertTrue(assignChoices(nowhere, listOf(north, east)).isEmpty())
+    }
+}

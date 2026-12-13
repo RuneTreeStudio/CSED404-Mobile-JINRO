@@ -15,9 +15,6 @@ interface CrossingDao {
     @Query("SELECT * FROM crossings")
     fun getAllFlow(): Flow<List<Crossing>>
 
-    @Query("UPDATE crossings SET signal = 'CONFIRMED' WHERE id = :id")
-    suspend fun confirmSignal(id: String)
-
-    @Insert
-    suspend fun insertInferredGreen(green: InferredGreen)
+    @Query("UPDATE crossings SET signal = :signal WHERE id = :id")
+    suspend fun setSignal(id: String, signal: SignalStatus)
 }

@@ -9,6 +9,7 @@ import com.mobilecomputing.manual_data_logger.sensing.Mode
 import com.mobilecomputing.manual_data_logger.sensing.Motion
 import com.mobilecomputing.manual_data_logger.sensing.SensingState
 import com.mobilecomputing.manual_data_logger.sensing.directedFrom
+import com.mobilecomputing.manual_data_logger.sensing.offsetMetres
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -54,3 +55,24 @@ fun Crossing.label(direction: CrossingDirection, from: Fix): String {
     }
     return "Vers ${compassPoint(axis.bearing)}, $side"
 }
+
+fun lightName(number: Long) = "Feu n°\u00A0$number"
+
+/** e.g. "SO–NE" */
+fun Crossing.axisLabel(): String {
+    val bearing = offsetMetres(latA, lonA, latB, lonB).bearing
+    return "${compassPoint(bearing + 180)}–${compassPoint(bearing)}"
+}
+
+fun Crossing.directionLabel(direction: CrossingDirection): String {
+    val bearing = offsetMetres(latA, lonA, latB, lonB).bearing
+    return "Vers ${compassPoint(if (direction == CrossingDirection.A_TO_B) bearing else bearing + 180)}"
+}
+
+fun LightEntry.stateLabel(): String = when {
+    this is LightEntry.Inferred && turnedGreen -> "Rouge → Vert"
+    isRed -> "Rouge"
+    else -> "Vert"
+}
+
+fun LightEntry.sourceLabel(): String = if (this is LightEntry.Tapped) "Saisi" else "Déduit"

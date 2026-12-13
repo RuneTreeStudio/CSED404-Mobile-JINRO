@@ -1,8 +1,8 @@
 {
   "formatVersion": 1,
   "database": {
-    "version": 2,
-    "identityHash": "98f979ccfc2ccb67c8eada2e0bf8d75d",
+    "version": 3,
+    "identityHash": "8ec811414c6683ac84831913309a046d",
     "entities": [
       {
         "tableName": "traffic_light_points",
@@ -133,7 +133,7 @@
       },
       {
         "tableName": "inferred_greens",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `crossingId` TEXT NOT NULL, `crossingDirection` TEXT NOT NULL, `datetime` INTEGER NOT NULL, `waitDurationMs` INTEGER NOT NULL, `confidence` REAL NOT NULL)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `crossingId` TEXT NOT NULL, `crossingDirection` TEXT NOT NULL, `datetime` INTEGER NOT NULL, `endDatetime` INTEGER NOT NULL, `waitDurationMs` INTEGER NOT NULL, `confidence` REAL NOT NULL)",
         "fields": [
           {
             "fieldPath": "id",
@@ -160,6 +160,12 @@
             "notNull": true
           },
           {
+            "fieldPath": "endDatetime",
+            "columnName": "endDatetime",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
             "fieldPath": "waitDurationMs",
             "columnName": "waitDurationMs",
             "affinity": "INTEGER",
@@ -178,11 +184,46 @@
             "id"
           ]
         }
+      },
+      {
+        "tableName": "traffic_lights",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `crossingId` TEXT NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "crossingId",
+            "columnName": "crossingId",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_traffic_lights_crossingId",
+            "unique": true,
+            "columnNames": [
+              "crossingId"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_traffic_lights_crossingId` ON `${TABLE_NAME}` (`crossingId`)"
+          }
+        ]
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '98f979ccfc2ccb67c8eada2e0bf8d75d')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '8ec811414c6683ac84831913309a046d')"
     ]
   }
 }

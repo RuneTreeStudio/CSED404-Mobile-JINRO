@@ -29,6 +29,7 @@ class SensingEngineTest {
                 assertEquals(CrossingDirection.A_TO_B, it.direction)
                 assertEquals(setOff.toDouble(), it.startedMs.toDouble(), 2_000.0)
                 assertEquals(30_000.0, it.waitMs.toDouble(), 4_000.0)
+                assertTrue(it.endedMs > it.startedMs)
             }
         }
         println("WALK inferred greens found in $found of ${seeds.count()} simulated crossings")
@@ -48,9 +49,81 @@ class SensingEngineTest {
     }
 
     @Test
+    fun crossingWithoutWaiting_infersWhenItWasGreen() {
+        var found = 0
+        for (seed in seeds) {
+            val walker = Walker(corner, Vec(0.0, -60.0), seed)
+            walker.walkTo(Vec(0.0, 2.0))
+            val atKerb = walker.nowMs
+            walker.walkTo(Vec(0.0, 18.0))
+            val across = walker.nowMs
+            walker.walkTo(Vec(0.0, 60.0))
+            assertTrue("seed $seed: ${walker.crossed.size} inferred", walker.crossed.size <= 1)
+            walker.crossed.firstOrNull()?.let {
+                found++
+                assertEquals("north", it.crossing.id)
+                assertEquals(CrossingDirection.A_TO_B, it.direction)
+                assertEquals(0L, it.waitMs)
+                // The window may be shorter than the real crossing, but must not extend beyond it.
+                assertTrue("seed $seed", it.startedMs - atKerb in -2_000..7_000)
+                assertTrue("seed $seed", it.endedMs - across in -7_000..2_000)
+                assertTrue("seed $seed", it.endedMs > it.startedMs)
+            }
+        }
+        println("WALK direct crossings found in $found of ${seeds.count()} simulated crossings")
+        assertTrue("found $found", found >= seeds.count() * 0.9)
+    }
+
+    @Test
+    fun shortPauseAtTheKerb_isNotAWait() {
+        val found = seeds.count { seed ->
+            val walker = Walker(corner, Vec(0.0, -60.0), seed)
+            walker.walkTo(Vec(0.0, 0.0))
+            walker.wait(3)
+            walker.walkTo(Vec(0.0, 40.0))
+            walker.crossed.forEach { assertEquals("seed $seed", 0L, it.waitMs) }
+            walker.crossed.size == 1
+        }
+        assertTrue("found $found", found >= seeds.count() * 0.9)
+    }
+
+    @Test
+    fun crossingThereAndBack_infersBoth() {
+        val walker = Walker(listOf(north), Vec(0.0, -40.0), 1, noiseMetres = 1.0)
+        walker.walkTo(Vec(0.0, 50.0))
+        walker.walkTo(Vec(0.0, -40.0))
+        assertEquals(
+            listOf(CrossingDirection.A_TO_B, CrossingDirection.B_TO_A),
+            walker.crossed.map { it.direction }
+        )
+    }
+
+    @Test
+    fun ridingOrStoppingOnTheRoad_isNotADirectCrossing() {
+        var falseIslands = 0
+        for (seed in seeds) {
+            val bike = Walker(corner, Vec(0.0, -60.0), seed)
+            bike.walkTo(Vec(0.0, 60.0), speed = 5.0)
+            assertEquals("bike, seed $seed", emptyList<Crossed>(), bike.crossed)
+
+            val island = Walker(corner, Vec(0.0, -60.0), seed)
+            island.walkTo(Vec(0.0, 10.0))
+            island.wait(20)
+            island.walkTo(Vec(0.0, 60.0))
+            if (island.crossed.any { it.waitMs == 0L }) falseIslands++
+
+            val oppositePavement = Walker(listOf(north), Vec(10.0, -60.0), seed)
+            oppositePavement.walkTo(Vec(10.0, 60.0))
+            assertEquals("opposite pavement, seed $seed", emptyList<Crossed>(), oppositePavement.crossed)
+        }
+        // A single stray fix can still put the stop back at the kerb.
+        assertTrue("$falseIslands stops on the road taken for a crossing", falseIslands <= 2)
+    }
+
+    @Test
     fun otherMovement_infersNothing() {
         for (seed in seeds) {
-            val passing = Walker(corner, Vec(-60.0, -3.0), seed)
+            val passing = Walker(listOf(north), Vec(-60.0, -3.0), seed)
             passing.walkTo(Vec(60.0, -3.0))
             assertEquals("passing, seed $seed", emptyList<Crossed>(), passing.crossed)
 
@@ -59,12 +132,17 @@ class SensingEngineTest {
             turningBack.wait(20)
             turningBack.walkTo(Vec(0.0, -60.0))
             assertEquals("turning back, seed $seed", emptyList<Crossed>(), turningBack.crossed)
+        }
+    }
 
+    @Test
+    fun waitingAwayFromTheKerb_isNotAWaitForTheLight() {
+        for (seed in seeds) {
             val busStop = Walker(corner, Vec(0.0, -60.0), seed)
             busStop.walkTo(Vec(0.0, -20.0))
             busStop.wait(60)
             busStop.walkTo(Vec(0.0, 40.0))
-            assertEquals("bus stop, seed $seed", emptyList<Crossed>(), busStop.crossed)
+            busStop.crossed.forEach { assertEquals("seed $seed", 0L, it.waitMs) }
         }
     }
 

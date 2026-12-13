@@ -4,12 +4,11 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
-import androidx.room.migration.Migration
-import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.room.withTransaction
 
 @Database(
-    entities = [TrafficLightPoint::class, Crossing::class, InferredGreen::class],
-    version = 2,
+    entities = [TrafficLightPoint::class, Crossing::class, InferredGreen::class, TrafficLight::class],
+    version = 3,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -18,32 +17,31 @@ abstract class AppDatabase : RoomDatabase() {
 
     abstract fun crossingDao(): CrossingDao
 
+    /** Saves or updates an observation. Returns the number of its light, if it has one. */
+    suspend fun savePoint(point: TrafficLightPoint): Long? = withTransaction {
+        trafficLightDao().insertPoint(point)
+        point.crossingId?.let {
+            crossingDao().setSignal(it, SignalStatus.CONFIRMED)
+            lightNumber(it)
+        }
+    }
+
+    /** Does not confirm the signal: walking across proves nothing about it. */
+    suspend fun saveInferredGreen(green: InferredGreen) {
+        withTransaction {
+            trafficLightDao().insertInferredGreen(green)
+            lightNumber(green.crossingId)
+        }
+    }
+
+    private suspend fun lightNumber(crossingId: String): Long {
+        val dao = trafficLightDao()
+        return dao.getLightNumber(crossingId) ?: dao.insertLight(TrafficLight(crossingId = crossingId))
+    }
+
     companion object {
         @Volatile
         private var INSTANCE: AppDatabase? = null
-
-        /** Adds crossings and inferred greens, and links points to crossings. */
-        val MIGRATION_1_2 = object : Migration(1, 2) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE `traffic_light_points` ADD COLUMN `crossingId` TEXT")
-                db.execSQL("ALTER TABLE `traffic_light_points` ADD COLUMN `crossingDirection` TEXT")
-                db.execSQL("ALTER TABLE `traffic_light_points` ADD COLUMN `matchConfidence` REAL")
-                db.execSQL("ALTER TABLE `traffic_light_points` ADD COLUMN `locationAccuracy` REAL")
-                db.execSQL(
-                    "CREATE TABLE IF NOT EXISTS `crossings` (`id` TEXT NOT NULL, " +
-                        "`latA` REAL NOT NULL, `lonA` REAL NOT NULL, `latB` REAL NOT NULL, " +
-                        "`lonB` REAL NOT NULL, `signal` TEXT NOT NULL, `geometry` TEXT NOT NULL, " +
-                        "PRIMARY KEY(`id`))"
-                )
-                db.execSQL(
-                    "CREATE TABLE IF NOT EXISTS `inferred_greens` " +
-                        "(`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
-                        "`crossingId` TEXT NOT NULL, `crossingDirection` TEXT NOT NULL, " +
-                        "`datetime` INTEGER NOT NULL, `waitDurationMs` INTEGER NOT NULL, " +
-                        "`confidence` REAL NOT NULL)"
-                )
-            }
-        }
 
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -51,7 +49,10 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "traffic_light_database"
-                ).addMigrations(MIGRATION_1_2).build()
+                )
+                    // Still in development: a schema change wipes the data instead of migrating it.
+                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    .build()
                 INSTANCE = instance
                 instance
             }
