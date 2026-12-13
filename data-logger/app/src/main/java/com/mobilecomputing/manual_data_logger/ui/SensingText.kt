@@ -47,7 +47,7 @@ fun SensingState.detail(lightNumbers: Map<String, Long>): String? {
                 mode.crossing.label(mode.direction, fix)
         is Mode.Unmapped ->
             if (mode.known != null) "La carte indique un passage sans feu."
-            else "Faites-y face, téléphone à plat."
+            else "Faites-y face, téléphone à plat, ou touchez-le."
         Mode.Idle -> nearest?.let { "Feu le plus proche : ${formatDistance(it.distanceMetres)}" }
     }
 }

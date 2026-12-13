@@ -28,12 +28,15 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,6 +48,7 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberMultiplePermissionsState
+import com.mobilecomputing.manual_data_logger.data.db.Crossing
 import com.mobilecomputing.manual_data_logger.sensing.Match
 import com.mobilecomputing.manual_data_logger.sensing.Mode
 import com.mobilecomputing.manual_data_logger.sensing.SensingState
@@ -115,6 +119,10 @@ private fun StartScreen(viewModel: TrafficLightViewModel) {
 @Composable
 private fun SessionScreen(state: SensingState, viewModel: TrafficLightViewModel) {
     val crossings by viewModel.crossings.collectAsState()
+    var askedId by remember { mutableStateOf<String?>(null) }
+    val asked = crossings.find { it.id == askedId && !it.hasSignal && state.isWithinReach(it) }
+    // Once answered or left behind, the question must not come back by itself.
+    LaunchedEffect(asked == null) { if (asked == null) askedId = null }
 
     LifecycleStartEffect(Unit) {
         viewModel.setSensingWatched(true)
@@ -126,7 +134,16 @@ private fun SessionScreen(state: SensingState, viewModel: TrafficLightViewModel)
             SensingMap(
                 state = state,
                 crossings = crossings,
-                onPick = viewModel::pickCrossing,
+                asked = asked,
+                onTap = { tap ->
+                    when (tap) {
+                        is MapTap.Ask -> askedId = tap.crossing.id
+                        is MapTap.Pick -> {
+                            askedId = null
+                            viewModel.pickCrossing(tap.candidate)
+                        }
+                    }
+                },
                 modifier = Modifier.fillMaxSize()
             )
             FilledTonalButton(
@@ -136,13 +153,18 @@ private fun SessionScreen(state: SensingState, viewModel: TrafficLightViewModel)
                     .padding(8.dp)
             ) { Text("Arrêter") }
         }
-        EntryPanel(state, viewModel)
+        EntryPanel(state, viewModel, asked, onCancelAsked = { askedId = null })
     }
 }
 
 /** What the session is about, opening on tap to record the light. */
 @Composable
-private fun EntryPanel(state: SensingState, viewModel: TrafficLightViewModel) {
+private fun EntryPanel(
+    state: SensingState,
+    viewModel: TrafficLightViewModel,
+    asked: Crossing?,
+    onCancelAsked: () -> Unit
+) {
     val lightLog by viewModel.lightLog.collectAsState()
     val counterValue by viewModel.counterValue.collectAsState()
     var open by rememberSaveable { mutableStateOf(false) }
@@ -157,7 +179,14 @@ private fun EntryPanel(state: SensingState, viewModel: TrafficLightViewModel) {
                 open = open,
                 onClick = { open = !open }
             )
-            Question(state, viewModel)
+            if (asked != null) {
+                AskedQuestion(
+                    onConfirm = { viewModel.setHasSignal(asked, true) },
+                    onCancel = onCancelAsked
+                )
+            } else {
+                Question(state, viewModel)
+            }
             AnimatedVisibility(open) {
                 Column(
                     modifier = Modifier
@@ -229,6 +258,18 @@ private fun Banner(
                 tint = MaterialTheme.colorScheme.primary
             )
         }
+    }
+}
+
+/** About the crossing the user tapped, marked "?" on the map. */
+@Composable
+private fun AskedQuestion(onConfirm: () -> Unit, onCancel: () -> Unit) {
+    Row(
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        OutlinedButton(onClick = onConfirm) { Text("Il y a un feu à ce passage") }
+        TextButton(onClick = onCancel) { Text("Annuler") }
     }
 }
 

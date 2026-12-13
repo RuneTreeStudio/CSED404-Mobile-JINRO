@@ -29,10 +29,13 @@ class MapHighlightsTest {
 
     private fun candidate(crossing: Crossing) = Candidate(crossing, CrossingDirection.A_TO_B, 0.5)
 
-    private fun SensingState.tap(east: Double, north: Double): Candidate? {
+    private fun SensingState.tapOn(east: Double, north: Double): MapTap? {
         val (lat, lon) = latLon(east, north)
-        return crossingTapped(lat, lon, 4.0, all)
+        return tapAt(lat, lon, 4.0, all)
     }
+
+    private fun SensingState.tap(east: Double, north: Double): Candidate? =
+        (tapOn(east, north) as? MapTap.Pick)?.candidate
 
     @Test
     fun highlights_followTheMode() {
@@ -62,10 +65,35 @@ class MapHighlightsTest {
         val state = at(Mode.Detecting(Match.Matched(candidate(north))))
         assertEquals("east", state.tap(10.0, 1.0)?.crossing?.id) // corrects a wrong match
         assertEquals(CrossingDirection.A_TO_B, state.tap(10.0, 1.0)?.direction)
-        assertNull("empty ground", state.tap(-10.0, -10.0))
-        assertNull("out of reach", state.tap(0.0, 85.0))
-        assertNull("no signal", state.tap(-10.0, 0.0))
-        assertNull("not at a crossing", at(Mode.Idle).tap(10.0, 1.0))
+        assertNull("empty ground", state.tapOn(-10.0, -10.0))
+        assertNull("out of reach", state.tapOn(0.0, 85.0))
+        assertNull("not at a crossing", at(Mode.Idle).tapOn(10.0, 1.0))
+    }
+
+    @Test
+    fun tap_asksAboutACrossingWithoutASignal() {
+        val ask = MapTap.Ask(plain)
+        assertEquals(ask, at(Mode.Idle).tapOn(-10.0, 0.0))
+        assertEquals(ask, at(Mode.Unmapped(null)).tapOn(-10.0, 0.0))
+        // Also next to a crossing with a signal, where the app never asks by itself.
+        assertEquals(ask, at(Mode.Detecting(Match.Matched(candidate(north)))).tapOn(-10.0, 0.0))
+
+        val away = at(Mode.Idle).copy(fix = fix(60.0, 0.0))
+        assertNull("out of reach", away.tapOn(-10.0, 0.0))
+    }
+
+    @Test
+    fun highlights_markTheCrossingAskedAbout() {
+        val asked = Highlight(plain, HighlightRole.TO_VALIDATE, "?")
+        assertEquals(
+            listOf(Highlight(north, HighlightRole.CURRENT), asked),
+            at(Mode.Detecting(Match.Matched(candidate(north)))).highlights(plain)
+        )
+        val other = crossing("other", Vec(-2.0, 4.0), Vec(-16.0, 4.0), SignalStatus.NONE)
+        assertEquals( // replaces the app's own guess
+            listOf(Highlight(north, HighlightRole.NEAREST), asked),
+            at(Mode.Unmapped(candidate(other))).highlights(plain)
+        )
     }
 
     @Test

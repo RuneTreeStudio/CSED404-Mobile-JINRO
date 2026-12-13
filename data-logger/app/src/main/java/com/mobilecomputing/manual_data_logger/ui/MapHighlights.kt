@@ -18,9 +18,11 @@ enum class HighlightRole {
 /** A crossing to draw attention to. [label] is the number of its chip, or "?". */
 data class Highlight(val crossing: Crossing, val role: HighlightRole, val label: String? = null)
 
-fun SensingState.highlights(): List<Highlight> {
+/** @param asked the crossing without a signal that the user tapped, if any */
+fun SensingState.highlights(asked: Crossing? = null): List<Highlight> {
     val closest = listOfNotNull(nearest?.let { Highlight(it.crossing, HighlightRole.NEAREST) })
-    return when (val mode = mode) {
+    val unsure = asked ?: (mode as? Mode.Unmapped)?.known?.crossing
+    val highlights = when (val mode = mode) {
         is Mode.Detecting -> when (val match = mode.match) {
             is Match.Matched -> listOf(Highlight(match.candidate.crossing, HighlightRole.CURRENT))
             is Match.Ambiguous -> match.candidates.mapIndexed { i, candidate ->
@@ -29,38 +31,49 @@ fun SensingState.highlights(): List<Highlight> {
             Match.None -> closest
         }
         is Mode.Predicting -> listOf(Highlight(mode.crossing, HighlightRole.CURRENT))
-        is Mode.Unmapped -> closest + listOfNotNull(
-            mode.known?.let { Highlight(it.crossing, HighlightRole.TO_VALIDATE, "?") }
-        )
-        Mode.Idle -> closest
+        is Mode.Unmapped, Mode.Idle -> closest
     }
+    return highlights + listOfNotNull(unsure?.let { Highlight(it, HighlightRole.TO_VALIDATE, "?") })
 }
 
+sealed interface MapTap {
+    /** The user is at this crossing. */
+    data class Pick(val candidate: Candidate) : MapTap
+
+    /** Not known to have a signal: ask before adding one, since a tap can be a slip. */
+    data class Ask(val crossing: Crossing) : MapTap
+}
+
+/** Whether the user is close enough to [crossing] to say something about it. */
+fun SensingState.isWithinReach(crossing: Crossing): Boolean =
+    fix?.let { crossing.distanceFrom(it.latitude, it.longitude) <= SensingConfig.MATCH_RADIUS_M } ?: false
+
 /**
- * The crossing the user means by tapping the map at a position. Not limited to the suggested ones,
- * so a tap can also correct a wrong match, but they must be standing next to it.
+ * What the user means by tapping the map at a position. Not limited to the suggested crossings,
+ * so a tap can also correct a wrong match, but they must be standing next to the crossing.
  */
-fun SensingState.crossingTapped(
+fun SensingState.tapAt(
     latitude: Double,
     longitude: Double,
     toleranceMetres: Double,
     crossings: List<Crossing>
-): Candidate? {
+): MapTap? {
     val fix = fix ?: return null
-    val match = (mode as? Mode.Detecting)?.match ?: return null
     val crossing = crossings
-        .filter {
-            it.hasSignal && it.distanceFrom(fix.latitude, fix.longitude) <= SensingConfig.MATCH_RADIUS_M
-        }
+        .filter { isWithinReach(it) }
         .map { it to it.distanceFrom(latitude, longitude) }
         .filter { it.second <= toleranceMetres }
         .minByOrNull { it.second }
         ?.first ?: return null
+    if (!crossing.hasSignal) return MapTap.Ask(crossing)
 
+    val match = (mode as? Mode.Detecting)?.match ?: return null
     val suggested = (match as? Match.Ambiguous)?.candidates?.find { it.crossing.id == crossing.id }
-    return suggested ?: Candidate(
-        crossing,
-        crossing.directedFrom(fix.latitude, fix.longitude).minBy { it.near.length }.direction,
-        confidence = 1.0
+    return MapTap.Pick(
+        suggested ?: Candidate(
+            crossing,
+            crossing.directedFrom(fix.latitude, fix.longitude).minBy { it.near.length }.direction,
+            confidence = 1.0
+        )
     )
 }

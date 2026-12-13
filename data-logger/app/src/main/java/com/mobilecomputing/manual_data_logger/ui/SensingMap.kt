@@ -41,11 +41,11 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.mobilecomputing.manual_data_logger.data.db.Crossing
 import com.mobilecomputing.manual_data_logger.data.db.SignalStatus
-import com.mobilecomputing.manual_data_logger.sensing.Candidate
 import com.mobilecomputing.manual_data_logger.sensing.Fix
 import com.mobilecomputing.manual_data_logger.sensing.Heading
 import com.mobilecomputing.manual_data_logger.sensing.SensingConfig
@@ -66,6 +66,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.hypot
 
 private val CROSSING_COLOR = Color(0xFF1565C0)
+private val NO_SIGNAL_COLOR = Color(0xFF616161)
 private val CURRENT_COLOR = Color(0xFFFF8F00)
 private val VALIDATE_COLOR = Color(0xFF8E24AA)
 private val USER_COLOR = Color(0xFF00838F)
@@ -75,12 +76,17 @@ private val POHANG = GeoPoint(36.019, 129.343)
 private const val MOVE_MS = 400L // shorter than the time between two fixes
 private const val TAP_TOLERANCE_DP = 28f
 
-/** The user's live position among the crossings, with the one(s) the session is about highlighted. */
+/**
+ * The user's live position among the crossings, with the one(s) the session is about highlighted.
+ *
+ * @param asked the crossing without a signal that the user is being asked about after tapping it
+ */
 @Composable
 fun SensingMap(
     state: SensingState,
     crossings: List<Crossing>,
-    onPick: (Candidate) -> Unit,
+    asked: Crossing?,
+    onTap: (MapTap) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -90,14 +96,14 @@ fun SensingMap(
     var legendOpen by remember { mutableStateOf(false) }
     val touching = remember { AtomicBoolean() }
 
-    val onTap by rememberUpdatedState { latitude: Double, longitude: Double, tolerance: Double ->
-        val candidate = state.crossingTapped(latitude, longitude, tolerance, crossings)
-        candidate?.let(onPick)
-        candidate != null
+    val handleTap by rememberUpdatedState { latitude: Double, longitude: Double, tolerance: Double ->
+        val tap = state.tapAt(latitude, longitude, tolerance, crossings)
+        tap?.let(onTap)
+        tap != null
     }
     val crossingLayer = remember { FolderOverlay() }
     val live = remember {
-        LiveOverlay(context.resources.displayMetrics.density) { lat, lon, m -> onTap(lat, lon, m) }
+        LiveOverlay(context.resources.displayMetrics.density) { lat, lon, m -> handleTap(lat, lon, m) }
     }
     val mapView = remember {
         createMapView(context).apply {
@@ -114,7 +120,12 @@ fun SensingMap(
     LaunchedEffect(crossings) {
         val density = context.resources.displayMetrics.density
         crossingLayer.items.clear()
-        crossings.filter { it.hasSignal }.forEach {
+        val (signalled, unsignalled) = crossings.partition { it.hasSignal }
+        // First, so they stay under the crossings that matter more.
+        unsignalled.forEach {
+            crossingLayer.add(crossingLine(it, NO_SIGNAL_COLOR.toArgb(), 2 * density))
+        }
+        signalled.forEach {
             crossingLayer.add(
                 crossingLine(it, CROSSING_COLOR.toArgb(), 4 * density).apply {
                     if (it.signal == SignalStatus.NEAR) {
@@ -126,7 +137,7 @@ fun SensingMap(
         mapView.invalidate()
     }
 
-    val highlights = state.highlights()
+    val highlights = state.highlights(asked)
     LaunchedEffect(fix, state.heading, stale, highlights) {
         live.fix = fix
         live.heading = state.heading
@@ -211,6 +222,7 @@ private fun Legend(open: Boolean, onToggle: () -> Unit, modifier: Modifier) {
                 LegendRow(VALIDATE_COLOR, "À valider")
                 LegendRow(CROSSING_COLOR, "Avec feu")
                 LegendRow(CROSSING_COLOR, "Feu probable", dashed = true)
+                LegendRow(NO_SIGNAL_COLOR, "Sans feu connu", thickness = 2.dp)
             }
         } else {
             Icon(Icons.Rounded.Info, contentDescription = "Légende", modifier = Modifier.padding(8.dp))
@@ -219,14 +231,14 @@ private fun Legend(open: Boolean, onToggle: () -> Unit, modifier: Modifier) {
 }
 
 @Composable
-private fun LegendRow(color: Color, text: String, dashed: Boolean = false) {
+private fun LegendRow(color: Color, text: String, dashed: Boolean = false, thickness: Dp = 4.dp) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(Modifier.width(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            if (dashed) repeat(2) { Box(Modifier.size(6.dp, 4.dp).background(color)) }
-            else Box(Modifier.size(16.dp, 4.dp).background(color))
+            if (dashed) repeat(2) { Box(Modifier.size(6.dp, thickness).background(color)) }
+            else Box(Modifier.size(16.dp, thickness).background(color))
         }
         Text(text, style = MaterialTheme.typography.labelSmall)
     }
