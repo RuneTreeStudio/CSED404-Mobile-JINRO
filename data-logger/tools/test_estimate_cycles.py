@@ -1,4 +1,8 @@
-"""Run with: python3 -m unittest discover tools"""
+"""Run with: python3 -m unittest discover tools
+
+cycle_cases.txt holds simulated logs and their estimates. The app's port is tested against it too, so
+both must be updated together: python3 tools/test_estimate_cycles.py --write-cases
+"""
 import contextlib
 import datetime
 import io
@@ -131,6 +135,49 @@ class EstimateTest(unittest.TestCase):
         self.assertStart(found, both, 75)
 
 
+CASES = pathlib.Path(__file__).parent / "cycle_cases.txt"
+
+
+def shared_cases():
+    """Single-day logs: across days, the app's model is richer than the script's."""
+    for seed, (cycle, green, length) in enumerate([(120, 28, 18.0), (150, 41, 26.0), (180, 33, 30.0), (100, 24, 15.0)]):
+        a, b = SimulatedLight(cycle, 17, green, seed), SimulatedLight(cycle, 70, green, seed + 10)
+        walked = light([a.cross(at(m)) for m in (0, 5.2, 9.1, 17.7, 26.3)], length=length)
+        beside = light([b.cross(at(m)) for m in (2.1, 13.4)], "b", x=30.0, length=length)
+        yield f"walks at two lights, {cycle} s", [walked, beside]
+    sim = SimulatedLight(150, 37, 41, 5)
+    yield "taps on each change", [light(ec.observations(list(sim.changes(at(0), 2)), []))]
+    sim = SimulatedLight(120, 10, 40, 6)
+    start = at(0) + (10 - ec.second_of_day(at(0))) % 120
+    yield "countdowns", [light([sim.cross(at(3.5)), ec.Obs(start + 12, "TAP", red=False, countdown=28),
+                                ec.Obs(start + 360 + 70, "TAP", red=True, countdown=50)])]
+    yield "one crossing", [light([SimulatedLight(120, 10, 30, 7).cross(at(1))])]
+
+
+def format_case(name, lights):
+    lights = [ec.dataclasses.replace(l, obs=tuple(
+        ec.dataclasses.replace(o, t=round(o.t, 3), since=round(o.since, 3)) for o in l.obs)) for l in lights]
+    found = ec.estimate(lights, ec.cycle_prior(lights[0].obs[0].t))
+    lines = [f"case\t{name}"]
+    for l in lights:
+        lines.append(f"light\t{l.id}\t{l.x:.0f}\t{l.y:.0f}\t{l.length:.1f}")
+        for o in l.obs:
+            seen = {"SET_OFF": [f"{o.since * 1000:.0f}"], "GREEN": [],
+                    "TAP": ["red" if o.red else "green", "" if o.countdown is None else str(o.countdown),
+                            "changed" if o.changed else ""]}[o.kind]
+            lines.append("\t".join([o.kind, f"{o.t * 1000:.0f}", *seen]))
+    lines.append(f"cycle\t{found.best}\t{found.confidence:.4f}")
+    for l in lights:
+        _, (_, onset, _), (_, green, _) = ec.timing(found, l)
+        lines.append(f"timing\t{l.id}\t{onset % found.best}\t{green}")
+    return "\n".join(lines) + "\n"
+
+
+class SharedCasesTest(unittest.TestCase):
+    def test_estimates_have_not_changed(self):
+        self.assertEqual(CASES.read_text(encoding="utf-8"), "".join(format_case(*case) for case in shared_cases()))
+
+
 class ObservationsTest(unittest.TestCase):
     def test_taps_overrule_the_walk(self):
         self.assertEqual(["SET_OFF"], [o.kind for o in ec.observations([], [(100, 110, 40)])])
@@ -191,4 +238,7 @@ class DatabaseTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    if "--write-cases" in sys.argv:
+        CASES.write_text("".join(format_case(*case) for case in shared_cases()), encoding="utf-8", newline="\n")
+    else:
+        unittest.main()

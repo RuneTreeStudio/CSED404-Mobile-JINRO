@@ -10,7 +10,7 @@ when they walk across.
 | On the way | At the crossing | Manual entry | Light history | Light map |
 | --- | --- | --- | --- | --- |
 | ![Tracking screen announcing the next crossing](docs/screenshots/tracking-approach.png) | ![Tracking screen showing the identified light](docs/screenshots/tracking-at-crossing.png) | ![Keypad open under the map, with a countdown value](docs/screenshots/keypad.png) | ![States of each light](docs/screenshots/lights-list.png) | ![Map with one marker per light](docs/screenshots/lights-map.png) |
-| Next crossing and arrival time | Crossing identified, ready to log | Tap the banner: countdown, then red or green | Tapped (*Saisi*) and inferred (*Déduit*) states | One marker per light |
+| Next crossing and arrival time | Crossing identified, ready to log | Tap the banner: countdown, then red or green | Tapped (*Saisi*) and inferred (*Déduit*) states | One marker per light, before it showed the estimated cycle |
 
 ## How it works
 
@@ -23,6 +23,7 @@ flowchart LR
     C --> X["Walked across?"]
     E --> X
     X -->|inferred state| L["History of each light"]
+    L --> P["Cycle patterns"] --> F["State and countdown on the light map"]
     T["User taps red or green"] -->|tapped state| L
     C -->|crossing| T
     C -.->|distance sets the sampling rate| S
@@ -98,27 +99,36 @@ nothing in the walk shows it.
 - **Probable lights:** of the 505 crossings with a light, 349 are only assumed to have one because a traffic
   signal is within 35 m. Walking across does not prove it, so the app asks the user to confirm or reject it.
 
-### 6. Estimate the cycle (on a computer)
+### 6. Estimate the cycle and show it
 
-`tools/estimate_cycles.py` works out when each light turns green from a copy of the app's database. It is
-not part of the app yet.
+The *Carte* tab shows what each light should be showing now, the seconds left and how reliable that is. These
+are estimates, so the screen always reminds the user to look at the light.
 
-- **Every possible cycle is scored** by how well it explains the waits, crossings, taps and countdowns.
-  Common cycles start with a higher score.
+- **Every common cycle is scored** by how well it explains the waits, crossings, taps and countdowns.
 - **Lights within 60 m** are taken as one intersection with one cycle. An intersection already settled makes
   its cycle more likely for those within 600 m, without deciding for them.
-- **Weekdays, Saturdays and Sundays are kept apart**, as are distant hours: signal plans change with both.
-- **Below 90% confidence the cycle is reported as undetermined**, with the likeliest values.
+- **A light is assumed to run one pattern at all hours, every day**, until logs show otherwise. Visits that
+  contradict it start a second pattern and leave the first untouched. From then on, the one seen at the
+  closest hours and days applies; for the same hours, the newer one.
+- **Below 90% confidence in the cycle, the light shows "?"** with the likeliest values, not a countdown.
+- **Reliability** multiplies how sure the cycle is, how likely the pattern is to apply now, and how likely
+  greens are to start at the same seconds as on the day they were logged. The last two are assumed (97%)
+  while nothing contradicts them, and the details of each light say so.
+
+Estimates are worked out on the phone for now. The map only depends on the `CycleSource` interface, which
+provides the patterns of each light, so a server fed by everyone's logs can take over without changing it. The
+phone would still turn patterns into countdowns, which keeps them smooth and available offline.
 
 Pohang publishes no signal timings, so two rules come from elsewhere. How common each cycle is comes from the
 [signal plans of Incheon](https://www.data.go.kr/data/15095520/fileData.do), where 98% of evening cycles are
-multiples of 10 s. Until someone taps red as a green ends or enters its countdown, its length is only an
+multiples of 10 s; so does how often a light keeps its cycle between periods of the day. Until someone taps red as a green ends or enters its countdown, its length is only an
 estimate from the [Korean rule](https://mediahub.seoul.go.kr/archives/172891): 7 s plus 1 s per metre, longer
 in protected zones.
 
 ## Limits
 
-- Estimated cycles are only valid for the kind of day and the hours they were logged in.
+- Assuming that a light never changes pattern is optimistic: most of Incheon's do during the day. A high
+  reliability at hours without any log rests on that assumption. Public holidays count as ordinary days.
 - The crossing map only covers Pohang. Elsewhere, the user has to add crossings.
 - Thresholds are starting values, to be tuned on real walks. Debug builds record each session's raw samples
   for this.
@@ -136,9 +146,10 @@ All paths are in `data-logger/app/src/main/java/com/mobilecomputing/manual_data_
 | All thresholds | `sensing/SensingConfig.kt` |
 | Grouping states by light | `ui/LightLog.kt` |
 | Storage (Room) | `data/db/` |
-| Cycle estimation (Python) | `data-logger/tools/estimate_cycles.py` |
+| Cycle patterns and forecasts | `cycle/` |
+| The same scoring offline, with predictions (Python) | `data-logger/tools/estimate_cycles.py` |
 
-The sensing logic does not depend on Android, so unit tests can replay simulated walks through it.
+The sensing and cycle logic does not depend on Android, so unit tests can replay simulated walks through it.
 
 ## Build
 

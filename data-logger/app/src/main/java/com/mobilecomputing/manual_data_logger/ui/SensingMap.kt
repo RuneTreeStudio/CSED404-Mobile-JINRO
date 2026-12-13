@@ -72,7 +72,7 @@ private val VALIDATE_COLOR = Color(0xFF8E24AA)
 private val USER_COLOR = Color(0xFF00838F)
 private val STALE_COLOR = Color(0xFF757575)
 
-private val POHANG = GeoPoint(36.019, 129.343)
+val POHANG = GeoPoint(36.019, 129.343)
 private const val MOVE_MS = 400L // shorter than the time between two fixes
 private const val TAP_TOLERANCE_DP = 28f
 

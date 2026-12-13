@@ -5,6 +5,9 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.mobilecomputing.manual_data_logger.cycle.CycleSource
+import com.mobilecomputing.manual_data_logger.cycle.LightCycle
+import com.mobilecomputing.manual_data_logger.cycle.LocalCycleSource
 import com.mobilecomputing.manual_data_logger.data.db.AppDatabase
 import com.mobilecomputing.manual_data_logger.data.db.Crossing
 import com.mobilecomputing.manual_data_logger.data.db.CrossingGeometry
@@ -26,6 +29,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.dropWhile
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -58,6 +63,14 @@ class TrafficLightViewModel(application: Application) : AndroidViewModel(applica
         dao.getAllInferredGreensFlow(),
         ::buildLightLog
     ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LightLog())
+
+    /** Where the cycles come from. A server can take over by replacing this line. */
+    private val cycleSource: CycleSource =
+        LocalCycleSource(lightLog.dropWhile { it.lights.isEmpty() }.map { it.toCycleLogs() }) // empty while loading
+
+    /** By crossing id. Null until they have been worked out. */
+    val cycles: StateFlow<Map<String, LightCycle>?> = cycleSource.cycles
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val _uiMessage = MutableStateFlow<String?>(null)
     val uiMessage: StateFlow<String?> = _uiMessage.asStateFlow()

@@ -1,5 +1,7 @@
 package com.mobilecomputing.manual_data_logger.ui
 
+import com.mobilecomputing.manual_data_logger.cycle.LightLogs
+import com.mobilecomputing.manual_data_logger.cycle.Observation
 import com.mobilecomputing.manual_data_logger.data.db.Crossing
 import com.mobilecomputing.manual_data_logger.data.db.CrossingDirection
 import com.mobilecomputing.manual_data_logger.data.db.InferredGreen
@@ -8,9 +10,11 @@ import com.mobilecomputing.manual_data_logger.data.db.TrafficLightPoint
 import com.mobilecomputing.manual_data_logger.sensing.SensingConfig
 import com.mobilecomputing.manual_data_logger.sensing.directedFrom
 import com.mobilecomputing.manual_data_logger.sensing.distanceFrom
+import com.mobilecomputing.manual_data_logger.sensing.offsetMetres
 
 private const val ASSIGN_RADIUS_M = 60.0 // positions taken without a recent fix can be stale
 private const val MAX_ASSIGN_CHOICES = 6
+private const val CHANGE_WITHIN_MS = 240_000L // two colours tapped this close frame a change
 
 /** One timestamped state of a light. */
 sealed interface LightEntry {
@@ -94,6 +98,39 @@ private fun interpret(green: InferredGreen, taps: List<TrafficLightPoint>): Ligh
         turnedGreen = green.waitDurationMs in 1..SensingConfig.MAX_RED_WAIT_MS && !sawGreenEarlier,
         contradicted = taps.any { it.isRed && it.datetime > green.datetime && it.datetime <= green.endDatetime }
     )
+}
+
+/** The logs as the cycle estimation reads them. */
+fun LightLog.toCycleLogs(): List<LightLogs> = lights.map { light ->
+    val crossing = light.crossing
+    LightLogs(
+        lightId = crossing.id,
+        latitude = (crossing.latA + crossing.latB) / 2,
+        longitude = (crossing.lonA + crossing.lonB) / 2,
+        crossingLength = offsetMetres(crossing.latA, crossing.lonA, crossing.latB, crossing.lonB).length,
+        observations = observations(light.entries.sortedBy { it.datetime })
+    )
+}
+
+private fun observations(entries: List<LightEntry>): List<Observation> {
+    var lastTap: LightEntry.Tapped? = null
+    return entries.mapNotNull { entry ->
+        when (entry) {
+            is LightEntry.Tapped -> {
+                val changed = lastTap?.let {
+                    it.isRed != entry.isRed && entry.datetime - it.datetime <= CHANGE_WITHIN_MS
+                } ?: false
+                lastTap = entry
+                Observation.Seen(entry.datetime, entry.isRed, entry.point.counterValue?.toIntOrNull(), changed)
+            }
+            is LightEntry.Inferred -> when {
+                entry.contradicted -> null // crossed on red
+                entry.turnedGreen ->
+                    Observation.SetOff(entry.datetime, entry.datetime - entry.green.waitDurationMs)
+                else -> Observation.Green(entry.datetime)
+            }
+        }
+    }
 }
 
 /** Crossings with a signal that [point] may belong to, with their distance in metres. Nearest first. */
