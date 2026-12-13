@@ -8,6 +8,10 @@ import android.hardware.SensorManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlin.math.abs
+
+/** @property tilt degrees between the phone's long side and the horizon: 0 flat, 90 upright */
+data class CompassReading(val magneticHeading: Float, val tilt: Float)
 
 class CompassService(context: Context) : SensorEventListener {
     private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
@@ -17,6 +21,10 @@ class CompassService(context: Context) : SensorEventListener {
 
     private val _heading = MutableStateFlow(0f)
     val heading: StateFlow<Float> = _heading.asStateFlow()
+
+    /** Null until the sensor reports, unlike [heading], which starts at 0. */
+    private val _reading = MutableStateFlow<CompassReading?>(null)
+    val reading: StateFlow<CompassReading?> = _reading.asStateFlow()
 
     private val gravity = FloatArray(3)
     private val geomagnetic = FloatArray(3)
@@ -42,6 +50,7 @@ class CompassService(context: Context) : SensorEventListener {
 
     fun stop() {
         sensorManager.unregisterListener(this)
+        _reading.value = null
     }
 
     override fun onSensorChanged(event: SensorEvent) {
@@ -79,5 +88,9 @@ class CompassService(context: Context) : SensorEventListener {
         var azimuthDeg = Math.toDegrees(azimuthRad.toDouble()).toFloat()
         azimuthDeg = (azimuthDeg + 360) % 360
         _heading.value = azimuthDeg
+        _reading.value = CompassReading(
+            magneticHeading = azimuthDeg,
+            tilt = abs(Math.toDegrees(orientationAngles[1].toDouble())).toFloat()
+        )
     }
 }

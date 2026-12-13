@@ -1,7 +1,6 @@
 package com.mobilecomputing.manual_data_logger.ui
 
 import android.Manifest
-import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -15,7 +14,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
@@ -32,21 +30,12 @@ import com.mobilecomputing.manual_data_logger.ui.theme.ManualDataLoggerTheme
 fun TrafficLightScreen(
     viewModel: TrafficLightViewModel = viewModel()
 ) {
-    val context = LocalContext.current
     val counterValue by viewModel.counterValue.collectAsState()
     val heading by viewModel.heading.collectAsState()
-    val uiMessage by viewModel.uiMessage.collectAsState()
 
     val locationPermissionState = rememberPermissionState(
         Manifest.permission.ACCESS_FINE_LOCATION
     )
-
-    LaunchedEffect(uiMessage) {
-        uiMessage?.let {
-            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
-            viewModel.clearUiMessage()
-        }
-    }
 
     Scaffold(
         topBar = {
@@ -181,58 +170,7 @@ fun TrafficLightScreen(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Button(
-                    onClick = {
-                        if (locationPermissionState.status.isGranted) {
-                            viewModel.submitPoint(isRed = false)
-                        } else {
-                            locationPermissionState.launchPermissionRequest()
-                        }
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(64.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF2E7D32),
-                        contentColor = Color.White
-                    )
-                ) {
-                    Text(
-                        text = "FEU VERT",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                Button(
-                    onClick = {
-                        if (locationPermissionState.status.isGranted) {
-                            viewModel.submitPoint(isRed = true)
-                        } else {
-                            locationPermissionState.launchPermissionRequest()
-                        }
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(64.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFC62828),
-                        contentColor = Color.White
-                    )
-                ) {
-                    Text(
-                        text = "FEU ROUGE",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
+            SignalButtons(viewModel)
         }
     }
 }

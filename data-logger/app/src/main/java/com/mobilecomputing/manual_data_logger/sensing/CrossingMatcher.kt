@@ -1,0 +1,51 @@
+package com.mobilecomputing.manual_data_logger.sensing
+
+import com.mobilecomputing.manual_data_logger.data.db.Crossing
+import kotlin.math.exp
+import kotlin.math.hypot
+
+/**
+ * Works out which crossing the user is at and which way they would walk it.
+ *
+ * Each crossing is scored on how close its near kerb is and how well its axis fits the heading.
+ * Scores are compared with each other and with "none of these", so similar crossings come out as
+ * [Match.Ambiguous] rather than as a guess.
+ */
+object CrossingMatcher {
+
+    fun match(fix: Fix, heading: Heading?, crossings: List<Crossing>): Match {
+        // Accuracy is a 68% radius; dividing by 1.5 gives the spread along one axis.
+        val distanceSigma = hypot(fix.accuracy / 1.5, SensingConfig.KERB_OFFSET_SIGMA_M)
+
+        val scored = crossings.mapNotNull { crossing ->
+            crossing.directedFrom(fix.latitude, fix.longitude)
+                .filter { it.near.length <= SensingConfig.MATCH_RADIUS_M }
+                .map { it to score(it, heading, distanceSigma) }
+                .maxByOrNull { it.second }
+        }.sortedByDescending { it.second }
+
+        val total = scored.sumOf { it.second } + SensingConfig.NO_MATCH_WEIGHT
+        val candidates = scored
+            .map { (directed, score) -> Candidate(directed.crossing, directed.direction, score / total) }
+            .filter { it.confidence >= SensingConfig.CANDIDATE_MIN_CONFIDENCE }
+            .take(SensingConfig.MAX_CANDIDATES)
+
+        val best = scored.firstOrNull()?.second ?: 0.0
+        return when {
+            best < SensingConfig.NO_MATCH_WEIGHT || candidates.isEmpty() -> Match.None
+            candidates.first().confidence >= SensingConfig.MATCH_MIN_CONFIDENCE ->
+                Match.Matched(candidates.first())
+            else -> Match.Ambiguous(candidates)
+        }
+    }
+
+    private fun score(directed: DirectedCrossing, heading: Heading?, distanceSigma: Double): Double {
+        val distance = gaussian(directed.near.length / distanceSigma)
+        val angle = heading?.let {
+            gaussian(angleBetween(it.degrees, directed.axis.bearing) / it.sigma)
+        } ?: 1.0
+        return distance * angle
+    }
+
+    private fun gaussian(z: Double) = exp(-z * z / 2)
+}

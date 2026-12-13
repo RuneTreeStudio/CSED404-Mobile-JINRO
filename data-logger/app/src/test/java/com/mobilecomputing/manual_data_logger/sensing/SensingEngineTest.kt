@@ -1,0 +1,146 @@
+package com.mobilecomputing.manual_data_logger.sensing
+
+import com.mobilecomputing.manual_data_logger.data.db.CrossingDirection
+import com.mobilecomputing.manual_data_logger.data.db.SignalStatus
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SensingEngineTest {
+    private val north = crossing("north", Vec(0.0, 2.0), Vec(0.0, 18.0))
+    private val east = crossing("east", Vec(2.0, 0.0), Vec(18.0, 0.0))
+    private val corner = listOf(north, east)
+    private val seeds = 1L..50L
+
+    @Test
+    fun waitThenCross_infersOneGreenOnTheRightCrossing() {
+        var found = 0
+        for (seed in seeds) {
+            val walker = Walker(corner, Vec(0.0, -60.0), seed)
+            walker.walkTo(Vec(0.0, 0.0))
+            walker.wait(30)
+            val setOff = walker.nowMs
+            walker.walkTo(Vec(0.0, 40.0))
+            assertTrue("seed $seed: ${walker.crossed.size} inferred", walker.crossed.size <= 1)
+            walker.crossed.firstOrNull()?.let {
+                found++
+                assertEquals("north", it.crossing.id)
+                assertEquals(CrossingDirection.A_TO_B, it.direction)
+                assertEquals(setOff.toDouble(), it.startedMs.toDouble(), 2_000.0)
+                assertEquals(30_000.0, it.waitMs.toDouble(), 4_000.0)
+            }
+        }
+        println("WALK inferred greens found in $found of ${seeds.count()} simulated crossings")
+        assertTrue("found $found", found >= seeds.count() * 0.9)
+    }
+
+    @Test
+    fun turningTheCorner_infersTheCrossingActuallyWalked() {
+        // Arrives heading north but crosses east, so the approach course points at the wrong one.
+        for (seed in seeds) {
+            val walker = Walker(corner, Vec(0.0, -60.0), seed)
+            walker.walkTo(Vec(0.0, 0.0))
+            walker.wait(20)
+            walker.walkTo(Vec(40.0, 0.0))
+            walker.crossed.forEach { assertEquals("east", it.crossing.id) }
+        }
+    }
+
+    @Test
+    fun otherMovement_infersNothing() {
+        for (seed in seeds) {
+            val passing = Walker(corner, Vec(-60.0, -3.0), seed)
+            passing.walkTo(Vec(60.0, -3.0))
+            assertEquals("passing, seed $seed", emptyList<Crossed>(), passing.crossed)
+
+            val turningBack = Walker(corner, Vec(0.0, -60.0), seed)
+            turningBack.walkTo(Vec(0.0, 0.0))
+            turningBack.wait(20)
+            turningBack.walkTo(Vec(0.0, -60.0))
+            assertEquals("turning back, seed $seed", emptyList<Crossed>(), turningBack.crossed)
+
+            val busStop = Walker(corner, Vec(0.0, -60.0), seed)
+            busStop.walkTo(Vec(0.0, -20.0))
+            busStop.wait(60)
+            busStop.walkTo(Vec(0.0, 40.0))
+            assertEquals("bus stop, seed $seed", emptyList<Crossed>(), busStop.crossed)
+        }
+    }
+
+    @Test
+    fun modes_followTheWalk() {
+        val walker = Walker(listOf(north), Vec(0.0, -120.0), 1)
+        walker.walkTo(Vec(0.0, -70.0))
+        val ahead = walker.engine.state.mode as Mode.Predicting
+        assertEquals("north", ahead.crossing.id)
+        assertEquals(72.0 / 1.4, ahead.etaSeconds, 10.0)
+
+        walker.walkTo(Vec(0.0, 0.0))
+        walker.wait(5)
+        assertEquals("north", walker.engine.state.matched?.crossing?.id)
+        assertEquals(Tier.AT_CROSSING, walker.engine.state.tier)
+    }
+
+    @Test
+    fun crossingAlreadyWalked_isNotPredicted() {
+        val walker = Walker(listOf(north), Vec(0.0, 20.0), 1)
+        walker.walkTo(Vec(0.0, 120.0))
+        assertTrue(walker.modes.none { it is Mode.Predicting })
+    }
+
+    @Test
+    fun stoppingAwayFromSignals_offersToAddACrossing() {
+        val plain = crossing("plain", Vec(200.0, 2.0), Vec(200.0, 16.0), SignalStatus.NONE)
+
+        val atPlain = Walker(listOf(north, plain), Vec(200.0, -40.0), 1)
+        atPlain.walkTo(Vec(200.0, 0.0))
+        atPlain.wait(15)
+        assertEquals("plain", (atPlain.engine.state.mode as Mode.Unmapped).known?.crossing?.id)
+
+        val nowhere = Walker(listOf(north, plain), Vec(-300.0, -40.0), 1)
+        nowhere.walkTo(Vec(-300.0, 0.0))
+        nowhere.wait(15)
+        assertNull((nowhere.engine.state.mode as Mode.Unmapped).known)
+    }
+
+    @Test
+    fun pin_settlesAnAmbiguousMatchUntilTheUserLeaves() {
+        val twin = crossing("twin", Vec(4.0, 2.0), Vec(4.0, 18.0))
+        val walker = Walker(listOf(north, twin), Vec(2.0, -40.0), 3, noiseMetres = 0.5)
+        walker.walkTo(Vec(2.0, 0.0))
+        walker.wait(5)
+        val match = (walker.engine.state.mode as Mode.Detecting).match as Match.Ambiguous
+        walker.engine.pin(match.candidates.first { it.crossing.id == "twin" })
+        walker.wait(10)
+        assertEquals("twin", walker.engine.state.matched?.crossing?.id)
+        walker.walkTo(Vec(2.0, -25.0))
+        assertTrue(walker.engine.state.matched?.confidence != 1.0)
+    }
+
+    @Test
+    fun tiers_doNotFlapAtTheBoundaries() {
+        fun changes(distances: List<Double>): Int {
+            val policy = PollingPolicy()
+            val tiers = distances.mapIndexed { i, d ->
+                policy.update(fix(0.0, 0.0, i * 1000L), d, Motion.WALKING, 0)
+            }
+            return tiers.zipWithNext().count { (a, b) -> a != b }
+        }
+        val wobble = List(40) { if (it % 2 == 0) -8.0 else 8.0 }
+        assertTrue(changes(wobble.map { 30 + it }) <= 1)
+        assertTrue(changes(wobble.map { 45 + it * 0.5 }) <= 1)
+        assertTrue(changes(wobble.map { 150 + it }) <= 1)
+        assertTrue(changes(wobble.map { 200 + it }) <= 1)
+    }
+
+    @Test
+    fun stationaryTier_startsAfterAPauseAndEndsWhenTheUserMoves() {
+        val policy = PollingPolicy()
+        assertEquals(Tier.NEAR, policy.update(fix(0.0, 0.0, 60_000), 100.0, Motion.WAITING, 0))
+        assertEquals(Tier.STATIONARY, policy.update(fix(0.0, 0.0, 130_000), 100.0, Motion.WAITING, 0))
+        assertEquals(Tier.AT_CROSSING, policy.update(fix(0.0, 0.0, 130_000), 10.0, Motion.WAITING, 0))
+        assertEquals(Tier.STATIONARY, policy.update(fix(0.0, 0.0, 310_000), 10.0, Motion.WAITING, 0))
+        assertEquals(Tier.NEAR, policy.update(fix(60.0, 0.0, 340_000), 100.0, Motion.WAITING, 0))
+    }
+}

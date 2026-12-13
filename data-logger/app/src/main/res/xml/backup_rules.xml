@@ -10,4 +10,6 @@
    <include domain="sharedpref" path="."/>
    <exclude domain="sharedpref" path="device.xml"/>
 -->
+    <!-- Location traces recorded by debug builds stay on the device. -->
+    <exclude domain="external" path="sessions" />
 </full-backup-content>

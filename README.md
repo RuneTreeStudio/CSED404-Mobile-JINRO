@@ -18,3 +18,9 @@ cd data-logger
 ```
 
 On Windows, use `gradlew.bat` instead of `./gradlew`.
+
+## Map data
+
+Crossings and map tiles are © [OpenStreetMap](https://www.openstreetmap.org/copyright)
+contributors, available under the ODbL. To refresh the crossing list, run
+`python3 tools/fetch_crossings.py` from `data-logger/`.

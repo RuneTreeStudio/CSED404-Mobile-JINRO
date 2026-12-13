@@ -1,0 +1,289 @@
+package com.mobilecomputing.manual_data_logger.sensing
+
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.ServiceInfo
+import android.hardware.GeomagneticField
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.location.Location
+import android.os.IBinder
+import android.os.PowerManager
+import android.os.SystemClock
+import android.util.Log
+import androidx.core.app.NotificationChannelCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.location.LocationCompat
+import com.google.android.gms.location.Priority
+import com.mobilecomputing.manual_data_logger.MainActivity
+import com.mobilecomputing.manual_data_logger.R
+import com.mobilecomputing.manual_data_logger.data.db.AppDatabase
+import com.mobilecomputing.manual_data_logger.data.db.InferredGreen
+import com.mobilecomputing.manual_data_logger.data.location.LocationService
+import com.mobilecomputing.manual_data_logger.data.sensor.CompassService
+import com.mobilecomputing.manual_data_logger.ui.summary
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlin.math.sqrt
+
+/**
+ * Feeds GPS, accelerometer and compass into a [SensingEngine] while a session runs.
+ *
+ * Sampling follows the engine's [Tier]: GPS slows down away from crossings, and the motion sensors
+ * and wake lock are only used next to one. Everything runs on the main thread.
+ */
+class SensingService : Service(), SensorEventListener {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    // Outlives the session, so a last-second observation is still saved.
+    private val saveScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val engine = SensingEngine(::saveCrossed)
+    private val tier = MutableStateFlow(Tier.NEAR)
+    private val dao by lazy { AppDatabase.getDatabase(this).crossingDao() }
+    private val compass by lazy { CompassService(this) }
+    private val sensorManager by lazy { getSystemService(Context.SENSOR_SERVICE) as SensorManager }
+    private val powerManager by lazy { getSystemService(Context.POWER_SERVICE) as PowerManager }
+    private val wakeLock by lazy {
+        powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "jinro:at-crossing")
+            .apply { setReferenceCounted(false) }
+    }
+
+    private var started = false
+    private var recorder: SessionRecorder? = null
+    private var motionJob: Job? = null
+    private var lastFixMs = 0L
+    private var notificationText = ""
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopSelf()
+        } else if (!started) {
+            started = true
+            startSession()
+        }
+        // Android would not let a restarted location service run from the background anyway.
+        return START_NOT_STICKY
+    }
+
+    private fun startSession() {
+        NotificationManagerCompat.from(this).createNotificationChannel(
+            NotificationChannelCompat.Builder(CHANNEL_ID, NotificationManagerCompat.IMPORTANCE_LOW)
+                .setName("Suivi des passages piétons")
+                .build()
+        )
+        try {
+            ServiceCompat.startForeground(
+                this,
+                NOTIFICATION_ID,
+                buildNotification("Recherche de la position…"),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            )
+        } catch (e: RuntimeException) { // permission revoked, or the app left the foreground
+            Log.e(TAG, "Cannot start sensing", e)
+            stopSelf()
+            return
+        }
+
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            recorder = SessionRecorder(this, saveScope)
+        }
+        SensingSession.attach(engine)
+        scope.launch {
+            dao.getAllFlow().collect {
+                engine.setCrossings(it)
+                onStateChanged()
+            }
+        }
+        collectLocation()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun collectLocation() {
+        val locationService = LocationService(this)
+        scope.launch {
+            tier.flatMapLatest {
+                locationService.locationUpdates(
+                    it.intervalMs,
+                    if (it.highAccuracy) Priority.PRIORITY_HIGH_ACCURACY
+                    else Priority.PRIORITY_BALANCED_POWER_ACCURACY
+                )
+            }.catch {
+                Log.e(TAG, "Location updates failed", it)
+                stopSelf()
+            }.collect(::onLocation)
+        }
+    }
+
+    private fun onLocation(location: Location) {
+        val now = SystemClock.elapsedRealtime()
+        val fixMs = LocationCompat.getElapsedRealtimeMillis(location)
+        // Each new request may begin by repeating a cached fix.
+        if (fixMs <= lastFixMs || now - fixMs > MAX_DELIVERY_DELAY_MS) return
+        lastFixMs = fixMs
+
+        val fix = Fix(
+            elapsedMs = fixMs,
+            latitude = location.latitude,
+            longitude = location.longitude,
+            accuracy = if (location.hasAccuracy()) location.accuracy else UNKNOWN_ACCURACY_M,
+            speed = if (location.hasSpeed()) location.speed else null,
+            course = if (location.hasBearing()) location.bearing else null,
+            courseAccuracy = if (LocationCompat.hasBearingAccuracy(location)) {
+                LocationCompat.getBearingAccuracyDegrees(location)
+            } else {
+                null
+            }
+        )
+        engine.setDeclination(
+            GeomagneticField(
+                location.latitude.toFloat(),
+                location.longitude.toFloat(),
+                location.altitude.toFloat(),
+                System.currentTimeMillis()
+            ).declination
+        )
+        readCompass(now)
+        val state = engine.onFix(fix, now)
+        recorder?.fix(fix, state)
+        onStateChanged()
+    }
+
+    private fun onStateChanged() {
+        val state = engine.state
+        tier.value = state.tier
+        setMotionSensors(state.tier.usesMotionSensors)
+        SensingSession.publish(state)
+
+        val text = state.summary()
+        if (text != notificationText) {
+            notificationText = text
+            notify(text)
+        }
+    }
+
+    @SuppressLint("WakelockTimeout") // released by tier changes and onDestroy; waits are capped by PollingPolicy
+    private fun setMotionSensors(on: Boolean) {
+        if (on == (motionJob != null)) return
+        if (on) {
+            wakeLock.acquire()
+            sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
+                sensorManager.registerListener(this, it, ACCELEROMETER_PERIOD_US)
+            }
+            compass.start()
+            motionJob = scope.launch {
+                while (isActive) {
+                    delay(1_000)
+                    val now = SystemClock.elapsedRealtime()
+                    readCompass(now)
+                    engine.refresh(now)
+                    onStateChanged()
+                }
+            }
+        } else {
+            motionJob?.cancel()
+            motionJob = null
+            sensorManager.unregisterListener(this)
+            compass.stop()
+            wakeLock.release()
+        }
+    }
+
+    private fun readCompass(nowMs: Long) {
+        engine.setScreenOn(powerManager.isInteractive)
+        compass.reading.value?.let {
+            engine.onCompass(nowMs, it.magneticHeading, it.tilt)
+            recorder?.compass(nowMs, it.magneticHeading, it.tilt)
+        }
+    }
+
+    override fun onSensorChanged(event: SensorEvent) {
+        val (x, y, z) = event.values
+        val magnitude = sqrt(x * x + y * y + z * z)
+        val elapsedMs = SystemClock.elapsedRealtime() // event.timestamp's clock varies by device
+        engine.onAccelerometer(elapsedMs, magnitude)
+        recorder?.accelerometer(elapsedMs, magnitude)
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+    private fun saveCrossed(crossed: Crossed) {
+        val startedAt = System.currentTimeMillis() - (SystemClock.elapsedRealtime() - crossed.startedMs)
+        saveScope.launch {
+            dao.insertInferredGreen(
+                InferredGreen(
+                    crossingId = crossed.crossing.id,
+                    crossingDirection = crossed.direction,
+                    datetime = startedAt,
+                    waitDurationMs = crossed.waitMs,
+                    confidence = crossed.confidence.toFloat()
+                )
+            )
+        }
+    }
+
+    private fun buildNotification(text: String): Notification {
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        val stop = PendingIntent.getService(
+            this, 0, Intent(this, SensingService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_sensing)
+            .setContentTitle("Suivi en cours")
+            .setContentText(text)
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .addAction(0, "Arrêter", stop)
+            .build()
+    }
+
+    @SuppressLint("MissingPermission") // without the permission Android just hides the update
+    private fun notify(text: String) {
+        NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, buildNotification(text))
+    }
+
+    override fun onDestroy() {
+        setMotionSensors(false)
+        scope.cancel()
+        recorder?.close()
+        SensingSession.detach()
+        super.onDestroy()
+    }
+
+    private companion object {
+        const val TAG = "SensingService"
+        const val ACTION_STOP = "com.mobilecomputing.manual_data_logger.STOP_SENSING"
+        const val CHANNEL_ID = "sensing"
+        const val NOTIFICATION_ID = 1
+        const val ACCELEROMETER_PERIOD_US = 40_000
+        const val MAX_DELIVERY_DELAY_MS = 10_000L
+        const val UNKNOWN_ACCURACY_M = 100f
+    }
+}
