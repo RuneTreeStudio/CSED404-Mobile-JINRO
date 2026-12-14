@@ -41,18 +41,33 @@ fun pohangCrossings(): List<Crossing> =
     File("src/main/assets/pohang_crossings.tsv").useLines { Crossing.parseTsv(it) }
 
 /**
- * A phone in a pocket, on a street between tall buildings, as recorded on a real walk: GPS drifts far
- * more than it claims, only follows a few seconds after the user sets off, and turns late.
- *
- * @param angle from the phone's direction to the walk's
+ * GPS as recorded on real walks. Between tall buildings it drifts far more than it claims, only notices
+ * after a while that the user set off, then takes long to catch up with their position and direction.
  */
-class Pocket(val angle: Double, val gpsErrorMetres: Double = 10.0)
+enum class Gps(val errorMetres: Double, val lagSeconds: Double, val noticesSeconds: IntRange) {
+    OPEN(2.0, 1.5, 1..4),
+    STREET(8.0, 12.0, 4..15)
+}
+
+/**
+ * @param angle from the phone's direction to the walk's
+ * @param inHand with the screen on, rather than in a pocket with the screen off
+ * @param compassStuck it shows about the same direction however the phone is turned
+ */
+class Phone(
+    val angle: Double,
+    val inHand: Boolean = false,
+    val gps: Gps = Gps.STREET,
+    val compassStuck: Boolean = false,
+    val hasGyro: Boolean = true,
+    val heldToRead: Boolean = true
+)
 
 /**
  * Moves a simulated user around and feeds the engine what a phone would report.
  *
  * @param samplesPerFix accelerometer samples, 40 ms apart, between two GPS fixes
- * @param pocket null for a phone held in the open
+ * @param phone null for good GPS and nothing to tell how the phone is turned
  */
 class Walker(
     crossings: List<Crossing>,
@@ -60,7 +75,7 @@ class Walker(
     seed: Long,
     private val noiseMetres: Double = 2.0,
     private val samplesPerFix: Int = 25,
-    var pocket: Pocket? = null,
+    phone: Phone? = null,
     var indoors: Boolean = false // no GPS at all
 ) {
     private val random = Random(seed)
@@ -71,20 +86,37 @@ class Walker(
     val engine = SensingEngine { crossed += it }.apply { setCrossings(crossings) }
     val nowMs get() = now
 
+    /** Changing it moves the phone: from the hand to a pocket, for instance. */
+    var phone = phone
+        set(value) {
+            field = value
+            if (value != null) engine.setScreenOn(value.inHand)
+        }
+
+    init {
+        if (phone != null) engine.setScreenOn(phone.inHand)
+    }
+
+    private val gyroOrigin = random.nextDouble() * 360
+    private var standing = 0.0 // which way the user faces
     private var drift = Vec(0.0, 0.0)
     private var courseError = 0.0
     private var course = 0.0
-    private var frozen: Pair<Vec, Int>? = null // where GPS still sees the user, and for how many fixes
+    private var followed = start // where GPS sees the user, but for its drift
+    private var stuckUntilMs = 0L
 
     /** For the first [stuckFixes] fixes, GPS still reports the user standing where they set off. */
     fun walkTo(target: Vec, speed: Double = 1.4, stuckFixes: Int = 0) {
         val step = speed * samplesPerFix * 0.04
         var stuck = stuckFixes
-        if (pocket != null && resting) frozen = (position + drift) to (4 + random.nextInt(12)) * 25 / samplesPerFix
+        phone?.gps?.noticesSeconds?.let {
+            if (resting) stuckUntilMs = now + (it.first + random.nextInt(it.last - it.first + 1)) * 1_000
+        }
         resting = false
         val total = (target - position).length
         val origin = position
         val bearing = (target - position).bearing
+        standing = bearing
         var done = 0.0
         while (done < total) {
             done = minOf(total, done + step)
@@ -97,17 +129,14 @@ class Walker(
         }
     }
 
-    /** @param facing which way they stand; only a phone in a pocket notices */
-    fun wait(seconds: Int, facing: Double? = null) {
+    /** @param facing which way they stand, by default the way they came */
+    fun wait(seconds: Int, facing: Double = standing) {
         resting = true
-        this.facing = facing
+        standing = facing
         repeat(seconds * 25 / samplesPerFix) { untilNextFix(0.0, 0.0) }
-        this.facing = null
     }
 
-    private var facing: Double? = null
-
-    /** Takes the phone in hand without walking: as strong as steps, but without their rhythm. */
+    /** Moves the phone without walking: as strong as steps, but without their rhythm. */
     fun handle(seconds: Int) {
         handling = true
         wait(seconds)
@@ -135,8 +164,8 @@ class Walker(
             }
             engine.onAccelerometer(now, (9.81 + shake + random.nextGaussian() * 0.1).toFloat())
         }
-        pocket?.let {
-            pocketFix(it, speed, bearing)
+        phone?.let {
+            phoneFix(it, speed, bearing)
             modes += engine.state.mode
             return
         }
@@ -157,30 +186,38 @@ class Walker(
         modes += engine.state.mode
     }
 
-    private fun pocketFix(pocket: Pocket, speed: Double, bearing: Double) {
+    private fun phoneFix(phone: Phone, speed: Double, bearing: Double) {
         fun drifted(value: Double, spread: Double, seconds: Double): Double {
             val kept = exp(-samplesPerFix * 0.04 / seconds)
             return value * kept + random.nextGaussian() * spread * sqrt(1 - kept * kept)
         }
-        drift = Vec(drifted(drift.x, pocket.gpsErrorMetres, 40.0), drifted(drift.y, pocket.gpsErrorMetres, 40.0))
+        val gps = phone.gps
+        drift = Vec(drifted(drift.x, gps.errorMetres, 40.0), drifted(drift.y, gps.errorMetres, 40.0))
         courseError = drifted(courseError, 15.0, 10.0)
-        if (speed > 0) {
-            course += (normalizeDegrees(bearing - course + 180) - 180) * (1 - exp(-samplesPerFix * 0.04 / 6))
-            val phone = normalizeDegrees(bearing - pocket.angle + random.nextGaussian() * 15).toFloat()
-            engine.onCompass(now, phone, 75f)
-            engine.onYaw(now, phone)
+        val stuck = now < stuckUntilMs
+        if (!stuck) {
+            val caughtUp = 1 - exp(-samplesPerFix * 0.04 / gps.lagSeconds)
+            followed = Vec(
+                followed.x + (position.x - followed.x) * caughtUp,
+                followed.y + (position.y - followed.y) * caughtUp
+            )
+            if (speed > 0) course += (normalizeDegrees(bearing - course + 180) - 180) * caughtUp
         }
-        facing?.let {
-            engine.onYaw(now, normalizeDegrees(it - pocket.angle + random.nextGaussian() * 3).toFloat())
-        }
+
+        wobble = drifted(wobble, if (phone.inHand) 8.0 else 0.0, 30.0)
+        val swing = if (speed == 0.0) 3.0 else if (phone.inHand) 6.0 else 15.0
+        val turned = standing - phone.angle + wobble + random.nextGaussian() * swing
+        val compass = if (phone.compassStuck) 270 + 12 * sin(Math.toRadians(turned)) else turned + random.nextGaussian() * 5
+        val gyro = if (phone.hasGyro) normalizeDegrees(turned + gyroOrigin + now / 60_000.0).toFloat() else null
+        engine.onCompass(now, normalizeDegrees(compass).toFloat(), if (phone.inHand) 20f else 75f)
+        engine.onYaw(now, normalizeDegrees(compass).toFloat(), gyro, phone.heldToRead)
+
         if (indoors) {
             engine.refresh(now)
             return
         }
-        val held = frozen?.takeIf { it.second > 0 }
-        frozen = held?.let { it.first to it.second - 1 }
-        val seen = held?.first ?: (position + drift)
-        val moving = speed > 0 && held == null
+        val seen = followed + drift
+        val moving = speed > 0 && !stuck
         engine.onFix(
             fix(
                 seen.x, seen.y, now, accuracy = 3f,
@@ -189,4 +226,6 @@ class Walker(
             )
         )
     }
+
+    private var wobble = 0.0 // of the hand
 }

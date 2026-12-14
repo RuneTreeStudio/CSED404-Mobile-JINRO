@@ -16,7 +16,7 @@ class SensingEngine(private val onCrossed: (Crossed) -> Unit) {
     private val polling = PollingPolicy()
     private val modes = ModeController()
     private val detector = CrossingDetector()
-    private val compass = PocketCompass()
+    private val compass = WalkCompass()
     private val setOffs = SetOffDetector(compass)
     private val reported = ArrayDeque<Crossed>()
 
@@ -40,14 +40,13 @@ class SensingEngine(private val onCrossed: (Crossed) -> Unit) {
     /** With the screen off, the phone is taken to be in a pocket. */
     fun setScreenOn(on: Boolean) {
         if (on == headings.screenOn) return
-        if (on) settle() // while the angle it had in the pocket is still known
-        compass.reset()
-        setOffs.reset()
         headings.screenOn = on
+        compass.onMoved(lastMs, inHand = on)
     }
 
     fun setDeclination(degrees: Float) {
         headings.declination = degrees
+        setOffs.declination = degrees
     }
 
     fun onAccelerometer(elapsedMs: Long, magnitude: Float) = motion.onAccelerometer(elapsedMs, magnitude)
@@ -55,8 +54,9 @@ class SensingEngine(private val onCrossed: (Crossed) -> Unit) {
     fun onCompass(elapsedMs: Long, magneticDegrees: Float, tiltDegrees: Float) =
         headings.onCompass(elapsedMs, magneticDegrees, tiltDegrees)
 
-    /** The direction of an axis of the phone that means something in any position, unlike the compass. */
-    fun onYaw(elapsedMs: Long, degrees: Float) = compass.onYaw(elapsedMs, degrees)
+    /** How the phone is turned, in any position, unlike the compass. See [WalkCompass.onYaw]. */
+    fun onYaw(elapsedMs: Long, compass: Float, gyro: Float? = null, heldToRead: Boolean = true) =
+        this.compass.onYaw(elapsedMs, compass, gyro, heldToRead)
 
     /** The session is over: decides about the last walks with what is known. */
     fun finish() = settle()
@@ -98,28 +98,27 @@ class SensingEngine(private val onCrossed: (Crossed) -> Unit) {
         ) { CrossingMatcher.match(fix, heading, unsignalled) }
 
         detector.update(nowMs, fix, currentMotion, motion.sinceMs, signalled)?.takeIf(::isPlausible)?.let {
+            val timed = setOffs.timed(it)
             setOffs.forget(it)
-            report(it)
+            report(timed)
         }
-        if (!headings.screenOn) {
-            compass.learn(nowMs, currentMotion, motion.sinceMs)
-            setOffs.update(nowMs, fix, currentMotion, motion.sinceMs, signalled)?.let(::report)
-        }
+        compass.learn(nowMs, currentMotion, motion.sinceMs)
+        setOffs.update(nowMs, fix, currentMotion, motion.sinceMs, signalled)?.let(::report)
 
         state = SensingState(true, fix, heading, currentMotion, tier, mode, nearest, inferredGreens)
         return state
     }
 
-    /** In a pocket, GPS can drift across a road by itself, so the way the user walked has to agree. */
+    /** GPS can drift across a road by itself, so the way the user walked has to agree. */
     private fun isPlausible(crossed: Crossed): Boolean {
-        if (headings.screenOn) return true
-        if (crossed.waitMs > 0 && compass.turnedBack(crossed.startedMs)) return false
-        val walked = compass.direction(crossed.startedMs, crossed.endedMs) ?: return true
-        val axis = offsetMetres(
-            crossed.crossing.latA, crossed.crossing.lonA, crossed.crossing.latB, crossed.crossing.lonB
-        ).bearing
-        val expected = if (crossed.direction == CrossingDirection.A_TO_B) axis else axis + 180
-        return angleBetween(walked.degrees, expected) <= SensingConfig.POCKET_VETO_DEG
+        // In the hand the phone may point aside, so there GPS is believed as long as it keeps up.
+        if (headings.screenOn && !setOffs.outranGps(crossed)) return true
+        val waiting = crossed.startedMs - 8_000..crossed.startedMs - 1_000
+        val setOff = crossed.startedMs + 1_000..crossed.startedMs + SensingConfig.SET_OFF_DIRECTION_MS
+        if (crossed.waitMs > 0 && (compass.turned(waiting, setOff) ?: 0.0) > SensingConfig.TURNED_BACK_DEG) return false
+        val walked = compass.direction(crossed.startedMs, crossed.endedMs, headings.declination) ?: return true
+        val axis = crossed.crossing.axis(crossed.direction)
+        return angleBetween(walked.degrees, axis.bearing) <= SensingConfig.VETO_DEG
     }
 
     private fun settle() {

@@ -60,6 +60,12 @@ fun Crossing.directedFrom(lat: Double, lon: Double): List<DirectedCrossing> {
     )
 }
 
+/** From one kerb to the other, in metres. */
+fun Crossing.axis(direction: CrossingDirection): Vec = when (direction) {
+    CrossingDirection.A_TO_B -> offsetMetres(latA, lonA, latB, lonB)
+    CrossingDirection.B_TO_A -> offsetMetres(latB, lonB, latA, lonA)
+}
+
 /** Metres from a position to the closest point of the crossing. */
 fun Crossing.distanceFrom(lat: Double, lon: Double): Double {
     val a = offsetMetres(lat, lon, latA, lonA)

@@ -14,7 +14,7 @@ data class Fix(
     val courseAccuracy: Float? = null
 )
 
-enum class HeadingSource { COURSE, COMPASS, APPROACH, POCKET }
+enum class HeadingSource { COURSE, COMPASS, APPROACH, PHONE }
 
 /** Where the user is going or facing, in degrees from true north. */
 data class Heading(val degrees: Double, val sigma: Double, val source: HeadingSource)

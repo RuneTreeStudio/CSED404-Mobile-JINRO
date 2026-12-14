@@ -1,6 +1,7 @@
 package com.mobilecomputing.manual_data_logger.sensing
 
 import android.content.Context
+import com.mobilecomputing.manual_data_logger.data.sensor.PhoneYaw
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -24,7 +25,7 @@ class SessionRecorder(context: Context, scope: CoroutineScope) {
             } else {
                 file.bufferedWriter().use { out ->
                     out.appendLine("# fix,elapsedMs,wallMs,lat,lon,accuracy,speed,course,courseAccuracy,tier,motion,mode")
-                    out.appendLine("# compass,elapsedMs,magneticHeading,tilt,yaw")
+                    out.appendLine("# compass,elapsedMs,magneticHeading,tilt,yaw,gyroYaw,heldToRead")
                     out.appendLine("# accel,elapsedMs,magnitude,x,y,z")
                     out.appendLine("# rotation,elapsedMs,x,y,z,w")
                     out.appendLine("# screen,elapsedMs,on")
@@ -40,8 +41,10 @@ class SessionRecorder(context: Context, scope: CoroutineScope) {
         state.tier, state.motion, state.mode::class.simpleName
     )
 
-    fun compass(elapsedMs: Long, heading: Float, tilt: Float, yaw: Float?) =
-        write("compass", elapsedMs, heading, tilt, yaw ?: "")
+    fun compass(elapsedMs: Long, heading: Float, tilt: Float, yaw: PhoneYaw?) = write(
+        "compass", elapsedMs, heading, tilt,
+        yaw?.compass ?: "", yaw?.gyro ?: "", if (yaw?.heldToRead == true) 1 else 0
+    )
 
     fun accelerometer(elapsedMs: Long, magnitude: Float, x: Float, y: Float, z: Float) {
         if (elapsedMs - lastAccelMs < ACCEL_SPACING_MS) return // other apps can make the sensor much faster

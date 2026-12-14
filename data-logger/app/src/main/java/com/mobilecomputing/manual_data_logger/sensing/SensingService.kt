@@ -64,7 +64,7 @@ class SensingService : Service(), SensorEventListener {
     private val engine = SensingEngine(::saveCrossed)
     private val tier = MutableStateFlow(Tier.NEAR)
     private val database by lazy { AppDatabase.getDatabase(this) }
-    private val compass by lazy { CompassService(this) }
+    private val compass by lazy { CompassService(this, tracksYaw = true) }
     private val sensorManager by lazy { getSystemService(Context.SENSOR_SERVICE) as SensorManager }
     private val powerManager by lazy { getSystemService(Context.POWER_SERVICE) as PowerManager }
     private val wakeLock by lazy {
@@ -233,7 +233,7 @@ class SensingService : Service(), SensorEventListener {
         compass.reading.value?.let {
             val yaw = compass.takeYaw()
             engine.onCompass(nowMs, it.magneticHeading, it.tilt)
-            if (yaw != null) engine.onYaw(nowMs, yaw)
+            if (yaw != null) engine.onYaw(nowMs, yaw.compass, yaw.gyro, yaw.heldToRead)
             recorder?.compass(nowMs, it.magneticHeading, it.tilt, yaw)
         }
     }

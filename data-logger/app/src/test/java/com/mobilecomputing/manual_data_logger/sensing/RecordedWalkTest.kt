@@ -17,7 +17,8 @@ import java.time.ZoneId
  * Crossings whose signal was confirmed in the app are not marked in the map data; list their ids in
  * `JINRO_CONFIRMED`, separated by commas.
  *
- * Recordings without `screen` rows are older than the pocket detection, and replayed as in hand.
+ * Recordings without `screen` rows are older than the pocket detection, and replayed as in the hand.
+ * Those without the gyroscope only have GPS to follow the user when the phone is in the hand.
  */
 class RecordedWalkTest {
     @Test
@@ -38,6 +39,7 @@ class RecordedWalkTest {
         val engine = SensingEngine { crossed += it }.apply {
             setCrossings(crossings)
             setScreenOn(true)
+            setDeclination(-8.7f) // in Pohang
         }
         rows.forEachIndexed { i, row ->
             when (row[0]) {
@@ -46,7 +48,9 @@ class RecordedWalkTest {
                 "compass" -> if (row.size >= 4) {
                     engine.onCompass(row[1].toLong(), row[2].toFloat(), row[3].toFloat())
                     // Older recordings only have the compass, which comes close in an upright pocket.
-                    (row.getOrElse(4) { row[2] }).toFloatOrNull()?.let { engine.onYaw(row[1].toLong(), it) }
+                    (row.getOrElse(4) { row[2] }).toFloatOrNull()?.let {
+                        engine.onYaw(row[1].toLong(), it, row.getOrNull(5)?.toFloatOrNull(), row.getOrNull(6) != "0")
+                    }
                     // The service reads the compass before each fix, and once a second on its own.
                     if (rows.getOrNull(i + 1)?.get(0) != "fix") engine.refresh(row[1].toLong())
                 }

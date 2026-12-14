@@ -76,8 +76,8 @@ object SensingConfig {
     const val DIRECT_MAX_GAP_MS = 5_000L
     const val TRACK_KEPT_MS = 120_000L
 
-    // Direction from a phone in a pocket. GPS cannot be followed there, see SetOffDetector.
-    const val STRAIGHT_MS = 18_000L // GPS needs this long to agree on a direction after a turn
+    // Direction from how the phone is turned, see WalkCompass. For when GPS cannot be followed.
+    const val STRAIGHT_MS = 26_000L // GPS needs about this long to show the right direction after a turn
     const val STRAIGHT_TURN_DEG = 20.0
     const val COURSE_WINDOW_MS = 8_000L
     const val ANGLES_MIN = 5 // one per second of straight walking
@@ -86,8 +86,15 @@ object SensingConfig {
     const val ANGLE_SPREAD_DEG = 35.0
     const val ANGLE_SIGMA_DEG = 20.0 // GPS direction between buildings, even when it claims 10
     const val WALK_SIGMA_DEG = 18.0 // people cross at a slant
-    const val POCKET_FIX_ERROR_M = 22f // 68%; GPS claims 3
-    const val POCKET_VETO_DEG = 60.0
+    const val HAND_SIGMA_DEG = 15.0 // how far from straight ahead a phone in the hand points
+    const val COMPASSES_APART_DEG = 45.0
+    const val POOR_FIX_ERROR_M = 22f // 68%; GPS claims 3
+    const val GOOD_FIX_ERROR_M = 8f // when it keeps up with the steps
+    const val GPS_BEHIND_M = 4.0 // after 12 s: at most 3.5 in the open, at least 4.5 between buildings
+    const val GPS_NOTICES_MS = 7_000L
+    const val GPS_FOLLOWED_MS = 13_000L
+    const val WALKING_PACE = 1.35 // m/s
+    const val VETO_DEG = 60.0
     const val TURNED_BACK_DEG = 90.0 // up to 71 as people really set off from a kerb
 
     const val SET_OFF_DIRECTION_MS = 8_000L // later, they may have turned
@@ -97,5 +104,5 @@ object SensingConfig {
     const val SHORT_WAIT_MS = 15_000.0
     const val SHORT_WAIT_DOUBT = 8
     const val SET_OFF_DECIDED_MS = 120_000L // with whatever was learned by then
-    const val FAST_PACE = 1.6 // m/s, so that no one is across sooner
+    const val FAST_PACE = 1.8 // m/s, so that no one is across sooner
 }

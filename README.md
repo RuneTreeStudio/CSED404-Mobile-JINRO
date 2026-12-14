@@ -16,7 +16,7 @@ when they walk across.
 
 ```mermaid
 flowchart LR
-    S["GPS, accelerometer, compass"] --> E["Motion and heading"]
+    S["GPS, accelerometer, compass, gyroscope"] --> E["Motion and heading"]
     M["Crossing map"] --> C["Which crossing?"]
     E --> C
     C --> U["Live map, next crossing"]
@@ -37,7 +37,7 @@ stored on the phone; only map tiles need the internet.
 
 The distance to the nearest crossing with a light sets the sampling rate, to save battery.
 
-| Situation | GPS | Accelerometer and compass |
+| Situation | GPS | Motion sensors |
 | --- | --- | --- |
 | Within 30 m of a crossing | every 1 s | on |
 | Within 150 m | every 2 s | on |
@@ -58,9 +58,12 @@ The distance to the nearest crossing with a light sets the sampling rate, to sav
   change must last 1 s to count, but is dated to when it began, usually to within half a second.
 - **Heading** comes from the best source available: GPS course when moving; the compass when stopped, if
   the screen is on and the phone is fairly flat; otherwise the direction the user arrived from.
-- **In a pocket** (screen off), the compass shows how the phone lies, not where its owner goes. But the angle
-  between the two stays the same until the phone is taken out. The app learns it on straight stretches, by
-  comparing with GPS, and then knows the direction of every step.
+- **The direction of the steps**, for when GPS cannot tell, comes from how the phone is turned:
+  - *In the hand* (screen on), it points ahead. But a compass can be wrong for minutes: on one real walk it
+    showed west all the way around a crossroads. So it is only believed if it turned as much as the gyroscope.
+  - *In a pocket* (screen off), it points anywhere, but the angle between the phone and the walk stays the same
+    until it is taken out. The app learns this angle on straight stretches, by comparing with GPS. It does the
+    same in the hand if the compass cannot be believed, with the gyroscope alone.
 
 ### 3. Identify the crossing
 
@@ -86,14 +89,15 @@ There are two ways to tell that the user crossed:
 
 - **Following them on GPS.** The decision is made once they are about 75% across. The path walked identifies
   the crossing far better than the heading while waiting.
-- **From their steps, in a pocket.** Between tall buildings GPS can be 20 m off, on the wrong side of the
-  street, and still claim 3 m. There it only tells which crossings are near. The user must have waited facing
-  one of them, then walked straight in its direction for long enough to cross it. Someone looking at shops
-  also stops and starts, but mostly for a few seconds and without going straight, so the shorter the wait, the
-  better the rest has to fit. This may only be settled up to 2 min later, once the angle of the phone is known,
-  but the departure is still dated to the second.
+- **From their steps, when GPS cannot follow.** Between tall buildings GPS can be 20 m off, on the wrong side
+  of the street, and still claim 3 m. There it only tells which crossings are near. The user must have waited
+  facing one of them, then walked straight in its direction for long enough to cross it. Someone looking at
+  shops also stops and starts, but mostly for a few seconds and without going straight, so the shorter the
+  wait, the better the rest has to fit. In a pocket this may only be settled up to 2 min later, once the angle
+  of the phone is known, but the departure is still dated to the second.
 
-If two crossings fit, nothing is recorded.
+The app judges GPS by whether it keeps up with the steps. If it does, it has the last word. If it only notices
+a crossing late, the departure still comes from the steps. If two crossings fit, nothing is recorded.
 
 - Crossing without waiting gives less evidence, so its checks are stricter: a straight path of at least 10 m
   along the crossing, at walking or running speed, without a long stop. This excludes bikes and people on
@@ -145,8 +149,9 @@ in protected zones.
 
 - Assuming that a light never changes pattern is optimistic: most of Incheon's do during the day. A high
   reliability at hours without any log rests on that assumption. Public holidays count as ordinary days.
-- In a pocket, with poor GPS, crossings are often left out after a wait of less than 20 s, or within about 40 m
-  of a parallel one. Those made without waiting are rarely found. Holding the phone with the screen on helps.
+- Where GPS is poor, crossings are often left out after a wait of less than 20 s, or when there are others
+  within about 40 m, as around a crossroads. Those made without waiting are rarely found. In the hand, the
+  phone also needs a gyroscope, and to be held as one reads it.
 - The crossing map only covers Pohang. Elsewhere, the user has to add crossings.
 - Thresholds are starting values, to be tuned on real walks. Debug builds record each session's raw samples
   for this.
@@ -160,7 +165,7 @@ All paths are in `data-logger/app/src/main/java/com/mobilecomputing/manual_data_
 | --- | --- |
 | Sampling, session and notification | `sensing/SensingService.kt`, `PollingPolicy.kt` |
 | Motion, heading, matching, prediction | `sensing/Gait.kt`, `MotionClassifier.kt`, `HeadingSelector.kt`, `CrossingMatcher.kt`, `ModeController.kt` |
-| Inference from the walk | `sensing/CrossingDetector.kt` (GPS), `SetOffDetector.kt` and `PocketCompass.kt` (pocket) |
+| Inference from the walk | `sensing/CrossingDetector.kt` (GPS), `SetOffDetector.kt` and `WalkCompass.kt` (steps) |
 | All thresholds | `sensing/SensingConfig.kt` |
 | Grouping states by light | `ui/LightLog.kt` |
 | Storage (Room) | `data/db/` |
