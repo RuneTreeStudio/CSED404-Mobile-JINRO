@@ -2,6 +2,7 @@ package com.mobilecomputing.manual_data_logger.sensing
 
 import com.mobilecomputing.manual_data_logger.data.db.Crossing
 import com.mobilecomputing.manual_data_logger.data.db.CrossingDirection
+import kotlin.math.abs
 
 /**
  * Turns raw samples into a [SensingState]. Has no Android dependencies, so recorded or simulated
@@ -15,12 +16,16 @@ class SensingEngine(private val onCrossed: (Crossed) -> Unit) {
     private val polling = PollingPolicy()
     private val modes = ModeController()
     private val detector = CrossingDetector()
+    private val compass = PocketCompass()
+    private val setOffs = SetOffDetector(compass)
+    private val reported = ArrayDeque<Crossed>()
 
     private var signalled = emptyList<Crossing>()
     private var unsignalled = emptyList<Crossing>()
     private var pin: Pin? = null
     private var lastFix: Fix? = null
     private var inferredGreens = 0
+    private var lastMs = 0L
 
     var state = SensingState(running = true)
         private set
@@ -32,7 +37,12 @@ class SensingEngine(private val onCrossed: (Crossed) -> Unit) {
         lastFix?.let { refresh(it.elapsedMs) }
     }
 
+    /** With the screen off, the phone is taken to be in a pocket. */
     fun setScreenOn(on: Boolean) {
+        if (on == headings.screenOn) return
+        if (on) settle() // while the angle it had in the pocket is still known
+        compass.reset()
+        setOffs.reset()
         headings.screenOn = on
     }
 
@@ -44,6 +54,12 @@ class SensingEngine(private val onCrossed: (Crossed) -> Unit) {
 
     fun onCompass(elapsedMs: Long, magneticDegrees: Float, tiltDegrees: Float) =
         headings.onCompass(elapsedMs, magneticDegrees, tiltDegrees)
+
+    /** The direction of an axis of the phone that means something in any position, unlike the compass. */
+    fun onYaw(elapsedMs: Long, degrees: Float) = compass.onYaw(elapsedMs, degrees)
+
+    /** The session is over: decides about the last walks with what is known. */
+    fun finish() = settle()
 
     /** The user said which crossing they are at. Holds until they walk away from this spot. */
     fun pin(candidate: Candidate) {
@@ -57,6 +73,7 @@ class SensingEngine(private val onCrossed: (Crossed) -> Unit) {
         lastFix = fix
         motion.onFix(fix)
         headings.onFix(fix)
+        compass.onFix(fix)
         modes.onFix(fix)
         return refresh(nowMs)
     }
@@ -64,12 +81,13 @@ class SensingEngine(private val onCrossed: (Crossed) -> Unit) {
     /** Call about once a second between fixes, so motion changes are not tied to the GPS rate. */
     fun refresh(nowMs: Long): SensingState {
         val fix = lastFix ?: return state
+        lastMs = nowMs
         val currentMotion = motion.update(nowMs)
         val heading = headings.select(nowMs, fix, currentMotion)
         val nearest = signalled
             .map { Nearest(it, it.distanceFrom(fix.latitude, fix.longitude)) }
             .minByOrNull { it.distanceMetres }
-        val tier = polling.update(fix, nearest?.distanceMetres, currentMotion, motion.sinceMs)
+        val tier = polling.update(nowMs, fix, nearest?.distanceMetres, currentMotion, motion.sinceMs)
 
         val match = pinnedMatch(fix) ?: CrossingMatcher.match(fix, heading, signalled)
         val mode = modes.update(
@@ -79,13 +97,51 @@ class SensingEngine(private val onCrossed: (Crossed) -> Unit) {
             signalled = signalled
         ) { CrossingMatcher.match(fix, heading, unsignalled) }
 
-        detector.update(nowMs, fix, currentMotion, motion.sinceMs, signalled)?.let {
-            inferredGreens++
-            onCrossed(it)
+        detector.update(nowMs, fix, currentMotion, motion.sinceMs, signalled)?.takeIf(::isPlausible)?.let {
+            setOffs.forget(it)
+            report(it)
+        }
+        if (!headings.screenOn) {
+            compass.learn(nowMs, currentMotion, motion.sinceMs)
+            setOffs.update(nowMs, fix, currentMotion, motion.sinceMs, signalled)?.let(::report)
         }
 
         state = SensingState(true, fix, heading, currentMotion, tier, mode, nearest, inferredGreens)
         return state
+    }
+
+    /** In a pocket, GPS can drift across a road by itself, so the way the user walked has to agree. */
+    private fun isPlausible(crossed: Crossed): Boolean {
+        if (headings.screenOn) return true
+        if (crossed.waitMs > 0 && compass.turnedBack(crossed.startedMs)) return false
+        val walked = compass.direction(crossed.startedMs, crossed.endedMs) ?: return true
+        val axis = offsetMetres(
+            crossed.crossing.latA, crossed.crossing.lonA, crossed.crossing.latB, crossed.crossing.lonB
+        ).bearing
+        val expected = if (crossed.direction == CrossingDirection.A_TO_B) axis else axis + 180
+        return angleBetween(walked.degrees, expected) <= SensingConfig.POCKET_VETO_DEG
+    }
+
+    private fun settle() {
+        while (true) report(setOffs.settle(lastMs, signalled) ?: return)
+    }
+
+    /** Both detectors can find the same walk, and GPS may see it late or the wrong way round. */
+    private fun report(crossed: Crossed) {
+        val known = reported.any {
+            val apartMs = abs(crossed.startedMs - it.startedMs)
+            if (crossed.crossing.id != it.crossing.id) {
+                crossed.startedMs < it.endedMs && it.startedMs < crossed.endedMs
+            } else {
+                apartMs < SensingConfig.SAME_WALK_MS ||
+                    crossed.direction == it.direction && apartMs < SensingConfig.RECROSS_MS
+            }
+        }
+        if (known) return
+        reported.addLast(crossed)
+        if (reported.size > 10) reported.removeFirst()
+        inferredGreens++
+        onCrossed(crossed)
     }
 
     private fun pinnedMatch(fix: Fix): Match? {

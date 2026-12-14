@@ -4,8 +4,10 @@ import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.ServiceInfo
 import android.hardware.GeomagneticField
@@ -22,8 +24,8 @@ import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import androidx.core.location.LocationCompat
-import com.google.android.gms.location.Priority
 import com.mobilecomputing.manual_data_logger.MainActivity
 import com.mobilecomputing.manual_data_logger.R
 import com.mobilecomputing.manual_data_logger.data.db.AppDatabase
@@ -51,7 +53,7 @@ import kotlin.math.sqrt
  * Feeds GPS, accelerometer and compass into a [SensingEngine] while a session runs.
  *
  * Sampling follows the engine's [Tier]: GPS slows down away from crossings, and the motion sensors
- * and wake lock are only used next to one. Everything runs on the main thread.
+ * and wake lock are only used near one. Everything runs on the main thread.
  */
 class SensingService : Service(), SensorEventListener {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -66,11 +68,17 @@ class SensingService : Service(), SensorEventListener {
     private val sensorManager by lazy { getSystemService(Context.SENSOR_SERVICE) as SensorManager }
     private val powerManager by lazy { getSystemService(Context.POWER_SERVICE) as PowerManager }
     private val wakeLock by lazy {
-        powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "jinro:at-crossing")
+        powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "jinro:near-crossing")
             .apply { setReferenceCounted(false) }
     }
 
+    // Not polled: without GPS indoors nothing runs, and the phone may be taken out and put back.
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = onScreenChanged()
+    }
+
     private var started = false
+    private var listening = false
     private var recorder: SessionRecorder? = null
     private var motionJob: Job? = null
     private var lastFixMs = 0L
@@ -112,6 +120,10 @@ class SensingService : Service(), SensorEventListener {
             recorder = SessionRecorder(this, saveScope)
         }
         SensingSession.attach(engine)
+        val screenChanges = IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) }
+        ContextCompat.registerReceiver(this, screenReceiver, screenChanges, ContextCompat.RECEIVER_NOT_EXPORTED)
+        listening = true
+        onScreenChanged()
         scope.launch {
             database.crossingDao().getAllFlow().collect {
                 engine.setCrossings(it)
@@ -126,14 +138,9 @@ class SensingService : Service(), SensorEventListener {
         val locationService = LocationService(this)
         scope.launch {
             combine(tier, SensingSession.watched) { tier, watched ->
-                if (watched) SensingConfig.WATCHED_INTERVAL_MS to true
-                else tier.intervalMs to tier.highAccuracy
-            }.distinctUntilChanged().flatMapLatest { (intervalMs, highAccuracy) ->
-                locationService.locationUpdates(
-                    intervalMs,
-                    if (highAccuracy) Priority.PRIORITY_HIGH_ACCURACY
-                    else Priority.PRIORITY_BALANCED_POWER_ACCURACY
-                )
+                if (watched) SensingConfig.WATCHED_INTERVAL_MS else tier.intervalMs
+            }.distinctUntilChanged().flatMapLatest {
+                locationService.locationUpdates(it)
             }.catch {
                 Log.e(TAG, "Location updates failed", it)
                 stopSelf()
@@ -196,6 +203,7 @@ class SensingService : Service(), SensorEventListener {
             sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
                 sensorManager.registerListener(this, it, ACCELEROMETER_PERIOD_US)
             }
+            compass.onRotation = { recorder?.rotation(SystemClock.elapsedRealtime(), it) }
             compass.start()
             motionJob = scope.launch {
                 while (isActive) {
@@ -215,11 +223,18 @@ class SensingService : Service(), SensorEventListener {
         }
     }
 
+    private fun onScreenChanged() {
+        val on = powerManager.isInteractive
+        engine.setScreenOn(on)
+        recorder?.screen(SystemClock.elapsedRealtime(), on)
+    }
+
     private fun readCompass(nowMs: Long) {
-        engine.setScreenOn(powerManager.isInteractive)
         compass.reading.value?.let {
+            val yaw = compass.takeYaw()
             engine.onCompass(nowMs, it.magneticHeading, it.tilt)
-            recorder?.compass(nowMs, it.magneticHeading, it.tilt)
+            if (yaw != null) engine.onYaw(nowMs, yaw)
+            recorder?.compass(nowMs, it.magneticHeading, it.tilt, yaw)
         }
     }
 
@@ -228,7 +243,7 @@ class SensingService : Service(), SensorEventListener {
         val magnitude = sqrt(x * x + y * y + z * z)
         val elapsedMs = SystemClock.elapsedRealtime() // event.timestamp's clock varies by device
         engine.onAccelerometer(elapsedMs, magnitude)
-        recorder?.accelerometer(elapsedMs, magnitude)
+        recorder?.accelerometer(elapsedMs, magnitude, x, y, z)
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -276,8 +291,10 @@ class SensingService : Service(), SensorEventListener {
     }
 
     override fun onDestroy() {
+        if (listening) unregisterReceiver(screenReceiver)
         setMotionSensors(false)
         scope.cancel()
+        engine.finish()
         recorder?.close()
         SensingSession.detach()
         super.onDestroy()

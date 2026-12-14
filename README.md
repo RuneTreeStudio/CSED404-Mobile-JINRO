@@ -40,22 +40,27 @@ The distance to the nearest crossing with a light sets the sampling rate, to sav
 | Situation | GPS | Accelerometer and compass |
 | --- | --- | --- |
 | Within 30 m of a crossing | every 1 s | on |
-| Within 150 m | every 2 s | off |
+| Within 150 m | every 2 s | on |
 | Farther | every 10 s | off |
-| Still for 2 min (5 min at a crossing) | every 30 s, low power | off |
+| Still for 2 min (5 min at a crossing) | every 30 s | off |
 
 - A zone is left farther out than it is entered (45 m and 200 m), so GPS noise does not make it flicker.
 - While the live map is visible, GPS always runs every second.
+- Positions always come from GPS. Android's low-power positioning relies on Wi-Fi and cell towers, which takes
+  internet access: without it, the app would lose the user.
 - The app measures these distances itself. Android geofences can react minutes late and need a radius of
   about 100 m, too coarse to tell crossings apart.
 
 ### 2. Understand the user
 
-- **Motion** (waiting, walking, running) combines GPS speed and accelerometer shaking. GPS alone lags, and
-  the accelerometer alone mistakes handling the phone for walking. A change must last 1 s to count.
+- **Motion** (waiting, walking, running) comes from the accelerometer first. Steps have a steady rhythm, which
+  handling the phone does not. GPS speed settles the rest: alone, it notices a departure 2 to 20 s late. A
+  change must last 1 s to count, but is dated to when it began, usually to within half a second.
 - **Heading** comes from the best source available: GPS course when moving; the compass when stopped, if
-  the screen is on and the phone is fairly flat; otherwise the direction the user arrived from. The compass
-  of a phone in a pocket says nothing about where its owner is facing.
+  the screen is on and the phone is fairly flat; otherwise the direction the user arrived from.
+- **In a pocket** (screen off), the compass shows how the phone lies, not where its owner goes. But the angle
+  between the two stays the same until the phone is taken out. The app learns it on straight stretches, by
+  comparing with GPS, and then knows the direction of every step.
 
 ### 3. Identify the crossing
 
@@ -73,12 +78,23 @@ heading.
 
 | Behaviour | Recorded |
 | --- | --- |
-| Waits 5 s to 2 min at the kerb, then crosses | **Red → green** when they set off |
+| Waits 5 s to 3 min 20 s at the kerb, then crosses | **Red → green** when they set off |
 | Crosses without waiting, or after a shorter pause | **Green** while crossing |
-| Waits over 2 min, then crosses | **Green** while crossing: no red lasts that long, so they were not waiting for it |
+| Waits longer, then crosses | **Green** while crossing: no red lasts that long, so they were not waiting for it |
 
-- The decision is made once the user is about 75% across. The path walked identifies the crossing far better
-  than the heading while waiting. If two crossings still fit, nothing is recorded.
+There are two ways to tell that the user crossed:
+
+- **Following them on GPS.** The decision is made once they are about 75% across. The path walked identifies
+  the crossing far better than the heading while waiting.
+- **From their steps, in a pocket.** Between tall buildings GPS can be 20 m off, on the wrong side of the
+  street, and still claim 3 m. There it only tells which crossings are near. The user must have waited facing
+  one of them, then walked straight in its direction for long enough to cross it. Someone looking at shops
+  also stops and starts, but mostly for a few seconds and without going straight, so the shorter the wait, the
+  better the rest has to fit. This may only be settled up to 2 min later, once the angle of the phone is known,
+  but the departure is still dated to the second.
+
+If two crossings fit, nothing is recorded.
+
 - Crossing without waiting gives less evidence, so its checks are stricter: a straight path of at least 10 m
   along the crossing, at walking or running speed, without a long stop. This excludes bikes and people on
   the opposite pavement.
@@ -129,6 +145,8 @@ in protected zones.
 
 - Assuming that a light never changes pattern is optimistic: most of Incheon's do during the day. A high
   reliability at hours without any log rests on that assumption. Public holidays count as ordinary days.
+- In a pocket, with poor GPS, crossings are often left out after a wait of less than 20 s, or within about 40 m
+  of a parallel one. Those made without waiting are rarely found. Holding the phone with the screen on helps.
 - The crossing map only covers Pohang. Elsewhere, the user has to add crossings.
 - Thresholds are starting values, to be tuned on real walks. Debug builds record each session's raw samples
   for this.
@@ -141,8 +159,8 @@ All paths are in `data-logger/app/src/main/java/com/mobilecomputing/manual_data_
 | Part | Where |
 | --- | --- |
 | Sampling, session and notification | `sensing/SensingService.kt`, `PollingPolicy.kt` |
-| Motion, heading, matching, prediction | `sensing/MotionClassifier.kt`, `HeadingSelector.kt`, `CrossingMatcher.kt`, `ModeController.kt` |
-| Inference from the walk | `sensing/CrossingDetector.kt` |
+| Motion, heading, matching, prediction | `sensing/Gait.kt`, `MotionClassifier.kt`, `HeadingSelector.kt`, `CrossingMatcher.kt`, `ModeController.kt` |
+| Inference from the walk | `sensing/CrossingDetector.kt` (GPS), `SetOffDetector.kt` and `PocketCompass.kt` (pocket) |
 | All thresholds | `sensing/SensingConfig.kt` |
 | Grouping states by light | `ui/LightLog.kt` |
 | Storage (Room) | `data/db/` |

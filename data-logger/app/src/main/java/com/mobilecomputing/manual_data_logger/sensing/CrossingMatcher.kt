@@ -13,7 +13,13 @@ import kotlin.math.hypot
  */
 object CrossingMatcher {
 
-    fun match(fix: Fix, heading: Heading?, crossings: List<Crossing>): Match {
+    /** @param noMatchWeight how likely it is to be none of them, on the scale of a perfect fit */
+    fun match(
+        fix: Fix,
+        heading: Heading?,
+        crossings: List<Crossing>,
+        noMatchWeight: Double = SensingConfig.NO_MATCH_WEIGHT
+    ): Match {
         // Accuracy is a 68% radius; dividing by 1.5 gives the spread along one axis.
         val distanceSigma = hypot(fix.accuracy / 1.5, SensingConfig.KERB_OFFSET_SIGMA_M)
 
@@ -24,7 +30,7 @@ object CrossingMatcher {
                 .maxByOrNull { it.second }
         }.sortedByDescending { it.second }
 
-        val total = scored.sumOf { it.second } + SensingConfig.NO_MATCH_WEIGHT
+        val total = scored.sumOf { it.second } + noMatchWeight
         val candidates = scored
             .map { (directed, score) -> Candidate(directed.crossing, directed.direction, score / total) }
             .filter { it.confidence >= SensingConfig.CANDIDATE_MIN_CONFIDENCE }
@@ -32,7 +38,7 @@ object CrossingMatcher {
 
         val best = scored.firstOrNull()?.second ?: 0.0
         return when {
-            best < SensingConfig.NO_MATCH_WEIGHT || candidates.isEmpty() -> Match.None
+            best < noMatchWeight || candidates.isEmpty() -> Match.None
             candidates.first().confidence >= SensingConfig.MATCH_MIN_CONFIDENCE ->
                 Match.Matched(candidates.first())
             else -> Match.Ambiguous(candidates)

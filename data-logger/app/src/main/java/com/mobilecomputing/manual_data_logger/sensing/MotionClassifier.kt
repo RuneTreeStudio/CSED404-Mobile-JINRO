@@ -1,15 +1,14 @@
 package com.mobilecomputing.manual_data_logger.sensing
 
-import kotlin.math.sqrt
-
 /**
- * Waiting, walking or running, from accelerometer variance and GPS speed.
+ * Waiting, walking or running, from the rhythm of steps and GPS speed.
  *
- * GPS alone lags and drifts; the accelerometer alone mistakes handling the phone for walking.
+ * Steps decide when there are any: GPS lags, and can report a user in mid-crossing as standing still.
+ * It settles the rest, such as a phone being handled, or a ride.
  * A change must hold for a moment before it counts, and [sinceMs] is when it actually began.
  */
 class MotionClassifier {
-    private val samples = ArrayDeque<Pair<Long, Float>>()
+    private val gait = Gait()
     private var speed: Float? = null
     private var speedMs = 0L
     private var pending: Motion? = null
@@ -20,9 +19,7 @@ class MotionClassifier {
     var sinceMs = 0L
         private set
 
-    fun onAccelerometer(elapsedMs: Long, magnitude: Float) {
-        samples.addLast(elapsedMs to magnitude)
-    }
+    fun onAccelerometer(elapsedMs: Long, magnitude: Float) = gait.onSample(elapsedMs, magnitude)
 
     fun onFix(fix: Fix) {
         speed = fix.speed
@@ -30,7 +27,8 @@ class MotionClassifier {
     }
 
     fun update(nowMs: Long): Motion {
-        val observed = classify(nowMs)
+        val shaking = gait.state(nowMs)
+        val observed = classify(shaking, nowMs)
         when {
             observed == motion -> pending = null
             observed != pending -> {
@@ -41,21 +39,23 @@ class MotionClassifier {
         val next = pending
         if (next != null && (motion == Motion.UNKNOWN || nowMs - pendingSinceMs >= SensingConfig.MOTION_HOLD_MS)) {
             // Walking to running is still one stretch of movement.
-            if (!(motion.isMoving && next.isMoving)) sinceMs = pendingSinceMs
+            if (!(motion.isMoving && next.isMoving)) {
+                val began = if (shaking == null) pendingSinceMs else minOf(pendingSinceMs, gait.since(next.isMoving))
+                sinceMs = maxOf(sinceMs, began)
+            }
             motion = next
             pending = null
         }
         return motion
     }
 
-    private fun classify(nowMs: Long): Motion {
-        val std = accelerometerStd(nowMs)
+    private fun classify(shaking: Shaking?, nowMs: Long): Motion {
         val v = speed?.takeIf { nowMs - speedMs <= SensingConfig.SPEED_MAX_AGE_MS }?.toDouble()
         val moving = when {
+            shaking == Shaking.STEPS -> true
             v != null && v >= SensingConfig.CERTAIN_MOVING_SPEED -> true
+            shaking == Shaking.NONE -> false
             v != null && v <= SensingConfig.STILL_SPEED -> false
-            std != null && std <= SensingConfig.STILL_ACCEL_STD -> false
-            std != null && std >= SensingConfig.MOVING_ACCEL_STD -> true
             v != null && v >= SensingConfig.MOVING_SPEED -> true
             else -> return motion
         }
@@ -64,15 +64,5 @@ class MotionClassifier {
             v != null && v >= SensingConfig.RUNNING_SPEED -> Motion.RUNNING
             else -> Motion.WALKING
         }
-    }
-
-    /** Null when the sensor is off or has only just started. */
-    private fun accelerometerStd(nowMs: Long): Double? {
-        while (samples.isNotEmpty() && nowMs - samples.first().first > SensingConfig.ACCEL_WINDOW_MS) {
-            samples.removeFirst()
-        }
-        if (samples.size < SensingConfig.ACCEL_MIN_SAMPLES) return null
-        val mean = samples.sumOf { it.second.toDouble() } / samples.size
-        return sqrt(samples.sumOf { (it.second - mean) * (it.second - mean) } / samples.size)
     }
 }

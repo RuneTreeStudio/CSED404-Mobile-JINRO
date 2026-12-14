@@ -13,6 +13,7 @@ import java.io.File
  */
 class SessionRecorder(context: Context, scope: CoroutineScope) {
     private val lines = Channel<String>(Channel.UNLIMITED)
+    private var lastAccelMs = 0L
 
     init {
         val file = context.getExternalFilesDir("sessions")
@@ -23,8 +24,10 @@ class SessionRecorder(context: Context, scope: CoroutineScope) {
             } else {
                 file.bufferedWriter().use { out ->
                     out.appendLine("# fix,elapsedMs,wallMs,lat,lon,accuracy,speed,course,courseAccuracy,tier,motion,mode")
-                    out.appendLine("# compass,elapsedMs,magneticHeading,tilt")
-                    out.appendLine("# accel,elapsedMs,magnitude")
+                    out.appendLine("# compass,elapsedMs,magneticHeading,tilt,yaw")
+                    out.appendLine("# accel,elapsedMs,magnitude,x,y,z")
+                    out.appendLine("# rotation,elapsedMs,x,y,z,w")
+                    out.appendLine("# screen,elapsedMs,on")
                     for (line in lines) out.appendLine(line)
                 }
             }
@@ -37,9 +40,20 @@ class SessionRecorder(context: Context, scope: CoroutineScope) {
         state.tier, state.motion, state.mode::class.simpleName
     )
 
-    fun compass(elapsedMs: Long, heading: Float, tilt: Float) = write("compass", elapsedMs, heading, tilt)
+    fun compass(elapsedMs: Long, heading: Float, tilt: Float, yaw: Float?) =
+        write("compass", elapsedMs, heading, tilt, yaw ?: "")
 
-    fun accelerometer(elapsedMs: Long, magnitude: Float) = write("accel", elapsedMs, magnitude)
+    fun accelerometer(elapsedMs: Long, magnitude: Float, x: Float, y: Float, z: Float) {
+        if (elapsedMs - lastAccelMs < ACCEL_SPACING_MS) return // other apps can make the sensor much faster
+        lastAccelMs = elapsedMs
+        write("accel", elapsedMs, magnitude, x, y, z)
+    }
+
+    /** How the phone is turned, as a unit quaternion. */
+    fun rotation(elapsedMs: Long, vector: FloatArray) =
+        write("rotation", elapsedMs, *vector.take(4).toTypedArray())
+
+    fun screen(elapsedMs: Long, on: Boolean) = write("screen", elapsedMs, if (on) 1 else 0)
 
     /** Lets the writer finish and close the file. */
     fun close() {
@@ -48,5 +62,9 @@ class SessionRecorder(context: Context, scope: CoroutineScope) {
 
     private fun write(vararg fields: Any?) {
         lines.trySend(fields.joinToString(","))
+    }
+
+    private companion object {
+        const val ACCEL_SPACING_MS = 18L
     }
 }

@@ -60,7 +60,7 @@ P_OUTLIER = 0.05  # crossed on red, or the app was wrong
 P_MISSED_GREEN = 0.05  # waited through a green without noticing
 P_AT_CHANGE = 0.7  # a tap that differs from the one before was made as the light changed
 COUNTDOWN_SD_S = 1.5
-MAX_RED_WAIT_S = 120  # as SensingConfig.MAX_RED_WAIT_MS
+MAX_RED_WAIT_S = 200  # as SensingConfig.MAX_RED_WAIT_MS
 CHANGE_WITHIN_S = 240
 
 GREEN_ENTRY_S = 7  # Korean rule: 7 s, plus the crossing at 1 m/s, or 0.7 m/s in protected zones

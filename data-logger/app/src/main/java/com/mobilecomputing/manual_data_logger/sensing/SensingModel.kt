@@ -14,7 +14,7 @@ data class Fix(
     val courseAccuracy: Float? = null
 )
 
-enum class HeadingSource { COURSE, COMPASS, APPROACH }
+enum class HeadingSource { COURSE, COMPASS, APPROACH, POCKET }
 
 /** Where the user is going or facing, in degrees from true north. */
 data class Heading(val degrees: Double, val sigma: Double, val source: HeadingSource)
@@ -55,11 +55,11 @@ sealed interface Mode {
     data class Unmapped(val known: Candidate?) : Mode
 }
 
-enum class Tier(val intervalMs: Long, val highAccuracy: Boolean, val usesMotionSensors: Boolean) {
-    STATIONARY(30_000, false, false),
-    FAR(10_000, true, false),
-    NEAR(2_000, true, false),
-    AT_CROSSING(1_000, true, true)
+enum class Tier(val intervalMs: Long, val usesMotionSensors: Boolean) {
+    STATIONARY(30_000, false),
+    FAR(10_000, false),
+    NEAR(2_000, true), // how the phone lies in a pocket is learned on the way to a crossing
+    AT_CROSSING(1_000, true)
 }
 
 /** A crossing with a signal, and how far its closest point is. */

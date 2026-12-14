@@ -20,7 +20,8 @@ data class Crossed(
 )
 
 /**
- * Detects walks from one kerb to the opposite one, and the wait before them if there was one.
+ * Follows the user on GPS from one kerb to the opposite one, and measures the wait before if there was
+ * one. [SetOffDetector] takes over where GPS is too poor for that.
  *
  * The finished track decides which crossing it was, which is far more reliable than the heading
  * while waiting. If two crossings still fit, nothing is reported.
@@ -117,8 +118,11 @@ class CrossingDetector {
 
         return best(attempt.directed.mapNotNull { directed ->
             val end = directed.locate(walked)
+            val length = directed.axis.length
+            val moved = (walked dot directed.axis) / length
             val error = angleBetween(walked.bearing, directed.axis.bearing)
-            if (end.y / directed.axis.length < SensingConfig.CROSSED_FRACTION ||
+            if (end.y / length < SensingConfig.CROSSED_FRACTION ||
+                moved < max(length * SensingConfig.MOVED_FRACTION, SensingConfig.MIN_MOVED_M) ||
                 error > SensingConfig.MAX_TRACK_ERROR_DEG ||
                 abs(end.x) > max(SensingConfig.WAIT_RADIUS_M / 2, fix.accuracy.toDouble())
             ) {

@@ -2,7 +2,8 @@ package com.mobilecomputing.manual_data_logger.sensing
 
 /**
  * Picks the most trustworthy heading: GPS course when moving, compass when stopped with the phone
- * in hand, otherwise the direction the user arrived from. A pocketed phone's compass means nothing.
+ * in hand, otherwise the direction the user arrived from. A pocketed phone's compass means nothing by
+ * itself, see [PocketCompass].
  */
 class HeadingSelector {
     private class CompassReading(val elapsedMs: Long, val magnetic: Float, val tilt: Float)

@@ -53,8 +53,8 @@ class LightLogTest {
     @Test
     fun onlyAWaitAsLongAsARedLight_meansItTurnedGreen() {
         assertTrue(inferred(green(500, waited = 30)).turnedGreen)
-        assertTrue(inferred(green(500, waited = 120)).turnedGreen)
-        assertFalse(inferred(green(500, waited = 121)).turnedGreen)
+        assertTrue(inferred(green(500, waited = 200)).turnedGreen)
+        assertFalse(inferred(green(500, waited = 201)).turnedGreen)
         assertFalse(inferred(green(500, waited = 0)).turnedGreen)
     }
 

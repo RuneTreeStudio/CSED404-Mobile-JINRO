@@ -68,6 +68,20 @@ class SensingEngineTest {
         assertTrue("found $found", found >= seeds.count() * 0.9)
     }
 
+    /** Both kerbs are within reach of the wait, so GPS noise alone can look like having crossed. */
+    @Test
+    fun walkingOffNextToAShortCrossing_isNotCrossingIt() {
+        val short = crossing("short", Vec(0.0, 0.0), Vec(0.0, 7.0))
+        val wrong = seeds.count { seed ->
+            val walker = Walker(listOf(short), Vec(-60.0, 8.0), seed, noiseMetres = 0.5, samplesPerFix = 12)
+            walker.walkTo(Vec(0.0, 8.0))
+            walker.wait(30)
+            walker.walkTo(Vec(60.0, 8.0), stuckFixes = 10)
+            walker.crossed.isNotEmpty()
+        }
+        assertEquals(0, wrong)
+    }
+
     @Test
     fun turningTheCorner_infersTheCrossingActuallyWalked() {
         // Arrives heading north but crosses east, so the approach course points at the wrong one.
@@ -233,7 +247,7 @@ class SensingEngineTest {
         fun changes(distances: List<Double>): Int {
             val policy = PollingPolicy()
             val tiers = distances.mapIndexed { i, d ->
-                policy.update(fix(0.0, 0.0, i * 1000L), d, Motion.WALKING, 0)
+                policy.update(i * 1000L, fix(0.0, 0.0, i * 1000L), d, Motion.WALKING, 0)
             }
             return tiers.zipWithNext().count { (a, b) -> a != b }
         }
@@ -247,10 +261,10 @@ class SensingEngineTest {
     @Test
     fun stationaryTier_startsAfterAPauseAndEndsWhenTheUserMoves() {
         val policy = PollingPolicy()
-        assertEquals(Tier.NEAR, policy.update(fix(0.0, 0.0, 60_000), 100.0, Motion.WAITING, 0))
-        assertEquals(Tier.STATIONARY, policy.update(fix(0.0, 0.0, 130_000), 100.0, Motion.WAITING, 0))
-        assertEquals(Tier.AT_CROSSING, policy.update(fix(0.0, 0.0, 130_000), 10.0, Motion.WAITING, 0))
-        assertEquals(Tier.STATIONARY, policy.update(fix(0.0, 0.0, 310_000), 10.0, Motion.WAITING, 0))
-        assertEquals(Tier.NEAR, policy.update(fix(60.0, 0.0, 340_000), 100.0, Motion.WAITING, 0))
+        assertEquals(Tier.NEAR, policy.update(60_000, fix(0.0, 0.0, 60_000), 100.0, Motion.WAITING, 0))
+        assertEquals(Tier.STATIONARY, policy.update(130_000, fix(0.0, 0.0, 130_000), 100.0, Motion.WAITING, 0))
+        assertEquals(Tier.AT_CROSSING, policy.update(130_000, fix(0.0, 0.0, 130_000), 10.0, Motion.WAITING, 0))
+        assertEquals(Tier.STATIONARY, policy.update(310_000, fix(0.0, 0.0, 310_000), 10.0, Motion.WAITING, 0))
+        assertEquals(Tier.NEAR, policy.update(340_000, fix(60.0, 0.0, 340_000), 100.0, Motion.WAITING, 0))
     }
 }

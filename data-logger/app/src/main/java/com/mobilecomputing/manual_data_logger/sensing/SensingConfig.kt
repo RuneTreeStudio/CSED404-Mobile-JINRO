@@ -32,10 +32,11 @@ object SensingConfig {
     const val APPROACH_MAX_AGE_MS = 180_000L
 
     // Motion
-    const val ACCEL_WINDOW_MS = 2_000L
-    const val ACCEL_MIN_SAMPLES = 15
+    const val ACCEL_MAX_AGE_MS = 1_000L
     const val STILL_ACCEL_STD = 0.6 // m/s²
     const val MOVING_ACCEL_STD = 1.2
+    const val EDGE_ACCEL_STD = 0.75 // over half a second, where a movement begins or ends
+    const val STEP_RHYTHM = 0.55 // on two real walks: steps 0.6 - 0.95, handling the phone 0.2 - 0.5
     const val STILL_SPEED = 0.4 // m/s
     const val MOVING_SPEED = 0.7
     const val CERTAIN_MOVING_SPEED = 1.5
@@ -56,12 +57,16 @@ object SensingConfig {
     const val MIN_WAIT_MS = 5_000L
     const val WAIT_RADIUS_M = 10.0
     const val CROSSED_FRACTION = 0.75 // people cut the corner before the far kerb
+    const val MOVED_FRACTION = 0.5 // on a short crossing, the wait itself may look like the far kerb
+    const val MIN_MOVED_M = 4.0
     const val MAX_TRACK_ERROR_DEG = 25.0
     const val MAX_FIX_ERROR_M = 20f
     const val MIN_CROSSING_SPEED = 0.6
     const val CROSSING_GRACE_MS = 10_000L
     const val MAX_PEDESTRIAN_SPEED = 6.0
-    const val MAX_RED_WAIT_MS = 120_000L // longer than any red light: not waiting for the light
+    const val MAX_RED_WAIT_MS = 200_000L // longer than any red light: not waiting for the light
+    const val SAME_WALK_MS = 30_000L // the same crossing again this soon is the same walk, seen twice
+    const val RECROSS_MS = 90_000L // and in the same direction: they cannot have come back yet
 
     // Crossings walked without waiting. Stricter, since nothing but the track supports them.
     const val DIRECT_MIN_TRACK_M = 10.0 // on a short crossing, GPS noise alone could cover less
@@ -70,4 +75,27 @@ object SensingConfig {
     const val DIRECT_MAX_SPEED = 3.5 // excludes bikes and cars on the road alongside
     const val DIRECT_MAX_GAP_MS = 5_000L
     const val TRACK_KEPT_MS = 120_000L
+
+    // Direction from a phone in a pocket. GPS cannot be followed there, see SetOffDetector.
+    const val STRAIGHT_MS = 18_000L // GPS needs this long to agree on a direction after a turn
+    const val STRAIGHT_TURN_DEG = 20.0
+    const val COURSE_WINDOW_MS = 8_000L
+    const val ANGLES_MIN = 5 // one per second of straight walking
+    const val ANGLES_ENOUGH = 20 // worth waiting for
+    const val ANGLES_KEPT = 60
+    const val ANGLE_SPREAD_DEG = 35.0
+    const val ANGLE_SIGMA_DEG = 20.0 // GPS direction between buildings, even when it claims 10
+    const val WALK_SIGMA_DEG = 18.0 // people cross at a slant
+    const val POCKET_FIX_ERROR_M = 22f // 68%; GPS claims 3
+    const val POCKET_VETO_DEG = 60.0
+    const val TURNED_BACK_DEG = 90.0 // up to 71 as people really set off from a kerb
+
+    const val SET_OFF_DIRECTION_MS = 8_000L // later, they may have turned
+    const val SET_OFF_WALK_MS = 35_000L // time to walk any crossing; the longest in Pohang is 49 m
+    const val SET_OFF_MIN_WALK_MS = 8_000L
+    const val SET_OFF_TURN_DEG = 40.0
+    const val SHORT_WAIT_MS = 15_000.0
+    const val SHORT_WAIT_DOUBT = 8
+    const val SET_OFF_DECIDED_MS = 120_000L // with whatever was learned by then
+    const val FAST_PACE = 1.6 // m/s, so that no one is across sooner
 }

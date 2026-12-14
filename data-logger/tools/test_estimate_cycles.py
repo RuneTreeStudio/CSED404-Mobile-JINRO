@@ -182,7 +182,7 @@ class ObservationsTest(unittest.TestCase):
     def test_taps_overrule_the_walk(self):
         self.assertEqual(["SET_OFF"], [o.kind for o in ec.observations([], [(100, 110, 40)])])
         self.assertEqual(["GREEN"], [o.kind for o in ec.observations([], [(100, 110, 0)])])
-        self.assertEqual(["GREEN"], [o.kind for o in ec.observations([], [(200, 210, 150)])])
+        self.assertEqual(["GREEN"], [o.kind for o in ec.observations([], [(300, 310, 250)])])
         green_while_waiting = ec.observations([(90, False, None)], [(100, 110, 40)])
         self.assertEqual(["TAP", "GREEN"], [o.kind for o in green_while_waiting])
         red_while_crossing = ec.observations([(105, True, None)], [(100, 110, 40)])

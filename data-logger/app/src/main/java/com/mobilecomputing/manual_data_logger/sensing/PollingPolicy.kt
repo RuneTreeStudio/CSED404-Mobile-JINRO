@@ -7,7 +7,7 @@ class PollingPolicy {
 
     private var anchor: Fix? = null
 
-    fun update(fix: Fix, distanceToCrossing: Double?, motion: Motion, motionSinceMs: Long): Tier {
+    fun update(nowMs: Long, fix: Fix, distanceToCrossing: Double?, motion: Motion, motionSinceMs: Long): Tier {
         val distance = distanceToCrossing ?: Double.MAX_VALUE
         val byDistance = when {
             distance <= SensingConfig.AT_CROSSING_ENTER_M -> Tier.AT_CROSSING
@@ -22,7 +22,7 @@ class PollingPolicy {
         } else {
             SensingConfig.STATIONARY_AFTER_MS
         }
-        val still = motion == Motion.WAITING && fix.elapsedMs - motionSinceMs >= pause
+        val still = motion == Motion.WAITING && nowMs - motionSinceMs >= pause
         val moved = anchor?.let {
             offsetMetres(it.latitude, it.longitude, fix.latitude, fix.longitude).length >
                 SensingConfig.STATIONARY_EXIT_M + fix.accuracy

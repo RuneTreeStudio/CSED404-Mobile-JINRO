@@ -13,8 +13,11 @@ import java.time.ZoneId
  * infers (`REPLAY` lines in the test report), to compare before and after changing [SensingConfig].
  *
  * Recordings are location traces, so they stay out of the repo: set `JINRO_SESSION` to the path of
- * a session CSV. Skipped without it. Crossings whose signal was confirmed in the app are not marked
- * in the map data; list their ids in `JINRO_CONFIRMED`, separated by commas.
+ * a session CSV. Skipped without it. Pass `--rerun` too, since Gradle does not notice it changing.
+ * Crossings whose signal was confirmed in the app are not marked in the map data; list their ids in
+ * `JINRO_CONFIRMED`, separated by commas.
+ *
+ * Recordings without `screen` rows are older than the pocket detection, and replayed as in hand.
  */
 class RecordedWalkTest {
     @Test
@@ -32,12 +35,18 @@ class RecordedWalkTest {
             if (it.id in confirmed) it.copy(signal = SignalStatus.CONFIRMED) else it
         }
         val crossed = mutableListOf<Crossed>()
-        val engine = SensingEngine { crossed += it }.apply { setCrossings(crossings) }
+        val engine = SensingEngine { crossed += it }.apply {
+            setCrossings(crossings)
+            setScreenOn(true)
+        }
         rows.forEachIndexed { i, row ->
             when (row[0]) {
-                "accel" -> if (row.size == 3) engine.onAccelerometer(row[1].toLong(), row[2].toFloat())
-                "compass" -> if (row.size == 4) {
+                "screen" -> engine.setScreenOn(row[2] == "1")
+                "accel" -> if (row.size >= 3) engine.onAccelerometer(row[1].toLong(), row[2].toFloat())
+                "compass" -> if (row.size >= 4) {
                     engine.onCompass(row[1].toLong(), row[2].toFloat(), row[3].toFloat())
+                    // Older recordings only have the compass, which comes close in an upright pocket.
+                    (row.getOrElse(4) { row[2] }).toFloatOrNull()?.let { engine.onYaw(row[1].toLong(), it) }
                     // The service reads the compass before each fix, and once a second on its own.
                     if (rows.getOrNull(i + 1)?.get(0) != "fix") engine.refresh(row[1].toLong())
                 }
@@ -56,7 +65,9 @@ class RecordedWalkTest {
             }
         }
 
-        crossed.forEach {
+        engine.finish()
+
+        crossed.sortedBy { it.startedMs }.forEach {
             val setOff = Instant.ofEpochMilli(it.startedMs + wallOffset).atZone(ZoneId.of("Asia/Seoul"))
             println(
                 "REPLAY %tF %<tT %s %s wait %d s, confidence %.2f".format(

@@ -34,9 +34,14 @@ class LocationService(private val context: Context) {
         return fineGranted || coarseGranted
     }
 
-    /** Emits fixes until cancelled. The provider may start with a cached one, so check its age. */
+    /**
+     * Emits fixes until cancelled. The provider may start with a cached one, so check its age.
+     *
+     * Always uses GPS: the low-power mode finds the user from Wi-Fi and cell towers, which takes
+     * internet access. Without it, there would be no position at all.
+     */
     @SuppressLint("MissingPermission")
-    fun locationUpdates(intervalMs: Long, priority: Int): Flow<Location> = callbackFlow {
+    fun locationUpdates(intervalMs: Long): Flow<Location> = callbackFlow {
         if (!hasLocationPermission()) {
             close()
             return@callbackFlow
@@ -46,7 +51,7 @@ class LocationService(private val context: Context) {
                 result.locations.forEach { trySend(it) }
             }
         }
-        val request = LocationRequest.Builder(priority, intervalMs)
+        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, intervalMs)
             .setMinUpdateIntervalMillis(intervalMs / 2)
             .build()
         fusedLocationClient.requestLocationUpdates(request, callback, Looper.getMainLooper())
