@@ -125,12 +125,18 @@ The *Carte* tab shows what each light should be showing now, the seconds left an
 are estimates, so the screen always reminds the user to look at the light.
 
 - **Every common cycle is scored** by how well it explains the waits, crossings, taps and countdowns.
-- **Lights within 60 m** are taken as one intersection with one cycle. An intersection already settled makes
-  its cycle more likely for those within 600 m, without deciding for them.
+- **Lights within 60 m** are taken as one intersection with one cycle.
+- **Intersections within 600 m pool their evidence**, as neighbours often share a cycle. Two lights downtown, each
+  seen twice, both pointed to 180 s without being sure: together, they settle it. Those whose own logs say
+  otherwise keep their own cycle.
+- **A green ends before the next light's starts.** At a crossroads, greens take turns, and nobody notices when one
+  ends. The start of the next one shows how long it can last.
 - **A light is assumed to run one pattern at all hours, every day**, until logs show otherwise. Visits that
   contradict it start a second pattern and leave the first untouched. From then on, the one seen at the
   closest hours and days applies; for the same hours, the newer one.
 - **Below 90% confidence in the cycle, the light shows "?"** with the likeliest values, not a countdown.
+- **All times come from GPS**, not from the phone's clock. Nothing corrects that clock without a network: it was
+  2.7 s fast after two walks.
 - **Reliability** multiplies how sure the cycle is, how likely the pattern is to apply now, and how likely
   greens are to start at the same seconds as on the day they were logged. The last two are assumed (97%)
   while nothing contradicts them, and the details of each light say so.
@@ -141,14 +147,23 @@ phone would still turn patterns into countdowns, which keeps them smooth and ava
 
 Pohang publishes no signal timings, so two rules come from elsewhere. How common each cycle is comes from the
 [signal plans of Incheon](https://www.data.go.kr/data/15095520/fileData.do), where 98% of evening cycles are
-multiples of 10 s; so does how often a light keeps its cycle between periods of the day. Until someone taps red as a green ends or enters its countdown, its length is only an
-estimate from the [Korean rule](https://mediahub.seoul.go.kr/archives/172891): 7 s plus 1 s per metre, longer
-in protected zones.
+multiples of 10 s; so does how often a light keeps its cycle between periods of the day, or shares it with the next
+light. Until someone taps red as a green ends or enters its countdown, its length is only an estimate: 12 s plus
+0.6 s per metre, the line that best fits 7,737 crossings of
+[14 other Korean cities](https://www.data.go.kr/data/15028201/standard.do).
+
+Several of these ideas come from [SignalGuru](https://dspace.mit.edu/handle/1721.1/72478) (Koukoumidis et al., MobiSys
+2011), where phones behind windscreens film traffic lights: one common clock, the start of one phase giving the end of
+the other, pooled observations. It foresaw the changes of fixed-time lights to 0.66 s on average. Here, from how people
+walk, departures were foreseen to about 1 s once the cycle was known, on seven of them so far.
+[Cycle estimation](docs/cycle-estimation.md) says where each number comes from, how it was tested and what was left out.
 
 ## Limits
 
 - Assuming that a light never changes pattern is optimistic: most of Incheon's do during the day. A high
   reliability at hours without any log rests on that assumption. Public holidays count as ordinary days.
+- No forecast has been compared with a real light yet, only with when people set off. Lights that only turn green on
+  request do not follow a fixed pattern.
 - Where GPS is poor, crossings are often left out after a wait of less than 20 s, or when there are others
   within about 40 m, as around a crossroads. Those made without waiting are rarely found. In the hand, the
   phone also needs a gyroscope, and to be held as one reads it.
@@ -169,7 +184,8 @@ All paths are in `data-logger/app/src/main/java/com/mobilecomputing/manual_data_
 | All thresholds | `sensing/SensingConfig.kt` |
 | Grouping states by light | `ui/LightLog.kt` |
 | Storage (Room) | `data/db/` |
-| Cycle patterns and forecasts | `cycle/` |
+| Cycle patterns and forecasts | `cycle/`, explained in [docs/cycle-estimation.md](docs/cycle-estimation.md) |
+| The time, from GPS | `data/location/GpsClock.kt` |
 | The same scoring offline, with predictions (Python) | `data-logger/tools/estimate_cycles.py` |
 
 The sensing and cycle logic does not depend on Android, so unit tests can replay simulated walks through it.

@@ -1,6 +1,7 @@
 package com.mobilecomputing.manual_data_logger.sensing
 
 import android.content.Context
+import com.mobilecomputing.manual_data_logger.data.location.GpsClock
 import com.mobilecomputing.manual_data_logger.data.sensor.PhoneYaw
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,7 +25,7 @@ class SessionRecorder(context: Context, scope: CoroutineScope) {
                 for (line in lines) Unit // no storage: discard
             } else {
                 file.bufferedWriter().use { out ->
-                    out.appendLine("# fix,elapsedMs,wallMs,lat,lon,accuracy,speed,course,courseAccuracy,tier,motion,mode")
+                    out.appendLine("# fix,elapsedMs,wallMs,lat,lon,accuracy,speed,course,courseAccuracy,tier,motion,mode,gpsMs")
                     out.appendLine("# compass,elapsedMs,magneticHeading,tilt,yaw,gyroYaw,heldToRead")
                     out.appendLine("# accel,elapsedMs,magnitude,x,y,z")
                     out.appendLine("# rotation,elapsedMs,x,y,z,w")
@@ -38,7 +39,7 @@ class SessionRecorder(context: Context, scope: CoroutineScope) {
     fun fix(fix: Fix, state: SensingState) = write(
         "fix", fix.elapsedMs, System.currentTimeMillis(), fix.latitude, fix.longitude, fix.accuracy,
         fix.speed ?: "", fix.course ?: "", fix.courseAccuracy ?: "",
-        state.tier, state.motion, state.mode::class.simpleName
+        state.tier, state.motion, state.mode::class.simpleName, GpsClock.gpsMs() ?: ""
     )
 
     fun compass(elapsedMs: Long, heading: Float, tilt: Float, yaw: PhoneYaw?) = write(

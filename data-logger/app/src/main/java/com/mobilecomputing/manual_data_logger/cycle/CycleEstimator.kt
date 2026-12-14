@@ -45,8 +45,24 @@ object CycleEstimator {
         )
     }
 
-    fun timing(light: LightLogs, cycle: Int, sameStartEveryDay: Double): Timing =
-        LightFit(light, cycle).timing(sameStartEveryDay)
+    /**
+     * The timing of each light of one intersection, by light id.
+     *
+     * Their greens take turns, so each has to end before the next one starts. Unless someone taps it, nothing
+     * else shows when a green ends. SignalGuru measures its phases the same way (MobiSys 2011).
+     */
+    fun timings(lights: List<LightLogs>, cycle: Int, sameStartEveryDay: Double): Map<String, Timing> {
+        val phases = lights.map { LightFit(it, cycle).phase(sameStartEveryDay) }
+        return lights.indices.associate { i ->
+            val limits = (phases - phases[i]).map { next ->
+                val sameClock = if (next.day == phases[i].day) 1.0 else sameStartEveryDay
+                phases[i].limitedBy(next, sameClock)
+            }
+            lights[i].lightId to phases[i].timing { green ->
+                limits.fold(1.0) { chance, limit -> chance * limit(green) }
+            }
+        }
+    }
 }
 
 /**
@@ -81,28 +97,61 @@ private class LightFit(light: LightLogs, private val cycle: Int) {
         logSeparateStarts = separate.logSum()
     }
 
-    fun timing(sameStartEveryDay: Double): Timing {
-        val starts = DoubleArray(cycle)
-        val lengths = DoubleArray(greens.keys.max() + 1)
-        for ((green, p) in greens) {
+    fun phase(sameStartEveryDay: Double) = Phase(
+        day = days.lastKey(),
+        cycle = cycle,
+        weights = greens.mapValues { (green, p) ->
             val scores = scores(green)
             val others = scores.dropLast(1).sumOf { it.logMean() }
             val same = scores.total()
-            for (start in 0 until cycle) {
-                val weight = sameStartEveryDay * exp(ln(p) + same[start] - logSameStart) +
+            DoubleArray(cycle) { start ->
+                sameStartEveryDay * exp(ln(p) + same[start] - logSameStart) +
                     (1 - sameStartEveryDay) * exp(ln(p) + others + scores.last()[start] - logSeparateStarts)
-                starts[start] += weight
-                lengths[green] += weight
+            }
+        }
+    )
+}
+
+/** @property weights by green length, the probability of each second the green may start on [day] */
+private class Phase(val day: Long, private val cycle: Int, private val weights: Map<Int, DoubleArray>) {
+    private val starts = DoubleArray(cycle) { start -> weights.values.sumOf { it[start] } }
+
+    /**
+     * How likely a green of each length is to be over when the [next] light's starts.
+     *
+     * @param sameClock how likely both starts are to hold on the same day
+     */
+    fun limitedBy(next: Phase, sameClock: Double): (Int) -> Double {
+        val total = starts.sum() * next.starts.sum()
+        val apart = DoubleArray(cycle) { gap ->
+            starts.indices.sumOf { starts[it] * next.starts[(it + gap) % cycle] } / total
+        }
+        val inTurn = CycleConfig.TOGETHER_S + 1 until cycle - CycleConfig.TOGETHER_S
+        return { green ->
+            val clash = inTurn.sumOf { gap -> if (gap < green + CycleConfig.CLEARANCE_S) apart[gap] else 0.0 }
+            1 - sameClock * (1 - CycleConfig.P_OVERLAP) * clash
+        }
+    }
+
+    /** @param chanceToLast how likely a green of each length is, besides what the light's own logs say */
+    fun timing(chanceToLast: (Int) -> Double): Timing {
+        val byStart = DoubleArray(cycle)
+        val byLength = DoubleArray(weights.keys.max() + 1)
+        for ((green, weight) in weights) {
+            val chance = chanceToLast(green)
+            for (start in 0 until cycle) {
+                byStart[start] += weight[start] * chance
+                byLength[green] += weight[start] * chance
             }
         }
         // Starts go round in a circle: unroll it around the likeliest one before taking the middle.
-        val top = starts.indices.maxBy { starts[it] }
+        val top = byStart.indices.maxBy { byStart[it] }
         val half = cycle / 2
-        val around = middle(DoubleArray(cycle) { starts[(top - half + it).mod(cycle)] })
+        val around = middle(DoubleArray(cycle) { byStart[(top - half + it).mod(cycle)] })
         return Timing(
-            day = days.lastKey(),
+            day = day,
             start = around.copy(seconds = (around.seconds + top - half).mod(cycle.toDouble())),
-            length = middle(lengths)
+            length = middle(byLength)
         )
     }
 }
@@ -113,6 +162,8 @@ private fun sinceStart(atMs: Long, start: Double, cycle: Int): Double {
     return if (elapsed >= cycle + CycleConfig.DELAY_MIN_S) elapsed - cycle else elapsed
 }
 
+private const val ROUNDING_S = 0.001 // so that rounding does not settle a tie
+
 private fun likelihood(observation: Observation, cycle: Int, start: Int, green: Int): Double {
     val elapsed = sinceStart(observation.atMs, start.toDouble(), cycle)
     val isGreen = elapsed >= 0 && elapsed < green
@@ -121,7 +172,7 @@ private fun likelihood(observation: Observation, cycle: Int, start: Int, green: 
     return when (observation) {
         is Observation.SetOff -> {
             val redSeen = (observation.atMs - observation.sinceMs) / 1000.0 - elapsed - CycleConfig.ARRIVAL_S
-            val fits = if (redSeen <= cycle - green) 1.0 else CycleConfig.P_MISSED_GREEN
+            val fits = if (redSeen <= cycle - green + ROUNDING_S) 1.0 else CycleConfig.P_MISSED_GREEN
             right * fits * delayDensity(elapsed) + anyTime
         }
         // When they arrived says nothing: it depends on the light they came from.
@@ -163,12 +214,12 @@ private val DELAY_TOTAL = (-50 until 200).sumOf { delayWeight(it / 10.0) } / 10
 /** How likely people are to set off, or tap, this long after a change. */
 private fun delayDensity(delay: Double) = delayWeight(delay) / DELAY_TOTAL
 
-/** Green lengths allowed by the rule, less and less likely outside its range. */
+/** How likely each green length is for a crossing this long, before looking at the logs. */
 private fun greenLengths(crossingLength: Double, cycle: Int): Map<Int, Double> {
-    val low = CycleConfig.GREEN_ENTRY_S + crossingLength / CycleConfig.WALK_SPEED
-    val high = CycleConfig.GREEN_ENTRY_S + crossingLength / CycleConfig.SLOW_WALK_SPEED
+    val usual = CycleConfig.GREEN_BASE_S + CycleConfig.GREEN_PER_METRE_S * crossingLength
     val weights = (CycleConfig.MIN_GREEN_S until cycle - 5).associateWith { green ->
-        exp(-maxOf(low - green, green - high, 0.0) / CycleConfig.GREEN_FALLOFF_S)
+        if (green < usual) exp((green - usual) / CycleConfig.SHORTER_FALLOFF_S)
+        else exp((usual - green) / CycleConfig.LONGER_FALLOFF_S)
     }
     val total = weights.values.sum()
     return weights.mapValues { it.value / total }.filterValues { it > 1e-5 }

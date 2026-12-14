@@ -14,6 +14,7 @@ import com.mobilecomputing.manual_data_logger.data.db.CrossingGeometry
 import com.mobilecomputing.manual_data_logger.data.db.InferredGreen
 import com.mobilecomputing.manual_data_logger.data.db.SignalStatus
 import com.mobilecomputing.manual_data_logger.data.db.TrafficLightPoint
+import com.mobilecomputing.manual_data_logger.data.location.GpsClock
 import com.mobilecomputing.manual_data_logger.data.location.LocationService
 import com.mobilecomputing.manual_data_logger.data.sensor.CompassService
 import com.mobilecomputing.manual_data_logger.sensing.Candidate
@@ -143,7 +144,7 @@ class TrafficLightViewModel(application: Application) : AndroidViewModel(applica
 
     fun onNumberClicked(digit: String) {
         if (typingStartDatetime == null) {
-            typingStartDatetime = System.currentTimeMillis()
+            typingStartDatetime = GpsClock.nowMs()
         }
         if (_counterValue.value.length < 4) {
             _counterValue.value += digit
@@ -167,7 +168,7 @@ class TrafficLightViewModel(application: Application) : AndroidViewModel(applica
 
     fun submitPoint(isRed: Boolean, onComplete: () -> Unit = {}) {
         // Everything describes the moment of the press, so read it before waiting for a location.
-        val timestamp = typingStartDatetime ?: System.currentTimeMillis()
+        val timestamp = typingStartDatetime ?: GpsClock.nowMs()
         val currentHeading = heading.value
         val counter = _counterValue.value.ifEmpty { null }
         val fix = sensing.value.fix?.takeIf {

@@ -24,6 +24,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.mobilecomputing.manual_data_logger.cycle.Forecast
 import com.mobilecomputing.manual_data_logger.cycle.at
 import com.mobilecomputing.manual_data_logger.data.db.Crossing
+import com.mobilecomputing.manual_data_logger.data.location.GpsClock
 import com.mobilecomputing.manual_data_logger.data.location.LocationService
 import com.mobilecomputing.manual_data_logger.sensing.Mode
 import kotlinx.coroutines.delay
@@ -83,11 +84,11 @@ fun TrafficLightMapScreen(
 
     // Only while the map is on screen: forecasts change every second.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var now by remember { mutableLongStateOf(GpsClock.nowMs()) }
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                now = System.currentTimeMillis()
+                now = GpsClock.nowMs()
                 delay(1_000 - now % 1_000)
             }
         }

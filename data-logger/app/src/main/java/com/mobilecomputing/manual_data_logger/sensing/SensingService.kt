@@ -30,6 +30,7 @@ import com.mobilecomputing.manual_data_logger.MainActivity
 import com.mobilecomputing.manual_data_logger.R
 import com.mobilecomputing.manual_data_logger.data.db.AppDatabase
 import com.mobilecomputing.manual_data_logger.data.db.InferredGreen
+import com.mobilecomputing.manual_data_logger.data.location.GpsClock
 import com.mobilecomputing.manual_data_logger.data.location.LocationService
 import com.mobilecomputing.manual_data_logger.data.sensor.CompassService
 import com.mobilecomputing.manual_data_logger.ui.summary
@@ -249,7 +250,7 @@ class SensingService : Service(), SensorEventListener {
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     private fun saveCrossed(crossed: Crossed) {
-        val bootedAt = System.currentTimeMillis() - SystemClock.elapsedRealtime()
+        val bootedAt = GpsClock.nowMs() - SystemClock.elapsedRealtime()
         saveScope.launch {
             database.saveInferredGreen(
                 InferredGreen(

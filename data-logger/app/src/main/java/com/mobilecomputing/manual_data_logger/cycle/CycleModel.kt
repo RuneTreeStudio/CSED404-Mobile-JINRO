@@ -29,7 +29,8 @@ data class LightCycle(val lightId: String, val patterns: List<CyclePattern>)
  * @property options the likeliest cycles, this one included, best first
  * @property greenStart when a green starts, in seconds after midnight on [lastDay]. Others start every
  *   [cycleSeconds] before and after it.
- * @property greenMeasured the end of a green was seen; otherwise its length comes from the crossing's
+ * @property greenMeasured the end of a green was seen; otherwise its length is estimated, from the crossing's
+ *   and from when the next light of the intersection starts
  * @property sameStartEveryDay how likely greens are to start at the same times on other days, 0 - 1
  * @property logs how many logs of this light it rests on
  * @property days on how many dates. After only one, [sameStartEveryDay] is an assumption.

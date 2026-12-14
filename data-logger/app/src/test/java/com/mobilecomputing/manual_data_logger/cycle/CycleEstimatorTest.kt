@@ -6,6 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
+import kotlin.math.abs
 
 /** One entry of tools/cycle_cases.txt: logs, and what tools/estimate_cycles.py makes of them. */
 private class Case(val name: String) {
@@ -49,9 +50,8 @@ class CycleEstimatorTest {
             val scores = CycleEstimator.score(case.lights, prior)
             assertEquals(case.name, case.cycle, scores.best)
             assertEquals(case.name, case.confidence, scores.confidence, 0.001)
-            for (light in case.lights) {
-                val timing = CycleEstimator.timing(light, scores.best, scores.sameStartEveryDay)
-                val (start, green) = case.timings.getValue(light.lightId)
+            for ((id, timing) in CycleEstimator.timings(case.lights, scores.best, scores.sameStartEveryDay)) {
+                val (start, green) = case.timings.getValue(id)
                 assertEquals(case.name, start, timing.start.seconds, 1.0)
                 assertEquals(case.name, green, timing.length.seconds, 1.0)
             }
@@ -59,20 +59,59 @@ class CycleEstimatorTest {
     }
 
     /**
-     * Prints the patterns found in real logs, written like cycle_cases.txt, as `CYCLE` lines. They are
-     * location data, so they stay out of the repo: set `JINRO_CYCLE_LOGS` to the file.
+     * Prints the patterns found in real logs as `CYCLE` lines, and how well each departure was foreseen as
+     * `CYCLE error` lines. Write the logs with `tools/estimate_cycles.py --export`, outside the repo since
+     * they are location data, and set `JINRO_CYCLE_LOGS` to the file.
      */
     @Test
     fun realLogs() {
         val path = System.getenv("JINRO_CYCLE_LOGS")
         assumeTrue("JINRO_CYCLE_LOGS is not set", !path.isNullOrBlank())
-        val began = System.nanoTime()
-        val found = readCases(File(path!!)).map { PatternFinder.find(it.lights) }
-        println("CYCLE took ${(System.nanoTime() - began) / 1_000_000} ms")
-        for ((id, cycle) in found.flatMap { it.entries }) for (pattern in cycle.patterns) println(
-            "CYCLE $id ${if (pattern.isSettled) "settled" else "open"} ${pattern.windows} logs ${pattern.logs} " +
-                pattern.options.joinToString { "${it.seconds} s %.2f".format(it.probability) } +
-                " start ${pattern.greenStart} green ${pattern.greenLength} same start %.2f".format(pattern.sameStartEveryDay)
-        )
+        for (case in readCases(File(path!!))) {
+            val began = System.nanoTime()
+            val found = PatternFinder.find(case.lights)
+            println("CYCLE took ${(System.nanoTime() - began) / 1_000_000} ms")
+            for ((id, cycle) in found) for (pattern in cycle.patterns) println(
+                "CYCLE $id ${if (pattern.isSettled) "settled" else "open"} ${pattern.windows} logs ${pattern.logs} " +
+                    pattern.options.joinToString { "${it.seconds} s %.2f".format(it.probability) } +
+                    " start ${pattern.greenStart} green ${pattern.greenLength} same start %.2f".format(pattern.sameStartEveryDay)
+            )
+            printErrors(case.lights, found)
+        }
     }
+
+    /**
+     * Foresees each departure from the logs before its wait, as SignalGuru was evaluated (MobiSys 2011): its
+     * mean error was 0.66 s at lights like these. `live` is what the app would have shown then. `known` is
+     * with the cycle found in the end, after another departure: how well one tells when the next one is.
+     */
+    private fun printErrors(lights: List<LightLogs>, found: Map<String, LightCycle>) {
+        val live = mutableListOf<Double>()
+        val known = mutableListOf<Double>()
+        for (light in lights) for (departure in light.observations.filterIsInstance<Observation.SetOff>()) {
+            val before = lights.map { l -> l.copy(observations = l.observations.filter { it.atMs < departure.sinceMs }) }
+            val own = before.first { it.lightId == light.lightId }
+            if (own.observations.isEmpty()) continue
+            fun error(start: Double, cycle: Int): Double {
+                val expected = start + CycleConfig.DELAY_MEAN_S
+                return (LightTime(departure.atMs).secondOfDay - expected + cycle / 2.0).mod(cycle.toDouble()) - cycle / 2.0
+            }
+
+            val shown = PatternFinder.find(before).getValue(light.lightId).at(departure.atMs) as? Forecast.Known
+            val now = shown?.let { error(it.pattern.greenStart.seconds, it.pattern.cycleSeconds) }
+            val cycle = found.getValue(light.lightId).patterns.firstOrNull { it.isSettled }?.cycleSeconds
+            val later = cycle?.takeIf { own.observations.any { it is Observation.SetOff } }?.let {
+                val timing = CycleEstimator.timings(listOf(own), it, CycleConfig.P_UNCHANGED).getValue(light.lightId)
+                error(timing.start.seconds, it)
+            }
+            now?.let(live::add)
+            later?.let(known::add)
+            println("CYCLE error ${light.lightId} at ${departure.atMs}: live ${now.signed()}, known ${later.signed()}")
+        }
+        println("CYCLE error mean: live ${live.meanSize()}, known ${known.meanSize()}")
+    }
+
+    private fun Double?.signed() = if (this == null) "-" else "%+.1f s".format(this)
+
+    private fun List<Double>.meanSize() = "%.2f s over $size".format(map { abs(it) }.average())
 }

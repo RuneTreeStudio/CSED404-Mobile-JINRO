@@ -27,9 +27,12 @@ class RecordedWalkTest {
         assumeTrue("JINRO_SESSION is not set", !path.isNullOrBlank())
         val rows = File(path!!).readLines().filterNot { it.startsWith("#") }.map { it.split(',') }
         // Fixes are the only rows with both clocks; the one delivered fastest gives their offset.
-        val fixes = rows.filter { it[0] == "fix" && it.size == 12 }
+        val fixes = rows.filter { it[0] == "fix" && it.size >= 12 }
         assertTrue("no fixes in $path", fixes.isNotEmpty())
         val wallOffset = fixes.minOf { it[2].toLong() - it[1].toLong() }
+        // How fast the phone's clock was, as the app saves in GPS time. Recordings from before that do not say.
+        val phoneFast = fixes.mapNotNull { row -> row.getOrNull(12)?.toLongOrNull()?.let { row[2].toLong() - it } }
+            .sorted().let { it.getOrElse(it.size / 2) { 0 } }
 
         val confirmed = System.getenv("JINRO_CONFIRMED").orEmpty().split(',')
         val crossings = pohangCrossings().map {
@@ -54,7 +57,7 @@ class RecordedWalkTest {
                     // The service reads the compass before each fix, and once a second on its own.
                     if (rows.getOrNull(i + 1)?.get(0) != "fix") engine.refresh(row[1].toLong())
                 }
-                "fix" -> if (row.size == 12) engine.onFix(
+                "fix" -> if (row.size >= 12) engine.onFix(
                     Fix(
                         elapsedMs = row[1].toLong(),
                         latitude = row[3].toDouble(),
@@ -72,7 +75,7 @@ class RecordedWalkTest {
         engine.finish()
 
         crossed.sortedBy { it.startedMs }.forEach {
-            val setOff = Instant.ofEpochMilli(it.startedMs + wallOffset).atZone(ZoneId.of("Asia/Seoul"))
+            val setOff = Instant.ofEpochMilli(it.startedMs + wallOffset - phoneFast).atZone(ZoneId.of("Asia/Seoul"))
             println(
                 "REPLAY %tF %<tT %s %s wait %d s, confidence %.2f".format(
                     setOff, it.crossing.id, it.direction, it.waitMs / 1000, it.confidence

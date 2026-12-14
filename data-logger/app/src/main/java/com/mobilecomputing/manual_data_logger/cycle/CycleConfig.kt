@@ -13,7 +13,9 @@ object CycleConfig {
     // Grouping
     const val SAME_INTERSECTION_M = 60.0 // one controller, so one cycle
     const val COORDINATED_M = 600.0
-    const val P_NEIGHBOUR_SAME = 0.5 * 0.95 // coordinated or not (a guess), and then the same cycle (Incheon)
+    // Whether an intersection runs the cycle shared around it, rather than its own. Fits Incheon, where 56% of
+    // the controllers numbered one after the other have the same one, and 40% of those three apart.
+    const val P_FOLLOWS = 0.6
     const val VISIT_GAP_MS = 30 * 60_000L
 
     // Lights are assumed to run one plan at all hours, every day, until their logs show otherwise. Not
@@ -44,12 +46,19 @@ object CycleConfig {
     const val P_AT_CHANGE = 0.7 // a tap that differs from the one before was made as the light changed
     const val COUNTDOWN_SD_S = 1.5
 
-    // The Korean rule for a pedestrian green: 7 s, plus the crossing at 1 m/s, or 0.7 in protected zones
-    const val GREEN_ENTRY_S = 7.0
-    const val WALK_SPEED = 1.0
-    const val SLOW_WALK_SPEED = 0.7
+    // How long greens last, fitted on the 7,737 crossings whose length and green 14 other cities publish:
+    // https://www.data.go.kr/data/15028201/standard.do (as of December 2026). Wide crossings get less than
+    // the official rule of 7 s plus 1 s per metre, and narrow ones a little more.
+    const val GREEN_BASE_S = 12.0
+    const val GREEN_PER_METRE_S = 0.6
+    const val SHORTER_FALLOFF_S = 3.0
+    const val LONGER_FALLOFF_S = 6.0
     const val MIN_GREEN_S = 7
-    const val GREEN_FALLOFF_S = 5.0
+
+    // The lights of one intersection are green in turn, except those that start together
+    const val TOGETHER_S = 6
+    const val CLEARANCE_S = 3 // from the end of one to the start of the next: the shortest yellow, a guess
+    const val P_OVERLAP = 0.05 // greens that start apart and still overlap, a guess
 
     private val MORNING_CYCLES = mapOf(
         75 to 7, 80 to 26, 85 to 14, 90 to 83, 100 to 190, 105 to 5, 110 to 167, 120 to 292, 130 to 208,

@@ -119,6 +119,31 @@ class EstimateTest(unittest.TestCase):
         self.assertGreater(found.cycles[120], alone.cycles[120])
         self.assertFalse(found.determined)
 
+    def test_unsettled_neighbours_settle_each_other(self):
+        monday = SUNDAY + datetime.timedelta(hours=16)  # 11:00
+        north, south = SimulatedLight(180, 5, 22, 1), SimulatedLight(180, 100, 19, 2)
+        a = light([north.cross(at(m, monday)) for m in (3.9, 36.9)])
+        b = light([south.cross(at(m, monday)) for m in (46, 59.2)], "b", x=150.0)
+        for found, alone in self.solve(a, b):
+            self.assertFalse(alone.determined)
+            self.assertTrue(found.determined, found.cycles)
+            self.assertEqual(180, found.best)
+        self.assertEqual([None, None], [alone for _, alone in self.solve(a, ec.dataclasses.replace(b, x=2000.0))])
+
+    def test_a_green_ends_before_the_next_light_starts(self):
+        def turn(onset, id_, length):
+            sim = SimulatedLight(120, onset, 22, onset)
+            return light([sim.cross(at(m)) for m in (0, 5.2, 9.1, 17.7, 26.3)], id_, length=length)
+        north, south, west = turn(78, "north", 18.0), turn(107, "south", 24.0), turn(14, "west", 30.0)
+
+        def green(light_, *beside):
+            return ec.timing(ec.estimate([light_, *beside], {120: 1.0}), light_)[2]
+        self.assertLess(green(south, north, west)[1], 27 - ec.CLEARANCE_S)
+        self.assertGreater(green(south)[1], 27 - ec.CLEARANCE_S)
+        self.assertLess(green(north, south, west)[2], green(north)[2])
+        together = turn(14, "east", 18.0)
+        self.assertEqual(green(together), green(together, west))
+
     def test_kinds_of_day_and_distant_hours_are_kept_apart(self):
         monday = SUNDAY + datetime.timedelta(days=1)
         obs = [ec.Obs(at(m, d), "GREEN") for d in (SUNDAY, monday) for m in (0, 10)] + [ec.Obs(at(-600), "GREEN")]
@@ -158,14 +183,7 @@ def format_case(name, lights):
     lights = [ec.dataclasses.replace(l, obs=tuple(
         ec.dataclasses.replace(o, t=round(o.t, 3), since=round(o.since, 3)) for o in l.obs)) for l in lights]
     found = ec.estimate(lights, ec.cycle_prior(lights[0].obs[0].t))
-    lines = [f"case\t{name}"]
-    for l in lights:
-        lines.append(f"light\t{l.id}\t{l.x:.0f}\t{l.y:.0f}\t{l.length:.1f}")
-        for o in l.obs:
-            seen = {"SET_OFF": [f"{o.since * 1000:.0f}"], "GREEN": [],
-                    "TAP": ["red" if o.red else "green", "" if o.countdown is None else str(o.countdown),
-                            "changed" if o.changed else ""]}[o.kind]
-            lines.append("\t".join([o.kind, f"{o.t * 1000:.0f}", *seen]))
+    lines = ec.format_logs(name, lights)
     lines.append(f"cycle\t{found.best}\t{found.confidence:.4f}")
     for l in lights:
         _, (_, onset, _), (_, green, _) = ec.timing(found, l)
@@ -230,6 +248,14 @@ class DatabaseTest(unittest.TestCase):
         self.assertIn("Cycle: 120 s", report)
         self.assertRegex(report, r"Expected greens from 2026-12-20 19:00:\n    Feu n° 1 \(±\d s\): 19:00:\d\d 19:02:\d\d")
         self.assertIn("Nothing to predict", self.run_main("--predict", "2026-12-21 19:00"))  # a Monday
+
+    def test_export_has_the_logs_but_not_the_place(self):
+        file = self.path.with_suffix(".logs")
+        self.run_main("--export", str(file))
+        rows = [line.split("\t") for line in file.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(["light", "Feu n° 1", "0.0", "0.0", "22.3"], rows[1])
+        self.assertEqual(6, len(rows[2:]))
+        self.assertLessEqual({row[0] for row in rows[2:]}, {"SET_OFF", "GREEN"})
 
     def test_unmerged_database_is_refused(self):
         pathlib.Path(f"{self.path}-wal").write_bytes(b"pending")

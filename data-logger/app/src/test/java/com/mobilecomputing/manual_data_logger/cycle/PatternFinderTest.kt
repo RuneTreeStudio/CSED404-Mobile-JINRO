@@ -118,15 +118,66 @@ class PatternFinderTest {
     }
 
     @Test
-    fun tapsMeasureTheGreen() {
-        val start = at(6, 19) + ((120 - evening.phase(at(6, 19))) * 1000).toLong()
-        val taps = (0..2).flatMap {
-            val green = start + it * 120_000L
-            listOf(Observation.Seen(green + 800, false, changed = true), Observation.Seen(green + 35_900, true, changed = true))
+    fun unsettledNeighbours_settleEachOther() {
+        // Two departures each, like two real lights downtown.
+        fun crossTwice(light: SimulatedLight, first: Double, second: Double) =
+            listOf(light.cross(at(7, 11, first)), light.cross(at(7, 11, second)))
+        val north = crossTwice(SimulatedLight(180, 5, 22, seed = 7), 3.9, 36.9)
+        val south = crossTwice(SimulatedLight(180, 100, 19, seed = 8), 46.0, 59.2)
+        fun find(metresApart: Double) =
+            PatternFinder.find(listOf(logs(north, "north"), logs(south, "south", east = metresApart)))
+                .mapValues { it.value.patterns.single() }
+
+        val apart = find(2_000.0)
+        assertEquals(patternsOf(north).single(), apart.getValue("north"))
+        assertFalse(apart.getValue("north").isSettled)
+        assertFalse(apart.getValue("south").isSettled)
+        for (pattern in find(150.0).values) {
+            assertTrue("${pattern.options}", pattern.isSettled)
+            assertEquals(180, pattern.cycleSeconds)
         }
+    }
+
+    @Test
+    fun aGreenEndsBeforeTheNextLightStarts() {
+        // A real crossroads: two lights start together, then one, then another.
+        fun light(id: String, start: Int, length: Double, east: Double) =
+            logs(SimulatedLight(120, start, 22, seed = start.toLong()).visit(6, 19), id, east, length)
+        val lights = listOf(
+            light("west", 14, 30.0, 0.0),
+            light("east", 14, 18.0, 25.0),
+            light("north", 78, 18.0, 10.0),
+            light("south", 107, 24.0, 20.0)
+        )
+        fun green(id: String, among: List<LightLogs>) =
+            PatternFinder.find(among).getValue(id).patterns.single().greenLength
+        fun alone(id: String) = green(id, lights.filter { it.lightId == id })
+
+        val longest = 120 + 14 - 107 - CycleConfig.CLEARANCE_S // until west and east start again
+        assertTrue("${green("south", lights)}", green("south", lights).seconds < longest)
+        assertTrue("${alone("south")}", alone("south").seconds > longest)
+        assertTrue("known better", green("north", lights).margin < alone("north").margin)
+        assertEquals("starting together is no limit", alone("east"), green("east", lights.take(2)))
+    }
+
+    /** Taps on each change of a light that starts with [evening] and stays green for 35 s. */
+    private val taps = (0..2).flatMap {
+        val green = at(6, 19) + ((120 - evening.phase(at(6, 19))) * 1000).toLong() + it * 120_000L
+        listOf(Observation.Seen(green + 800, false, changed = true), Observation.Seen(green + 35_900, true, changed = true))
+    }
+
+    @Test
+    fun tapsMeasureTheGreen() {
         val pattern = patternsOf(taps).single()
         assertTrue(pattern.greenMeasured)
         assertEquals(35.0, pattern.greenLength.seconds, 4.0)
+    }
+
+    @Test
+    fun aTappedEndOutweighsTheNextLight() {
+        val next = SimulatedLight(120, 14 + 29, 22, seed = 9).visit(6, 19) // starts before the taps end
+        val found = PatternFinder.find(listOf(logs(taps, "tapped"), logs(next, "next", east = 20.0)))
+        assertEquals(35.0, found.getValue("tapped").patterns.single().greenLength.seconds, 4.0)
     }
 
     @Test

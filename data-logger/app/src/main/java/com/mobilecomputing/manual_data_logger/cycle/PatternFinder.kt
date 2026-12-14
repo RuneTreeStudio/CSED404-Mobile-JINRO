@@ -19,15 +19,10 @@ object PatternFinder {
         return groups.flatMap { (intersection, patterns) ->
             val neighbours = groups
                 .filter { (other, _) -> other !== intersection && distance(intersection, other) <= CycleConfig.COORDINATED_M }
-                .flatMap { it.second }
-            val estimated = patterns.map { it to informed(it, patterns - it, neighbours) }
+                .map { it.second }
+            val described = patterns.map { describe(it, informed(it, patterns - it, neighbours)) }
             intersection.map { light ->
-                LightCycle(
-                    light.lightId,
-                    estimated.mapNotNull { (logs, scores) ->
-                        logs.lights.find { it.lightId == light.lightId }?.let { describe(it, logs, scores) }
-                    }.sortedByDescending { it.lastLogMs }
-                )
+                LightCycle(light.lightId, described.mapNotNull { it[light.lightId] }.sortedByDescending { it.lastLogMs })
             }
         }.associateBy { it.lightId }
     }
@@ -62,6 +57,9 @@ object PatternFinder {
             }
         )
 
+        /** How much better this cycle explains the logs than cycles do on average. */
+        fun support(cycle: Int): Double = (scores.cycles[cycle] ?: 0.0) / (prior[cycle] ?: 1.0)
+
         /** Whether both follow the same pattern, as the logarithm of the odds. */
         fun sameAs(other: Logs): Double =
             (this + other).scores.logEvidence - scores.logEvidence - other.scores.logEvidence +
@@ -90,42 +88,61 @@ object PatternFinder {
         if (closest != null) patterns.map { if (it === closest) it + visit else it } else patterns + visit
     }
 
-    /** A pattern with few logs starts from what is settled around it, unless its logs disagree. */
-    private fun informed(pattern: Logs, others: List<Logs>, neighbours: List<Logs>): CycleScores {
-        val own = pattern.scores
-        if (own.confidence >= CycleConfig.SETTLED) return own
-        fun List<Logs>.settled() = filter { it.scores.confidence >= CycleConfig.SETTLED }
+    /**
+     * The scores of a pattern given what is known around it.
+     *
+     * @param others the light's other patterns
+     * @param neighbours the patterns of each intersection nearby
+     */
+    private fun informed(pattern: Logs, others: List<Logs>, neighbours: List<List<Logs>>): CycleScores {
+        fun Logs.isSettled() = scores.confidence >= CycleConfig.SETTLED
 
-        var prior = pattern.prior
-        for (other in others.settled()) {
+        var prior = pattern.prior.sharedWith(neighbours.map { patterns -> patterns.maxBy { it.closeness(pattern) } })
+        if (!pattern.isSettled()) for (other in others.filter { it.isSettled() }) {
             prior = prior.leaningTo(other.scores.best, 1 / (1 + exp(-other.sameAs(pattern))))
         }
-        val nearby = neighbours.settled().map { it.scores.best }.distinct()
-        if (nearby.size == 1) prior = prior.leaningTo(nearby.single(), CycleConfig.P_NEIGHBOUR_SAME)
-        return if (prior == pattern.prior) own else CycleEstimator.score(pattern.lights, prior)
+        return if (prior == pattern.prior) pattern.scores else CycleEstimator.score(pattern.lights, prior)
+    }
+
+    /**
+     * This prior, given what the logs around suggest. Intersections nearby often share a cycle, so each is
+     * taken to run either that one or its own. They help each other even when none is settled yet.
+     */
+    private fun Map<Int, Double>.sharedWith(neighbours: List<Logs>): Map<Int, Double> {
+        if (neighbours.isEmpty()) return this
+        val follows = CycleConfig.P_FOLLOWS
+        val shared = mapValues { (cycle, p) ->
+            neighbours.fold(p) { product, neighbour -> product * (follows * neighbour.support(cycle) + 1 - follows) }
+        }
+        val total = shared.values.sum()
+        return mapValues { (cycle, p) -> follows * shared.getValue(cycle) / total + (1 - follows) * p }
     }
 
     private fun Map<Int, Double>.leaningTo(cycle: Int, p: Double): Map<Int, Double> =
         (keys + cycle).associateWith { (1 - p) * (this[it] ?: 0.0) + if (it == cycle) p else 0.0 }
 
-    private fun describe(light: LightLogs, pattern: Logs, scores: CycleScores): CyclePattern {
-        val timing = CycleEstimator.timing(light, scores.best, scores.sameStartEveryDay)
-        return CyclePattern(
-            windows = pattern.windows,
-            cycleSeconds = scores.best,
-            confidence = scores.confidence,
-            options = scores.cycles.entries.sortedByDescending { it.value }.take(CycleConfig.OPTIONS_KEPT)
-                .map { CycleOption(it.key, it.value) },
-            greenStart = timing.start,
-            greenLength = timing.length,
-            greenMeasured = light.observations.any {
-                it is Observation.Seen && if (it.isRed) it.changed else it.countdown != null
-            },
-            sameStartEveryDay = scores.sameStartEveryDay,
-            logs = light.observations.size,
-            days = light.observations.distinctBy { LightTime(it.atMs).day }.size,
-            lastDay = timing.day,
-            lastLogMs = light.observations.maxOf { it.atMs }
-        )
+    /** The pattern as each of its lights shows it, by light id. */
+    private fun describe(pattern: Logs, scores: CycleScores): Map<String, CyclePattern> {
+        val timings = CycleEstimator.timings(pattern.lights, scores.best, scores.sameStartEveryDay)
+        return pattern.lights.associate { light ->
+            val timing = timings.getValue(light.lightId)
+            light.lightId to CyclePattern(
+                windows = pattern.windows,
+                cycleSeconds = scores.best,
+                confidence = scores.confidence,
+                options = scores.cycles.entries.sortedByDescending { it.value }.take(CycleConfig.OPTIONS_KEPT)
+                    .map { CycleOption(it.key, it.value) },
+                greenStart = timing.start,
+                greenLength = timing.length,
+                greenMeasured = light.observations.any {
+                    it is Observation.Seen && if (it.isRed) it.changed else it.countdown != null
+                },
+                sameStartEveryDay = scores.sameStartEveryDay,
+                logs = light.observations.size,
+                days = light.observations.distinctBy { LightTime(it.atMs).day }.size,
+                lastDay = timing.day,
+                lastLogMs = light.observations.maxOf { it.atMs }
+            )
+        }
     }
 }

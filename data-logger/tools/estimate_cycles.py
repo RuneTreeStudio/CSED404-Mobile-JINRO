@@ -3,12 +3,15 @@
 
 Usage: python3 tools/estimate_cycles.py field-data.sqlite [--replay replay.txt]
                                         [--predict "2026-12-20 19:00" [--minutes 10]]
+                                        [--export logs.txt]
 
   --replay   output of RecordedWalkTest, to add crossings the app missed
   --predict  also list the expected greens from that time (only for the same kind of day and hour)
+  --export   only write the logs for CycleEstimatorTest.realLogs, which runs the app's own estimation on them
 
 Every possible cycle is scored by how well it explains the logs, starting from how common it is in
-real signal plans. Lights within 60 m of each other are taken as one intersection with one cycle.
+real signal plans. Lights within 60 m of each other are taken as one intersection with one cycle, and
+intersections within 600 m pool what their logs say, since neighbours often share theirs.
 Weekdays, Saturdays and Sundays are kept apart, and so are distant times of day, since signal plans
 change with both. Public holidays are not recognised.
 
@@ -49,8 +52,7 @@ MORNING, EVENING = range(7, 10), range(17, 21)  # hours
 
 SAME_INTERSECTION_M = 60
 COORDINATED_M = 600
-P_COORDINATED = 0.5  # a guess: neighbours along a road may or may not be run together
-P_SAME_IF_COORDINATED = 0.95  # in Incheon's groups
+P_FOLLOWS = 0.6  # runs the cycle shared around it. In Incheon, 56% of adjacent controllers have the same one
 BLOCK_GAP_S = 3600  # logs further apart in the day may belong to different plans
 
 # People set off a little after the light changes. Late is common, early is not.
@@ -63,9 +65,16 @@ COUNTDOWN_SD_S = 1.5
 MAX_RED_WAIT_S = 200  # as SensingConfig.MAX_RED_WAIT_MS
 CHANGE_WITHIN_S = 240
 
-GREEN_ENTRY_S = 7  # Korean rule: 7 s, plus the crossing at 1 m/s, or 0.7 m/s in protected zones
-WALK_SPEEDS = (1.0, 0.7)
+# How long greens last, fitted on the 7,737 crossings whose length and green 14 other cities publish:
+# https://www.data.go.kr/data/15028201/standard.do (as of December 2026).
+GREEN_BASE_S, GREEN_PER_METRE_S = 12.0, 0.6
+SHORTER_FALLOFF_S, LONGER_FALLOFF_S = 3.0, 6.0
 MIN_GREEN_S = 7
+
+# The lights of one intersection are green in turn, except those that start together
+TOGETHER_S = 6
+CLEARANCE_S = 3  # from the end of one to the start of the next: the shortest yellow, a guess
+P_OVERLAP = 0.05  # greens that start apart and still overlap, a guess
 CONFIDENT = 0.9
 
 
@@ -158,7 +167,7 @@ def likelihood(obs, cycle, onset, green):
     e = since_onset(obs.t, onset, cycle)
     if obs.kind == "SET_OFF":
         red_seen = obs.t - e - (obs.since + ARRIVAL_S)
-        fits = 1.0 if red_seen <= cycle - green else P_MISSED_GREEN
+        fits = 1.0 if red_seen <= cycle - green + 0.001 else P_MISSED_GREEN  # rounding must not settle a tie
         return (1 - P_OUTLIER) * fits * delay_density(e) + P_OUTLIER / cycle
     is_green = 0 <= e < green
     if obs.kind == "GREEN":
@@ -180,12 +189,12 @@ def likelihood(obs, cycle, onset, green):
 
 
 def green_prior(length, cycle):
-    """Green lengths allowed by the rule, less and less likely outside its range."""
-    low, high = (GREEN_ENTRY_S + length / speed for speed in WALK_SPEEDS)
-    weights = {}
-    for green in range(MIN_GREEN_S, cycle - 5):
-        outside = max(low - green, green - high, 0)
-        weights[green] = math.exp(-outside / 5)
+    """How likely each green length is for a crossing this long, before looking at the logs."""
+    usual = GREEN_BASE_S + GREEN_PER_METRE_S * length
+    weights = {
+        green: math.exp((green - usual) / SHORTER_FALLOFF_S if green < usual else (usual - green) / LONGER_FALLOFF_S)
+        for green in range(MIN_GREEN_S, cycle - 5)
+    }
     total = sum(weights.values())
     return {green: w / total for green, w in weights.items() if w / total > 1e-5}
 
@@ -220,19 +229,52 @@ def explain(light, cycle):
     return evidence, timing
 
 
-def estimate(lights, prior):
-    results = {cycle: [explain(light, cycle) for light in lights] for cycle in prior}
+def explain_all(lights, cycles):
+    return {cycle: [explain(light, cycle) for light in lights] for cycle in cycles}
+
+
+def estimate(lights, prior, results=None):
+    """[results] is what explain_all gave for the same lights, to try another prior without starting over."""
+    results = results or explain_all(lights, prior)
     scores = {c: p * math.prod(evidence for evidence, _ in results[c]) for c, p in prior.items()}
     total = sum(scores.values())
     cycles = {c: s / total for c, s in scores.items()}
     best = max(cycles, key=cycles.get)
-    return Estimate(lights, cycles, {l.id: timing for l, (_, timing) in zip(lights, results[best])})
+    return Estimate(lights, cycles, take_turns({l.id: timing for l, (_, timing) in zip(lights, results[best])}, best))
 
 
-def with_neighbour(prior, cycle):
-    """[prior], knowing that an intersection down the road runs [cycle]."""
-    same = P_COORDINATED * P_SAME_IF_COORDINATED
-    return {c: (1 - same) * p + (same if c == cycle else 0.0) for c, p in prior.items()}
+def take_turns(per_light, cycle):
+    """Greens of one intersection take turns, so each has to end before the next one starts."""
+    latest = {id_: max(date for date, _, _ in timing) for id_, timing in per_light.items()}
+    starts = {id_: [0.0] * cycle for id_ in per_light}
+    for id_, timing in per_light.items():
+        for (date, onset, _), p in timing.items():
+            if date == latest[id_]:
+                starts[id_][onset] += p
+
+    result = {}
+    for id_, timing in per_light.items():
+        chances = collections.defaultdict(lambda: 1.0)  # by green length
+        for other in per_light:
+            if other == id_ or latest[other] != latest[id_]:  # starts may move from one day to the next
+                continue
+            total = sum(starts[id_]) * sum(starts[other])
+            apart = [sum(p * starts[other][(s + gap) % cycle] for s, p in enumerate(starts[id_]) if p) / total
+                     for gap in range(cycle)]
+            for green in {green for _, _, green in timing}:
+                clash = sum(apart[TOGETHER_S + 1:min(cycle - TOGETHER_S, green + CLEARANCE_S)])
+                chances[green] *= 1 - (1 - P_OVERLAP) * clash
+        total = sum(p * chances[green] for (date, _, green), p in timing.items() if date == latest[id_])
+        result[id_] = {key: p * chances[key[2]] / total for key, p in timing.items()}
+    return result
+
+
+def shared_prior(prior, neighbours):
+    """[prior], given the estimates around. Each intersection runs either the cycle they share or its own."""
+    support = {c: math.prod(P_FOLLOWS * e.cycles[c] / p + 1 - P_FOLLOWS for e in neighbours) for c, p in prior.items()}
+    shared = {c: p * support[c] for c, p in prior.items()}
+    total = sum(shared.values())
+    return {c: P_FOLLOWS * shared[c] / total + (1 - P_FOLLOWS) * p for c, p in prior.items()}
 
 
 def intersections(lights):
@@ -263,23 +305,23 @@ def blocks(lights):
 
 
 def estimate_block(lights):
-    """One estimate per intersection, using the ones already settled to inform their neighbours."""
+    """One estimate per intersection, with the one its own logs give if it has neighbours to learn from."""
     prior = cycle_prior(lights[0].obs[0].t)
     groups = intersections(lights)
-    alone = [estimate(group, prior) for group in groups]
+    results = [explain_all(group, prior) for group in groups]
+    alone = [estimate(group, prior, found) for group, found in zip(groups, results)]
 
     def near(a, b):
         return min(math.dist((p.x, p.y), (q.x, q.y)) for p in a for q in b) <= COORDINATED_M
 
-    result = []
-    for group, own in zip(groups, alone):
-        settled = [e for e in alone if e is not own and e.determined and near(e.lights, group)]
-        cycles = {e.best for e in settled}
-        if own.determined or len(cycles) != 1:
-            result.append((own, None))
+    estimates = []
+    for group, own, found in zip(groups, alone, results):
+        neighbours = [e for e in alone if e is not own and near(e.lights, group)]
+        if neighbours:
+            estimates.append((estimate(group, shared_prior(prior, neighbours), found), own))
         else:
-            result.append((estimate(group, with_neighbour(prior, cycles.pop())), own))
-    return result
+            estimates.append((own, None))
+    return estimates
 
 
 def spread(weights, share=0.9):
@@ -378,6 +420,19 @@ def read_lights(database, replay=None, replay_date=None):
     return lights
 
 
+def format_logs(name, lights):
+    """The logs as text. cycle_cases.txt has the same format, which the app's tests read."""
+    lines = [f"case\t{name}"]
+    for light in lights:
+        lines.append(f"light\t{light.name}\t{light.x:.1f}\t{light.y:.1f}\t{light.length:.1f}")
+        for o in light.obs:
+            seen = {"SET_OFF": [f"{o.since * 1000:.0f}"], "GREEN": [],
+                    "TAP": ["red" if o.red else "green", "" if o.countdown is None else str(o.countdown),
+                            "changed" if o.changed else ""]}[o.kind]
+            lines.append("\t".join([o.kind, f"{o.t * 1000:.0f}", *seen]))
+    return lines
+
+
 # --- Report -------------------------------------------------------------------------------------
 
 def clock(seconds):
@@ -404,14 +459,14 @@ def describe(estimate_, alone):
         lines.append(f"  Cycle: undetermined. Most likely: {options}")
         if alone:
             own = sorted(alone.cycles.items(), key=lambda c: -c[1])[:3]
-            lines.append("  Without assuming it may be coordinated with its neighbour: "
+            lines.append("  Without what its neighbours suggest: "
                          + ", ".join(f"{c} s ({p:.0%})" for c, p in own))
         return lines
     cycle = estimate_.best
     lines.append(f"  Cycle: {cycle} s (confidence {min(estimate_.confidence, 0.99):.0%})")
     for light in estimate_.lights:
         date, (low, middle, high), green = timing(estimate_, light)
-        source = "measured" if end_was_seen(light) else "estimated from the crossing's length"
+        source = "measured" if end_was_seen(light) else "estimated: no end was seen"
         examples = [at for at, _ in expected_greens(
             estimate_, light, local(light.obs[0].t).replace(second=0, microsecond=0), 3 * cycle / 60)][:2]
         lines.append(
@@ -431,11 +486,17 @@ def main():
     parser.add_argument("--replay-date", help="for REPLAY lines without a date, e.g. 2026-12-13")
     parser.add_argument("--predict", type=datetime.datetime.fromisoformat, metavar="DATETIME")
     parser.add_argument("--minutes", type=float, default=10)
+    parser.add_argument("--export", type=pathlib.Path, metavar="FILE")
     args = parser.parse_args()
 
     lights = read_lights(args.database, args.replay, args.replay_date)
     if not lights:
         raise SystemExit("No logs linked to a crossing.")
+    if args.export:
+        x, y = lights[0].x, lights[0].y  # distances are all that matters, so the file says less about where
+        moved = [dataclasses.replace(light, x=light.x - x, y=light.y - y) for light in lights]
+        args.export.write_text("\n".join(format_logs("logs", moved)) + "\n", encoding="utf-8", newline="\n")
+        return
     start = args.predict.replace(tzinfo=KST) if args.predict else None
     predicted = False
     for kind, first, last, part in blocks(lights):
