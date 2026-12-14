@@ -1,0 +1,75 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Pedestrian light logs - event intake API and its table. Estimation is not part of this stack yet.
+
+Parameters:
+  ApiKey:
+    Type: String
+    NoEcho: true
+    MinLength: 24
+    Description: Shared secret the app sends in the x-api-key header.
+  AlertEmail:
+    Type: String
+    Description: Where the Lambda error alarm is sent.
+
+Resources:
+  # Provisioned capacity, not on-demand: 5 write + 5 read units stay inside the always-free 25 + 25,
+  # and a flood of requests is throttled instead of billed.
+  EventsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      AttributeDefinitions:
+        - {AttributeName: crossingId, AttributeType: S}
+        - {AttributeName: eventId, AttributeType: S}
+      KeySchema:
+        - {AttributeName: crossingId, KeyType: HASH}
+        - {AttributeName: eventId, KeyType: RANGE}
+      ProvisionedThroughput: {ReadCapacityUnits: 5, WriteCapacityUnits: 5}
+      TimeToLiveSpecification: {AttributeName: expiresAt, Enabled: true}
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.14
+      Architectures: [arm64]
+      MemorySize: 256
+      Timeout: 15
+      CodeUri: src/
+      Handler: lambdas.api.handler
+      Environment:
+        Variables:
+          EVENTS_TABLE: !Ref EventsTable
+          API_KEY: !Ref ApiKey
+      FunctionUrlConfig:
+        AuthType: NONE   # protected by the shared key checked in the handler
+      Policies:
+        - DynamoDBWritePolicy: {TableName: !Ref EventsTable}
+
+  ErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: The intake function failed.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - {Name: FunctionName, Value: !Ref ApiFunction}
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      Subscription:
+        - {Protocol: email, Endpoint: !Ref AlertEmail}
+
+Outputs:
+  ApiUrl:
+    Description: Put this in local.properties as CLOUD_URL.
+    Value: !GetAtt ApiFunctionUrl.FunctionUrl
+  EventsTableName:
+    Value: !Ref EventsTable
