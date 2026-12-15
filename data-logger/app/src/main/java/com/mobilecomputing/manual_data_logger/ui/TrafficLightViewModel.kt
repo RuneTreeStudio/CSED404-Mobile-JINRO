@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.mobilecomputing.manual_data_logger.data.cloud.CloudSync
 import com.mobilecomputing.manual_data_logger.data.db.AppDatabase
 import com.mobilecomputing.manual_data_logger.data.db.Crossing
 import com.mobilecomputing.manual_data_logger.data.db.CrossingGeometry
@@ -21,11 +22,13 @@ import com.mobilecomputing.manual_data_logger.sensing.SensingSession
 import com.mobilecomputing.manual_data_logger.sensing.SensingState
 import com.mobilecomputing.manual_data_logger.sensing.destination
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -35,6 +38,7 @@ import java.util.UUID
 class TrafficLightViewModel(application: Application) : AndroidViewModel(application) {
     private val database = AppDatabase.getDatabase(application)
     private val dao = database.trafficLightDao()
+    private val cloud = CloudSync.create(application, database)
     private val crossingDao = database.crossingDao()
     private val locationService = LocationService(application)
     private val compassService = CompassService(application)
@@ -65,6 +69,14 @@ class TrafficLightViewModel(application: Application) : AndroidViewModel(applica
     init {
         compassService.start()
         viewModelScope.launch { seedCrossings() }
+        cloud?.let { sync ->
+            viewModelScope.launch {
+                @OptIn(FlowPreview::class)
+                combine(dao.getAllPointsFlow(), dao.getAllInferredGreensFlow()) { _, _ -> }
+                    .debounce(15_000)
+                    .collect { sync.syncNow() }
+            }
+        }
     }
 
     /** Runs on every start, so an app update can bring new crossings. */
