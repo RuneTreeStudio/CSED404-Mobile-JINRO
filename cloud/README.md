@@ -16,8 +16,7 @@ arrives or the hour comes, and there is nothing to patch or restart.
 
 Status: **the collection is deployed** (Seoul), and one real phone has sent events that reached the table.
 **The estimation is written and tested here, but not deployed yet**, and the app does not download the
-cycles yet: it still estimates them on the phone. The estimation is also too slow to deploy as it is (see
-[Limits](#limits)).
+cycles yet: it still estimates them on the phone.
 
 ## What each part does
 
@@ -49,8 +48,8 @@ Raw events, not interpreted observations: how a tap and a crossing are interpret
 (`LightLog.interpret`, `Observation`) is still changing, and raw events let it change without
 collecting again.
 
-Answers: `200 {accepted, duplicates, rejected: [{eventId, reason}]}` · `422 clock_skew` (the phone
-clock is more than 30 s off) · `413` (> 100 events) · `401`. Sending an event twice is harmless.
+Answers: `200 {accepted, duplicates, rejected: [{eventId, reason}]}` · `422 clock_skew` (`sentAt`
+is more than 30 s off) · `413` (> 100 events) · `401`. Sending an event twice is harmless.
 `GET /health` (with the key) returns `{ok, serverTime}` to check a deployment.
 
 ### What the app uploads, and what it does not
@@ -66,7 +65,8 @@ clock is more than 30 s off) · `413` (> 100 events) · `401`. Sending an event 
   still missing, 100 events per request. The app works offline exactly as before.
 - **Event ids** come from the device id and the date, never from Room ids (the local database is
   recreated on schema changes).
-- **Clock.** Each batch carries the phone's time (`sentAt`). If it differs from the server's by more
+- **Clock.** Each batch carries the time (`sentAt`) from the clock that dates the events: GPS, or the phone's
+  own when GPS has none. If it differs from the server's by more
   than 30 s, the whole batch is refused (`422 clock_skew`) and stays pending on the phone: nothing wrong
   is stored, nothing is lost. The settings tab shows the refusal and the measured skew. The server
   answers with that skew, which the clock-synchronisation work could use. The daily job does not retry
@@ -166,7 +166,7 @@ template.yaml   the whole AWS stack (SAM)
 
 ```
 pip install -r requirements-dev.txt
-python -m pytest -q          # 49 tests, 3 to 4 minutes, nearly all in test_estimator.py
+python -m pytest -q          # 49 tests
 ```
 
 ## Deploying
@@ -196,7 +196,7 @@ Everything below was done on Windows (PowerShell) and worked as written.
    ```
 6. **Build and deploy** from this folder:
    ```
-   sam build                # "requirements.txt not found" is normal: boto3 is already in Lambda
+   sam build                # installs numpy for Lambda; boto3 is already there
    sam deploy --guided
    ```
    Answers: stack name `jinro-cloud`; region `ap-northeast-2` (Seoul); `ApiKey` = your key;
@@ -265,9 +265,9 @@ stops the billing by itself, hence the budget alert.
 
 - The key is in the APK. It stops casual abuse, not a motivated attacker: anyone who unpacks the app
   could add fake events. Per-device keys would be the next step.
-- **The estimation is slow**, and slower the more visits a light has: on a laptop, 36 s for one light with 30
-  logs and 136 s with 60. A Lambda is stopped after 15 minutes. It has to be made faster (numpy) before it is
-  deployed.
+- **The estimation takes longer the more days a light was logged**: on a laptop, 2 s for one light with 60 logs
+  over 10 days, and 1 minute with 360 logs over 60 days, the longest events are kept. A Lambda is stopped after
+  15 minutes, so about fifteen lights logged every day would be too many. An e-mail would say so.
 - `GET /cycles` says to the millisecond when a light was last logged, though not by whom. With few users, that
   can be enough to guess.
 - Lights are taken to run a fixed plan. Those that adapt to traffic are not recognised.
@@ -279,7 +279,7 @@ stops the billing by itself, hence the budget alert.
 
 ## What comes next
 
-1. Make the estimation faster, then deploy it, fill the `crossings` table and run the job once.
+1. Deploy the estimation, fill the `crossings` table and run the job once.
 2. A `ServerCycleSource` in the app that downloads the cycles, keeps the last ones for offline use, and replaces
    `LocalCycleSource` behind the `CycleSource` interface.
 3. Once that works on a phone, remove the estimation from the app.
