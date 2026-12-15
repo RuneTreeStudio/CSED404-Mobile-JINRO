@@ -12,8 +12,8 @@ when they walk across.
 
 | On the way | At the crossing | Manual entry | Light history | Light map |
 | --- | --- | --- | --- | --- |
-| ![Tracking screen announcing the next crossing](docs/screenshots/tracking-approach.png) | ![Tracking screen showing the identified light](docs/screenshots/tracking-at-crossing.png) | ![Keypad open under the map, with a countdown value](docs/screenshots/keypad.png) | ![States of each light](docs/screenshots/lights-list.png) | ![Map with one marker per light](docs/screenshots/lights-map.png) |
-| Next crossing and arrival time | Crossing identified, ready to log | Tap the banner: countdown, then red or green | Tapped (*Saisi*) and inferred (*Déduit*) states | One marker per light, before it showed the estimated cycle |
+| ![Tracking screen announcing the next crossing](docs/screenshots/tracking-approach.png) | ![Tracking screen showing the identified light](docs/screenshots/tracking-at-crossing.png) | ![Keypad open under the map, with a countdown value](docs/screenshots/keypad.png) | ![States of each light, under its cycle pattern](docs/screenshots/lights-list.png) | ![Map with one marker per light](docs/screenshots/lights-map.png) |
+| Next crossing and arrival time | Crossing identified, ready to log | Tap the banner: countdown, then red or green | Tapped (*Saisi*) and inferred (*Déduit*) states by day, under the light's cycle | One marker per light, before it showed the estimated cycle |
 
 ## How it works
 
