@@ -66,7 +66,7 @@ fun TimeWindow.label(): String {
 private fun clock(secondOfDay: Int) =
     String.format(Locale.FRANCE, "%02d:%02d", secondOfDay / 3600, secondOfDay / 60 % 60)
 
-const val CHART_LEGEND = "Plein : saisi · Creux : déduit · Hachures : incertain"
+const val CHART_LEGEND = "Hachures : incertain · Touchez un point : saisi ou déduit"
 
 private fun CycleChart.approx() = if (greenMeasured) "" else "~"
 

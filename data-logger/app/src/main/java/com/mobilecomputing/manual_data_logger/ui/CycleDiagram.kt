@@ -113,9 +113,9 @@ fun CycleDiagram(forecast: Forecast.Known, nowMs: Long, numbers: Map<String, Lon
                             next != null && nextNames.isNotEmpty() && tap.y < g.rowsTop &&
                                 abs(g.px(next.x) - tap.x) < TAP.toPx() -> Selection.Next
                             else -> chart.readingAt(
-                                g.seconds(tap.x),
+                                g.fraction(tap.x),
                                 floor((tap.y - g.rowsTop) / g.line).toInt(),
-                                (TAP.toPx() / g.pps).toDouble()
+                                (TAP.toPx() / g.width).toDouble()
                             )?.let { Selection.Of(it) }
                         }
                         selection = if (tapped == selection) null else tapped
@@ -143,16 +143,16 @@ fun CycleDiagram(forecast: Forecast.Known, nowMs: Long, numbers: Map<String, Lon
     }
 }
 
-private class Geometry(width: Float, density: Density, chart: CycleChart) : Density by density {
+private class Geometry(width: Float, density: Density, private val chart: CycleChart) : Density by density {
     val side = SIDE.toPx()
-    val pps = (width - 2 * side) / chart.cycleSeconds
+    val width = width - 2 * side
     val top = TOP.toPx()
     val rowsTop = (TOP + LABEL).toPx()
     val line = LINE.toPx()
     val bottom = rowsTop + max(chart.lines, 1) * line + PAD.toPx()
 
-    fun px(seconds: Double): Float = side + (seconds * pps).toFloat()
-    fun seconds(px: Float): Double = ((px - side) / pps).toDouble()
+    fun px(seconds: Double): Float = side + (chart.scale.fraction(seconds) * width).toFloat()
+    fun fraction(px: Float): Double = ((px - side) / width).toDouble()
     fun rowY(line: Int): Float = rowsTop + line * this.line + this.line / 2
 }
 
@@ -163,21 +163,8 @@ private fun DrawScope.drawBand(chart: CycleChart, g: Geometry, p: Palette) {
         when (zone.kind) {
             ZoneKind.RED -> drawRect(p.red.copy(alpha = 0.13f), Offset(left, g.top), Size(right - left, g.bottom - g.top))
             ZoneKind.GREEN -> drawRect(p.green.copy(alpha = 0.16f), Offset(left, g.top), Size(right - left, g.bottom - g.top))
-            ZoneKind.UNSURE -> clipRect(left, g.top, right, g.bottom) {
-                // Either colour: stripes of both.
-                val height = g.bottom - g.top
-                val step = 5.dp.toPx()
-                var x = left - height
-                var i = 0
-                while (x < right) {
-                    drawLine(
-                        (if (i % 2 == 0) p.red else p.green).copy(alpha = 0.45f),
-                        Offset(x, g.bottom), Offset(x + height, g.top), strokeWidth = 1.5.dp.toPx()
-                    )
-                    x += step
-                    i++
-                }
-            }
+            ZoneKind.RED_UNSURE -> hatch(left, right, g, p.red)
+            ZoneKind.GREEN_UNSURE -> hatch(left, right, g, p.green)
         }
     }
     val edge = p.ink.copy(alpha = 0.4f)
@@ -194,12 +181,25 @@ private fun DrawScope.drawBand(chart: CycleChart, g: Geometry, p: Palette) {
             pathEffect = if (change.observed) null else PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
         )
     }
-    // Every 10 s from the start of green, which gets a longer one.
+    // Every 10 s from the start of green, which gets a longer one; where the red is squeezed, only those with room.
     val start = chart.greenStartX
+    var last = Float.NEGATIVE_INFINITY
     for (k in -floor(start / 10).toInt()..floor((chart.cycleSeconds - start) / 10).toInt()) {
         val x = g.px(start + 10 * k)
+        if (k != 0 && x - last < 3.dp.toPx()) continue
+        last = x
         val length = if (k == 0) TICKS.toPx() else TICKS.toPx() * 0.6f
         drawLine(p.ink.copy(alpha = 0.5f), Offset(x, g.bottom), Offset(x, g.bottom + length), 1.dp.toPx())
+    }
+}
+
+/** Around a change, in the colour the light may still be on that side of it. */
+private fun DrawScope.hatch(left: Float, right: Float, g: Geometry, color: Color) = clipRect(left, g.top, right, g.bottom) {
+    val height = g.bottom - g.top
+    var x = left - height
+    while (x < right) {
+        drawLine(color.copy(alpha = 0.5f), Offset(x, g.bottom), Offset(x + height, g.top), strokeWidth = 1.5.dp.toPx())
+        x += 5.dp.toPx()
     }
 }
 
@@ -227,10 +227,10 @@ private fun DrawScope.drawReading(reading: ChartReading, cycle: Double, g: Geome
     // Lines first, shapes over them.
     for (mark in reading.marks) when (mark) {
         is Mark.Stretch -> {
-            val width = 2.5.dp.toPx()
+            val width = 2.dp.toPx()
             segment(mark.from, mark.from + mark.length, colour(mark.isRed), width)
             if (mark.from + mark.length > cycle) segment(0.0, mark.from + mark.length - cycle, colour(mark.isRed), width)
-            val tick = 3.5.dp.toPx()
+            val tick = 3.dp.toPx()
             drawLine(colour(mark.isRed), Offset(g.px(mark.from), y - tick), Offset(g.px(mark.from), y + tick), 1.5.dp.toPx())
         }
         is Mark.Change -> {
@@ -246,43 +246,31 @@ private fun DrawScope.drawReading(reading: ChartReading, cycle: Double, g: Geome
     }
     for (mark in reading.marks) {
         val x = when (mark) {
-            is Mark.Point -> g.px(mark.x).also { drawPoint(it, y, mark.isRed, reading.tapped, p, alpha) }
-            is Mark.Change -> g.px(mark.x).also { drawChange(it, y, mark.toGreen, reading.tapped, p, alpha) }
+            is Mark.Point -> g.px(mark.x).also { drawDot(it, y, if (mark.isRed) p.red else p.green, p, alpha) }
+            is Mark.Change -> g.px(mark.x).also { drawChange(it, y, mark.toGreen, p, alpha) }
             is Mark.Stretch -> null
         }
-        if (chosen && x != null) drawCircle(p.ink, 9.dp.toPx(), Offset(x, y), style = Stroke(1.5.dp.toPx()))
+        if (chosen && x != null) drawCircle(p.ink, 7.dp.toPx(), Offset(x, y), style = Stroke(1.5.dp.toPx()))
     }
 }
 
-/** Round for green and square for red, as on the map. Filled when tapped, hollow when worked out. */
-private fun DrawScope.drawPoint(x: Float, y: Float, isRed: Boolean, filled: Boolean, p: Palette, alpha: Float) {
-    val r = 4.5.dp.toPx()
-    val left = half(x, y, r, isRed, toLeft = true)
-    val right = half(x, y, r, isRed, toLeft = false)
-    for (path in listOf(left, right)) drawHalf(path, if (isRed) p.red else p.green, filled, p, alpha)
+private val DOT = 3.5.dp
+
+private fun DrawScope.drawDot(x: Float, y: Float, color: Color, p: Palette, alpha: Float) {
+    drawCircle(p.surface, DOT.toPx() + 1.5.dp.toPx(), Offset(x, y)) // a halo over the hatching
+    drawCircle(color.copy(alpha = alpha), DOT.toPx(), Offset(x, y))
 }
 
-/** Half of each: the colour before on the left. */
-private fun DrawScope.drawChange(x: Float, y: Float, toGreen: Boolean, filled: Boolean, p: Palette, alpha: Float) {
-    val r = 5.5.dp.toPx()
-    drawHalf(half(x, y, r, isRed = toGreen, toLeft = true), if (toGreen) p.red else p.green, filled, p, alpha)
-    drawHalf(half(x, y, r, isRed = !toGreen, toLeft = false), if (toGreen) p.green else p.red, filled, p, alpha)
-}
-
-private fun half(x: Float, y: Float, r: Float, isRed: Boolean, toLeft: Boolean): Path = Path().apply {
-    if (isRed) {
-        val h = r * 0.85f
-        addRect(Rect(if (toLeft) x - h else x, y - h, if (toLeft) x else x + h, y + h))
-    } else {
-        arcTo(Rect(Offset(x, y), r), if (toLeft) 90f else -90f, 180f, forceMoveTo = true)
-        close()
+/** Half of each colour, the one before on the left. */
+private fun DrawScope.drawChange(x: Float, y: Float, toGreen: Boolean, p: Palette, alpha: Float) {
+    val r = DOT.toPx()
+    drawCircle(p.surface, r + 1.5.dp.toPx(), Offset(x, y))
+    for ((left, color) in listOf(true to (if (toGreen) p.red else p.green), false to (if (toGreen) p.green else p.red))) {
+        drawPath(Path().apply {
+            arcTo(Rect(Offset(x, y), r), if (left) 90f else -90f, 180f, forceMoveTo = true)
+            close()
+        }, color.copy(alpha = alpha))
     }
-}
-
-private fun DrawScope.drawHalf(path: Path, color: Color, filled: Boolean, p: Palette, alpha: Float) {
-    drawPath(path, p.surface, style = Stroke(3.dp.toPx())) // a halo over the stripes
-    drawPath(path, if (filled) color.copy(alpha = alpha) else p.surface)
-    if (!filled) drawPath(path, color.copy(alpha = alpha), style = Stroke(1.6.dp.toPx()))
 }
 
 private fun DrawScope.drawNext(

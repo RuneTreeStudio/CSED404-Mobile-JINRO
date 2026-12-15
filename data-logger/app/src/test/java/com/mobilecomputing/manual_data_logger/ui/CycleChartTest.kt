@@ -54,19 +54,21 @@ class CycleChartTest {
     private fun ChartReading.stretch() = marks.filterIsInstance<Mark.Stretch>().single()
 
     @Test
-    fun redComesFirst_andOnlyTheChangesAreUnsure() {
+    fun theGreenIsInTheMiddle_andEachSideOfAChangeIsHatchedInItsColour() {
         val chart = cycleChart(light(waited))
-        assertEquals("starts just after the zone of the end", 31 + endMargin + 3, chart.windowStart, 1e-9)
+        val focus = 2 + 31 + endMargin
         val start = chart.greenStartX
-        assertEquals(120 - 31 - endMargin - 3, start, 1e-9)
+        assertEquals("half of the red on either side", (120 - focus) / 2 + 2, start, 1e-9)
+        assertEquals(start + 31, chart.greenEndX, 1e-9)
         assertEquals(
-            listOf(ZoneKind.RED, ZoneKind.UNSURE, ZoneKind.GREEN, ZoneKind.UNSURE, ZoneKind.RED),
+            listOf(
+                ZoneKind.RED, ZoneKind.RED_UNSURE, ZoneKind.GREEN_UNSURE, ZoneKind.GREEN,
+                ZoneKind.GREEN_UNSURE, ZoneKind.RED_UNSURE, ZoneKind.RED
+            ),
             chart.zones.map { it.kind }
         )
-        val (_, atStart, _, atEnd) = chart.zones
-        assertEquals(4.0, atStart.to - atStart.from, 1e-9)
-        assertEquals(2 * endMargin, atEnd.to - atEnd.from, 1e-9)
-        assertEquals(start + 31, chart.greenEndX, 1e-9)
+        val doubts = chart.zones.filter { it.kind == ZoneKind.RED_UNSURE || it.kind == ZoneKind.GREEN_UNSURE }
+        listOf(2.0, 2.0, endMargin, endMargin).zip(doubts) { width, zone -> assertEquals(width, zone.to - zone.from, 1e-9) }
         assertEquals(
             "a departure saw the start, nothing saw the end",
             listOf(true, false), chart.changes.map { it.observed }
@@ -74,9 +76,27 @@ class CycleChartTest {
     }
 
     @Test
+    fun theScale_givesTheGreenMostOfTheWidth_andSqueezesTheRed() {
+        val chart = cycleChart(light(waited))
+        val scale = chart.scale
+        val from = chart.greenStartX - 2
+        val to = chart.greenEndX + endMargin
+        assertEquals(0.0, scale.fraction(0.0), 1e-9)
+        assertEquals(1.0, scale.fraction(120.0), 1e-9)
+        assertEquals(0.15, scale.fraction(from), 1e-9)
+        assertEquals(0.85, scale.fraction(to), 1e-9)
+        for (seconds in listOf(0.0, 5.0, 30.0, from, 50.0, to, 100.0, 119.0)) {
+            assertEquals(seconds, scale.seconds(scale.fraction(seconds)), 1e-6)
+        }
+        fun widthOf(a: Double, b: Double) = scale.fraction(b) - scale.fraction(a)
+        val inFocus = widthOf(50.0, 51.0)
+        assertEquals("no jump where the squeeze begins", inFocus, widthOf(from - 1e-3, from) * 1000, inFocus * 0.01)
+        assertTrue("the edge is squeezed most", widthOf(0.0, 1.0) < widthOf(from - 1, from) / 3)
+    }
+
+    @Test
     fun aDeparture_showsTheWaitAndWhenTheLightProbablyTurned() {
         val reading = cycleChart(light(waited)).readings.single()
-        assertFalse(reading.tapped)
         val change = reading.change()
         val setOff = cycleChart(light(waited)).x(waited.atMs)
         assertEquals(setOff - delay.middle, change.x, 1e-9)
@@ -85,7 +105,7 @@ class CycleChartTest {
         assertTrue(change.toGreen)
         with(reading.stretch()) {
             assertTrue(isRed)
-            assertEquals(change.x, from + length, 1e-9)
+            assertEquals(change.x, (from + length).mod(120.0), 1e-9)
             assertEquals(42 - delay.middle, length, 1e-9)
         }
     }
@@ -102,7 +122,6 @@ class CycleChartTest {
     fun aCountdown_announcesTheChange() {
         val chart = cycleChart(light(countdown))
         val reading = chart.readings.single()
-        assertTrue(reading.tapped)
         val change = reading.change()
         assertEquals("on time with the green", chart.greenStartX, change.x, 1e-6)
         assertEquals(2.47, change.high - change.x, 0.01)
@@ -160,18 +179,19 @@ class CycleChartTest {
 
     @Test
     fun theNextLight_isShownWhenItLimitsTheGreen() {
-        val near = cycleChart(light(waited, next = NextGreen(listOf("b"), Estimate(36.0, 3.0)))).next!!
-        assertEquals(cycleChart(light(waited)).greenStartX + 36, near.x, 1e-9)
-        assertNull("long after the green", cycleChart(light(waited, next = NextGreen(listOf("b"), Estimate(63.0, 3.0)))).next)
+        val near = cycleChart(light(waited, next = NextGreen(listOf("b"), Estimate(63.0, 3.0)))).next!!
+        assertEquals(cycleChart(light(waited)).greenStartX + 63, near.x, 1e-9)
+        assertNull("past the edge", cycleChart(light(waited, next = NextGreen(listOf("b"), Estimate(90.0, 3.0)))).next)
     }
 
     @Test
     fun aTap_findsTheClosestReading() {
         val chart = cycleChart(light(waited, crossed, longWait, countdown))
+        fun at(seconds: Double) = chart.scale.fraction(seconds)
         val green = chart.x(crossed.atMs)
-        assertSame(crossed, chart.readingAt(green + 1, line = 2, tolerance = 2.0)?.observation)
-        assertSame("on its wait", waited, chart.readingAt(50.0, line = 2, tolerance = 2.0)?.observation)
-        assertNull(chart.readingAt(green + 10, line = 2, tolerance = 2.0))
-        assertNull(chart.readingAt(green, line = 5, tolerance = 2.0))
+        assertSame(crossed, chart.readingAt(at(green + 1), line = 2, tolerance = 0.03)?.observation)
+        assertSame("on its wait", waited, chart.readingAt(at(10.0), line = 2, tolerance = 0.03)?.observation)
+        assertNull(chart.readingAt(at(green + 10), line = 2, tolerance = 0.03))
+        assertNull(chart.readingAt(at(green), line = 5, tolerance = 0.03))
     }
 }

@@ -6,24 +6,28 @@ import com.mobilecomputing.manual_data_logger.cycle.CyclePattern
 import com.mobilecomputing.manual_data_logger.cycle.LightTime
 import com.mobilecomputing.manual_data_logger.cycle.Observation
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.hypot
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 
 /*
  * One cycle of a light with its logs folded onto it, for the map's panel. No Android types, so it is tested
- * on the JVM. Every position is in seconds from the chart's left edge, which falls just after a green ends:
- * the whole red comes first, where the waits are.
+ * on the JVM. Positions are in seconds from the chart's left edge. The green and the doubt around it are in the
+ * middle, at an even scale and over most of the width; the red on either side is squeezed (ChartScale).
  */
 
-private const val EDGE_S = 3.0 // between a zone of doubt and the edge
+private const val FOCUS_SHARE = 0.7 // of the width, for the green and its zones of doubt
 private const val MAX_LINES = 6
 private const val FADED_BELOW = 0.5 // how likely starts are to repeat on other days, below which those days are faded
 private const val COUNTDOWN_Z = 1.645 // 90 % of a normal distribution
+private const val PACK_PAD = 0.025 // of the width: marks have a size
 
-enum class ZoneKind { RED, GREEN, UNSURE }
+/** Sure to be red or green, or around a change, on the side of the colour it may still be. */
+enum class ZoneKind { RED, GREEN, RED_UNSURE, GREEN_UNSURE }
 
-/** Part of the cycle: sure to be red or green, or around a change. */
+/** Part of the cycle. */
 data class Zone(val from: Double, val to: Double, val kind: ZoneKind)
 
 /** @property observed some log saw this change happen; otherwise it is only estimated */
@@ -46,12 +50,54 @@ sealed interface Mark {
  * @property line counted from the top, newest visit first
  * @property faded from a day whose greens may not start at the same seconds
  */
-data class ChartReading(val observation: Observation, val marks: List<Mark>, val line: Int, val faded: Boolean) {
-    val tapped: Boolean get() = observation is Observation.Seen
-}
+data class ChartReading(val observation: Observation, val marks: List<Mark>, val line: Int, val faded: Boolean)
 
 /** Where the next light of the intersection turns green, if that falls in the chart. */
 data class NextFlag(val x: Double, val lightIds: List<String>)
+
+/**
+ * Where each second of the chart falls across its width, from 0 to 1. Between [focusFrom] and [focusTo] the scale is
+ * even and takes most of the width. Beyond, the red is squeezed like a logarithm, more towards the edges, which are
+ * the middle of the red. The scale does not jump where they meet.
+ */
+class ChartScale(private val cycle: Double, private val focusFrom: Double, private val focusTo: Double) {
+    private val focus = focusTo - focusFrom
+    private val share = max(FOCUS_SHARE, focus / cycle)
+    private val side = (1 - share) / 2
+    private val bendLeft = bend(focusFrom)
+    private val bendRight = bend(cycle - focusTo)
+
+    /** How fast the squeeze grows over [red] seconds, so it starts at the scale of the focus. Null: even. */
+    private fun bend(red: Double): Double? {
+        val target = side * focus / share // k ln(1 + red / k) must reach it, and grows with k towards red
+        if (red <= 0 || focus <= 0 || target >= red) return null
+        var low = 1e-9
+        var high = 1e9
+        repeat(200) {
+            val k = (low + high) / 2
+            if (k * ln(1 + red / k) < target) low = k else high = k
+        }
+        return (low + high) / 2
+    }
+
+    private fun squeeze(away: Double, red: Double, k: Double?): Double =
+        if (k == null) side * away / red else side * ln(1 + away / k) / ln(1 + red / k)
+
+    private fun unsqueeze(width: Double, red: Double, k: Double?): Double =
+        if (k == null) width / side * red else k * (exp(width / side * ln(1 + red / k)) - 1)
+
+    fun fraction(seconds: Double): Double = when {
+        seconds < focusFrom -> side - squeeze(focusFrom - seconds, focusFrom, bendLeft)
+        seconds > focusTo -> 1 - side + squeeze(seconds - focusTo, cycle - focusTo, bendRight)
+        else -> side + share * (seconds - focusFrom) / focus
+    }
+
+    fun seconds(fraction: Double): Double = when {
+        fraction < side -> focusFrom - unsqueeze(side - fraction, focusFrom, bendLeft)
+        fraction > 1 - side -> focusTo + unsqueeze(fraction - (1 - side), cycle - focusTo, bendRight)
+        else -> focusFrom + (fraction - side) / share * focus
+    }.coerceIn(0.0, cycle)
+}
 
 /**
  * @property windowStart seconds after the green starts, at the left edge
@@ -64,6 +110,7 @@ data class CycleChart(
     val windowStart: Double,
     val greenSeconds: Double,
     val greenMeasured: Boolean,
+    val scale: ChartScale,
     val zones: List<Zone>,
     val changes: List<ChangeLine>,
     val readings: List<ChartReading>,
@@ -72,7 +119,7 @@ data class CycleChart(
     val hiddenVisits: Int,
     val next: NextFlag?
 ) {
-    val greenStartX: Double get() = cycleSeconds - windowStart
+    val greenStartX: Double get() = (-windowStart).mod(cycleSeconds.toDouble())
     val greenEndX: Double get() = greenStartX + greenSeconds
     val redSeconds: Double get() = cycleSeconds - greenSeconds
     val visits: Int get() = visitStarts.size
@@ -81,10 +128,10 @@ data class CycleChart(
     fun x(epochMs: Long): Double =
         (LightTime(epochMs).secondOfDay - greenStartOfDay - windowStart).mod(cycleSeconds.toDouble())
 
-    /** The reading drawn on [line] closest to [seconds], if one is within [tolerance] seconds. */
-    fun readingAt(seconds: Double, line: Int, tolerance: Double): ChartReading? = readings
+    /** The reading drawn on [line] closest to [fraction] of the width, if one is within [tolerance] of it. */
+    fun readingAt(fraction: Double, line: Int, tolerance: Double): ChartReading? = readings
         .filter { it.line == line }
-        .map { it to it.extents(cycleSeconds.toDouble()).minOf { span -> span.distanceTo(seconds) } }
+        .map { it to it.extents(cycleSeconds.toDouble()).minOf { span -> span.across(scale).distanceTo(fraction) } }
         .filter { it.second <= tolerance }
         .minByOrNull { it.second }
         ?.first
@@ -96,21 +143,22 @@ fun cycleChart(pattern: CyclePattern): CycleChart {
     val green = pattern.greenLength.seconds
     val startMargin = pattern.greenStart.margin
     val endMargin = hypot(startMargin, pattern.greenLength.margin) // as Forecast.margin
-    val windowStart = min(green + endMargin + EDGE_S, cycle - startMargin - EDGE_S).coerceIn(0.0, cycle)
-    val start = cycle - windowStart
+    // The green and its doubt in the middle, half of the red on either side.
+    val focus = min(startMargin + green + endMargin, cycle)
+    val start = (cycle - focus) / 2 + startMargin
     val end = start + green
+    val windowStart = (-start).mod(cycle)
+    val scale = ChartScale(cycle, start - startMargin, start - startMargin + focus)
 
-    val zones = buildList {
-        add(Zone(0.0, start - startMargin, ZoneKind.RED))
-        if (start + startMargin < end - endMargin) {
-            add(Zone(start - startMargin, start + startMargin, ZoneKind.UNSURE))
-            add(Zone(start + startMargin, end - endMargin, ZoneKind.GREEN))
-            add(Zone(end - endMargin, end + endMargin, ZoneKind.UNSURE))
-        } else {
-            add(Zone(start - startMargin, end + endMargin, ZoneKind.UNSURE))
-        }
-        add(Zone(end + endMargin, cycle, ZoneKind.RED))
-    }.map { it.copy(from = it.from.coerceIn(0.0, cycle), to = it.to.coerceIn(0.0, cycle)) }.filter { it.to > it.from }
+    val zones = listOf(
+        Zone(0.0, start - startMargin, ZoneKind.RED),
+        Zone(start - startMargin, start, ZoneKind.RED_UNSURE),
+        Zone(start, min(start + startMargin, end), ZoneKind.GREEN_UNSURE),
+        Zone(start + startMargin, end - endMargin, ZoneKind.GREEN),
+        Zone(max(end - endMargin, start + startMargin), end, ZoneKind.GREEN_UNSURE),
+        Zone(end, end + endMargin, ZoneKind.RED_UNSURE),
+        Zone(end + endMargin, cycle, ZoneKind.RED)
+    ).map { it.copy(from = it.from.coerceIn(0.0, cycle), to = it.to.coerceIn(0.0, cycle)) }.filter { it.to > it.from }
 
     val startSeen = pattern.observations.any {
         it is Observation.SetOff ||
@@ -127,7 +175,7 @@ fun cycleChart(pattern: CyclePattern): CycleChart {
     var shown = 0
     for (visit in visits) {
         val faded = pattern.sameStartEveryDay < FADED_BELOW && LightTime(visit.first().atMs).day != pattern.lastDay
-        val packed = pack(visit.map { frame.marks(it) }, cycle)
+        val packed = pack(visit.map { frame.marks(it) }, cycle, scale)
         val used = packed.maxOf { it.second } + 1
         if (shown > 0 && lines + used > MAX_LINES) break
         visitStarts += lines
@@ -147,6 +195,7 @@ fun cycleChart(pattern: CyclePattern): CycleChart {
         windowStart = windowStart,
         greenSeconds = green,
         greenMeasured = pattern.greenMeasured,
+        scale = scale,
         zones = zones,
         changes = changes,
         readings = placed,
@@ -215,12 +264,12 @@ private class Frame(private val cycle: Double, private val offset: Double) {
     }
 }
 
-/** Puts each log on the first line of its visit where it overlaps nothing. */
-private fun pack(readings: List<List<Mark>>, cycle: Double): List<Pair<List<Mark>, Int>> {
-    val pad = cycle * 0.03 // marks have a size
+/** Puts each log on the first line of its visit where it overlaps nothing, as drawn. */
+private fun pack(readings: List<List<Mark>>, cycle: Double, scale: ChartScale): List<Pair<List<Mark>, Int>> {
     val taken = mutableListOf<MutableList<Span>>()
     return readings.map { marks ->
-        val spans = marks.flatMap { it.extents(cycle) }.map { Span(it.from - pad, it.to + pad) }
+        val spans = marks.flatMap { it.extents(cycle) }.map { it.across(scale) }
+            .map { Span(it.from - PACK_PAD, it.to + PACK_PAD) }
         val line = taken.indexOfFirst { used -> used.none { a -> spans.any { b -> a.overlaps(b) } } }
             .takeIf { it >= 0 } ?: taken.size.also { taken += mutableListOf<Span>() }
         taken[line] += spans
@@ -231,6 +280,7 @@ private fun pack(readings: List<List<Mark>>, cycle: Double): List<Pair<List<Mark
 private data class Span(val from: Double, val to: Double) {
     fun overlaps(other: Span) = from < other.to && other.from < to
     fun distanceTo(x: Double) = if (x in from..to) 0.0 else min(abs(x - from), abs(x - to))
+    fun across(scale: ChartScale) = Span(scale.fraction(from), scale.fraction(to))
 }
 
 /** What a mark covers, cut where it goes past an edge. */
