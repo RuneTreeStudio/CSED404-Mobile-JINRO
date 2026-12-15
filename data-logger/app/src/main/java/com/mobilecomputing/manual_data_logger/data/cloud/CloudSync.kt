@@ -3,6 +3,7 @@ package com.mobilecomputing.manual_data_logger.data.cloud
 import android.content.Context
 import com.mobilecomputing.manual_data_logger.BuildConfig
 import com.mobilecomputing.manual_data_logger.data.db.AppDatabase
+import com.mobilecomputing.manual_data_logger.data.location.GpsClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -88,7 +89,8 @@ class CloudSync(
         var rejected = 0
         val done = HashSet<String>()
         for (batch in all.filter { it.uploadKey !in already }.chunked(BATCH)) {
-            when (val r = api.postEvents(deviceId, batch.map { it.json }, System.currentTimeMillis())) {
+            // The clock that dates the events, so that the server checks that one.
+            when (val r = api.postEvents(deviceId, batch.map { it.json }, GpsClock.nowMs())) {
                 is CloudApi.Upload.ClockSkew -> {
                     store.markUploaded(done, alive)
                     return Result.ClockSkew(r.skewMs)
