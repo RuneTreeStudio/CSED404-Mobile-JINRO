@@ -1,29 +1,33 @@
-# Cloud: collecting the logs of every phone
+# Cloud: the logs of every phone, and the cycles they give
 
-The phones keep logging what they see. This folder adds a shared place where they send it, so that
-the cycles of the lights can later be estimated from everyone's logs. **Nothing is estimated here.**
-The estimation lives in the `cycle/` package of the prediction work; when it is ready, a job reading
-this table will feed its `CycleSource` interface (see [What comes next](#what-comes-next)).
+The phones keep logging what they see, and send it here. A job estimates the cycles of the lights from
+everyone's logs, and the phones can download the result.
 
 ```
- phone (CloudSync) ──POST /events──▶ Lambda (api.py) ──▶ DynamoDB table "events"
+ phone (CloudSync) ──POST /events──▶ Lambda (api.py) ──▶ table "events"
+                                                             │
+ table "crossings" ──────────────▶ Lambda (estimate.py) ◀────┘   every hour
+                                          │
+ phone ◀──GET /cycles── Lambda (api.py) ◀─┴─ table "cycles"
 ```
 
-One function, one table, one alarm. It is fully serverless: no machine of ours runs anywhere.
-AWS starts the function only when a request arrives, so nothing runs when nobody walks, and there is
-nothing to patch or restart.
+It is fully serverless: no machine of ours runs anywhere. AWS starts the functions only when a request
+arrives or the hour comes, and there is nothing to patch or restart.
 
-Status: deployed to AWS (Seoul), and one real phone has sent events that reached the table. The app
-uploads once a day in the background, or on demand from its settings tab (see [In the app](#in-the-app)).
+Status: **the collection is deployed** (Seoul), and one real phone has sent events that reached the table.
+**The estimation is written and tested here, but not deployed yet**, and the app does not download the
+cycles yet: it still estimates them on the phone. The estimation is also too slow to deploy as it is (see
+[Limits](#limits)).
 
 ## What each part does
 
 | Part | Role |
 |---|---|
-| **Lambda** (`src/lambdas/api.py`) | Runs our Python code on demand. Checks the key, validates every event, refuses duplicates, writes to the table. It is the only thing allowed to write to it. |
+| **Lambda** (`src/lambdas/api.py`) | Runs our Python code on demand. Checks the key, validates every event, refuses duplicates, writes to the table. It is the only thing allowed to write to it. Also gives the phones the last estimation. |
+| **Estimation** (`src/lambdas/estimate.py`) | Every hour, reads all the events, estimates the cycles with `src/estimator/` and stores them. Stops at once when there is no new event. |
 | **Function URL** | The public HTTPS address of the Lambda. It has no AWS authentication on purpose: the `x-api-key` header is the protection, checked by the function. |
-| **DynamoDB** (`events` table) | The database, managed by AWS. It only stores. |
-| **CloudWatch alarm + SNS** | An e-mail when the function fails at least once in an hour. |
+| **DynamoDB** | The database, managed by AWS. It only stores: `events` (what the phones sent), `crossings` (where each crossing is) and `cycles` (the last estimation). |
+| **CloudWatch alarms + SNS** | An e-mail when a function fails at least once in an hour. |
 | **SAM** (`template.yaml`) | Describes all of the above in one file, and `sam deploy` creates it. Rebuilding the same stack on another account is one command. |
 
 The app never talks to DynamoDB directly: that would require AWS credentials inside the APK, and anyone
@@ -68,11 +72,35 @@ clock is more than 30 s off) · `413` (> 100 events) · `401`. Sending an event 
   answers with that skew, which the clock-synchronisation work could use. The daily job does not retry
   a clock error within the day: it would fail again.
 
+## What is estimated
+
+`GET /cycles` with header `x-api-key` returns
+`{version, computedAt, cycles: [{lightId, patterns: [...]}]}`. A pattern has the fields of `CyclePattern` in the
+app's `CycleModel.kt`, under the same names. `computedAt` is null until the first estimation. All the lights
+come at once, so the server does not learn which ones a phone is interested in. The countdown itself stays on
+the phone (`Forecast.kt`): it changes every second and has to work offline.
+
+- **The estimation is the app's.** `src/estimator/` gives the same results as `PatternFinder.kt` and
+  `CycleEstimator.kt`, which `tests/pattern_cases.txt` checks. That file is written by the app's
+  `PatternCasesTest.kt`: after a change to one side, change the other, and raise `ESTIMATOR_VERSION`.
+- **Everyone's logs are put together, but each phone is interpreted on its own** (`interpretation.py`). Red then
+  green tapped by one person shows the light changing. Tapped by two people, it does not: the second may have
+  come in the middle of the green, and the start would be estimated late.
+- **An event moved to another crossing** in the app is stored twice. Only the last one counts.
+- **A crossing missing from the `crossings` table** is estimated on its own, without its neighbours and with the
+  usual length. That is the case of every `local:` crossing.
+- **Where the map shows no signal**, walks are ignored unless someone tapped a colour there, as in the app.
+
+### The crossings table
+
+It is filled from the app's own file, `pohang_crossings.tsv` (OpenStreetMap, Pohang only), with
+`tools/load_crossings.py`. Run it again when that file changes, or with the file of another area.
+
 ### Crossings that are not in OpenStreetMap
 
 A crossing created in the app gets a `local:<uuid>` id and is uploaded like any other. Limit: it exists
 only on that phone. Two people creating the same light get two ids, and the server only receives the
-id, not where it is. Collecting is not affected; the estimation will need the geometry (see below).
+id, not where it is. Collecting is not affected, but each is estimated on its own.
 Simplest fix while the project is small: add the crossing to OpenStreetMap, which gives it an `osm:` id
 for everybody.
 
@@ -111,9 +139,8 @@ All the events of one crossing are one fast query, and the conditional write
 - Inside a crossing the order follows the device id, not time: the reader sorts.
 - Free-form queries (all events of a week, all crossings) need a `scan` or an index. `delete_device.py`
   scans, which is fine while the table is small (events expire after 60 days).
-- DynamoDB has no spatial queries. The estimator groups lights within 60 m and looks at neighbours
-  within 600 m, which needs the position of each crossing. It is not uploaded (privacy), so a
-  `crossings` table with coarse geometry, or precomputed neighbour lists, will be needed.
+- DynamoDB has no spatial queries. The job reads the position of each crossing with events and compares
+  them itself.
 
 A SQL database (RDS, Aurora) would be more convenient for this, but it has no always-free tier for
 continuous use, so it would start costing when the Free plan ends.
@@ -130,15 +157,16 @@ continuous use, so it would start costing when the Free plan ends.
 ## Layout
 
 ```
-src/lambdas/   api.py (the function), store.py (DynamoDB, and a dictionary for tests)
-tools/         delete_device.py
-tests/         pytest; DynamoDB is simulated with moto
-template.yaml  the whole AWS stack (SAM)
+src/lambdas/    api.py (the phones), estimate.py (the hourly job), store.py (DynamoDB)
+src/estimator/  the estimation, without anything of AWS
+tools/          load_crossings.py, delete_device.py
+tests/          pytest; DynamoDB is simulated with moto
+template.yaml   the whole AWS stack (SAM)
 ```
 
 ```
 pip install -r requirements-dev.txt
-python -m pytest -q          # 19 tests
+python -m pytest -q          # 49 tests, 3 to 4 minutes, nearly all in test_estimator.py
 ```
 
 ## Deploying
@@ -174,7 +202,7 @@ Everything below was done on Windows (PowerShell) and worked as written.
    Answers: stack name `jinro-cloud`; region `ap-northeast-2` (Seoul); `ApiKey` = your key;
    `AlertEmail` = your address; confirm changes `y`; allow IAM role creation `y`; disable rollback `n`;
    "Function Url has no authentication, is this okay?" `y` (the key protects it); save the arguments `y`.
-   Read the change list (8 resources, all `Add`), answer `y` to `Deploy this changeset?`, and
+   Read the change list (all `Add` the first time), answer `y` to `Deploy this changeset?`, and
    copy the `ApiUrl` and `EventsTableName` outputs. `samconfig.toml` is git-ignored: keep it that way.
    Click the link in the e-mail "AWS Notification - Subscription Confirmation", or the alarm
    stays silent. Do **not** set reserved concurrency on the function: new accounts have a low limit
@@ -227,8 +255,8 @@ without more detail.
 
 ## What it costs
 
-At this size, nothing: a few thousand requests a month against 1 million free, and 5 + 5
-provisioned DynamoDB units against the 25 + 25 that are always free. DynamoDB is provisioned
+At this size, nothing: a few thousand requests a month against 1 million free, and 15 + 15
+provisioned DynamoDB units (three tables) against the 25 + 25 that are always free. DynamoDB is provisioned
 (not on-demand), so a flood of requests is slowed down instead of billed. After the Free plan
 ends, keeping the account needs the Paid plan and a card: the same free allowances apply, but nothing
 stops the billing by itself, hence the budget alert.
@@ -237,23 +265,22 @@ stops the billing by itself, hence the budget alert.
 
 - The key is in the APK. It stops casual abuse, not a motivated attacker: anyone who unpacks the app
   could add fake events. Per-device keys would be the next step.
-- Events are only collected. Reading them back needs a job with its own permissions on the table;
-  the function here can only write.
+- **The estimation is slow**, and slower the more visits a light has: on a laptop, 36 s for one light with 30
+  logs and 136 s with 60. A Lambda is stopped after 15 minutes. It has to be made faster (numpy) before it is
+  deployed.
+- `GET /cycles` says to the millisecond when a light was last logged, though not by whom. With few users, that
+  can be enough to guess.
+- Lights are taken to run a fixed plan. Those that adapt to traffic are not recognised.
 - The scheduled daily run (Android decides the time, roughly every 24 h) has not been observed over
   several days; the button is the way to check the upload itself. Upload and screens have been run on
   one phone only.
-- The upload is verified end to end on one phone, not at scale. The template is not checked by
-  `cfn-lint`; it has been deployed once, successfully.
+- The upload is verified end to end on one phone, not at scale. The first version of the
+  template has been deployed once; the current one has only passed `sam validate --lint` and `sam build`.
 
 ## What comes next
 
-Frozen until the estimation on the prediction branch is finished:
-
-1. A scheduled job (a Lambda on a timer) reads the table and runs the estimator on everyone's events.
-   `data-logger/tools/estimate_cycles.py` is the Python port; it reads a SQLite copy today and would
-   need to read observations instead.
-2. A `crossings` table with coarse geometry, so that nearby lights and `local:` crossings can be
-   grouped (see above).
-3. A `ServerCycleSource` in the app that downloads the cycles and replaces `LocalCycleSource`
-   behind the `CycleSource` interface.
+1. Make the estimation faster, then deploy it, fill the `crossings` table and run the job once.
+2. A `ServerCycleSource` in the app that downloads the cycles, keeps the last ones for offline use, and replaces
+   `LocalCycleSource` behind the `CycleSource` interface.
+3. Once that works on a phone, remove the estimation from the app.
 4. Telling fixed-time lights from adaptive ones (a classifier, SVR for the irregular ones).

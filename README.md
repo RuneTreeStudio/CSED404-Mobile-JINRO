@@ -190,6 +190,7 @@ All paths are in `data-logger/app/src/main/java/com/mobilecomputing/manual_data_
 | Cycle patterns and forecasts | `cycle/`, explained in [docs/cycle-estimation.md](docs/cycle-estimation.md) |
 | The time, from GPS | `data/location/GpsClock.kt` |
 | The same scoring offline, with predictions (Python) | `data-logger/tools/estimate_cycles.py` |
+| The whole estimation in Python, run by the server | `cloud/src/estimator/` |
 
 The sensing and cycle logic does not depend on Android, so unit tests can replay simulated walks through it.
 
