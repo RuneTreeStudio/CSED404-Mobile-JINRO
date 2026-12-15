@@ -7,6 +7,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -17,12 +18,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 enum class AppTab(val title: String, val icon: ImageVector) {
     SENSING("Suivi", Icons.AutoMirrored.Rounded.DirectionsWalk),
     LIST("Liste", Icons.AutoMirrored.Rounded.List),
-    MAP("Carte", Icons.Rounded.Map)
+    MAP("Carte", Icons.Rounded.Map),
+    SETTINGS("Réglages", Icons.Rounded.Settings)
 }
 
 @Composable
 fun MainContainerScreen(
-    viewModel: TrafficLightViewModel = viewModel()
+    viewModel: TrafficLightViewModel = viewModel(),
 ) {
     var selectedTab by remember { mutableStateOf(AppTab.SENSING) }
 
@@ -59,6 +61,7 @@ fun MainContainerScreen(
                 AppTab.SENSING -> SensingScreen(viewModel = viewModel)
                 AppTab.LIST -> TrafficLightListScreen(viewModel = viewModel)
                 AppTab.MAP -> TrafficLightMapScreen(viewModel = viewModel)
+                AppTab.SETTINGS -> SettingsScreen()
             }
         }
     }

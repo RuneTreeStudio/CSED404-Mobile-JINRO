@@ -13,7 +13,8 @@ One function, one table, one alarm. It is fully serverless: no machine of ours r
 AWS starts the function only when a request arrives, so nothing runs when nobody walks, and there is
 nothing to patch or restart.
 
-Status: deployed to AWS (Seoul), and one real phone has sent events that reached the table.
+Status: deployed to AWS (Seoul), and one real phone has sent events that reached the table. The app
+uploads once a day in the background, or on demand from its settings tab (see [In the app](#in-the-app)).
 
 ## What each part does
 
@@ -55,14 +56,17 @@ clock is more than 30 s off) · `413` (> 100 events) · `401`. Sending an event 
   It stays on the phone; if it is assigned later it is uploaded then (the "already uploaded" set is
   keyed by `eventId|crossingId|direction`, so a changed crossing is uploaded again).
 - **Never** latitude, longitude or heading.
-- **When:** 15 s after the last change in the points or inferred crossings, and also shortly after the app
-  opens. Without network it tries again at the next trigger. The app works offline exactly as before.
+- **When:** about once a day in the background (WorkManager: needs a network and a battery that is not
+  low, runs even if the app is closed, at a time the system picks), or when the user presses
+  "Envoyer maintenant" in the settings. A failed attempt costs nothing: the next one sends everything
+  still missing, 100 events per request. The app works offline exactly as before.
 - **Event ids** come from the device id and the date, never from Room ids (the local database is
   recreated on schema changes).
 - **Clock.** Each batch carries the phone's time (`sentAt`). If it differs from the server's by more
   than 30 s, the whole batch is refused (`422 clock_skew`) and stays pending on the phone: nothing wrong
-  is stored, nothing is lost. The app does not show this refusal yet. The server answers with the
-  measured skew, which the clock-synchronisation work could use.
+  is stored, nothing is lost. The settings tab shows the refusal and the measured skew. The server
+  answers with that skew, which the clock-synchronisation work could use. The daily job does not retry
+  a clock error within the day: it would fail again.
 
 ### Crossings that are not in OpenStreetMap
 
@@ -71,6 +75,24 @@ only on that phone. Two people creating the same light get two ids, and the serv
 id, not where it is. Collecting is not affected; the estimation will need the geometry (see below).
 Simplest fix while the project is small: add the crossing to OpenStreetMap, which gives it an `osm:` id
 for everybody.
+
+## In the app
+
+The upload code is in `data/cloud/` (`CloudApi`, `CloudEvents`, `CloudStore`, `CloudSync`,
+`CloudSyncWorker`, `PendingEvent`) and the screen is `SettingsScreen` with `SettingsViewModel`. The
+**Réglages** tab of the navigation bar shows:
+
+- whether the cloud is configured in this build (without `CLOUD_URL` and `CLOUD_API_KEY` the app works
+  offline as before and the tab says so);
+- when the last attempt happened and how it ended (sent, refused for the clock, or network failure);
+- the number of events waiting, and **Envoyer maintenant**, which runs the same upload as the daily job;
+- the device id (the handle for asking that this phone's data be erased, see Data protection);
+- **the rows not uploaded yet**, newest first, each with a delete button and a confirmation. Deleting
+  removes the row from the phone, so the cloud never receives it. A tap not assigned to a crossing is
+  listed too, marked as never sent: it can be assigned in the list tab or deleted here.
+
+The worker and the button share one lock (`CloudSync`), so two uploads never run together. Rows
+already uploaded are not listed and cannot be deleted from the cloud from the app.
 
 ## Why DynamoDB
 
@@ -112,7 +134,6 @@ src/lambdas/   api.py (the function), store.py (DynamoDB, and a dictionary for t
 tools/         delete_device.py
 tests/         pytest; DynamoDB is simulated with moto
 template.yaml  the whole AWS stack (SAM)
-android/       ANDROID_INTEGRATION.md (the Kotlin files are in the app: data/cloud/)
 ```
 
 ```
@@ -164,11 +185,24 @@ Everything below was done on Windows (PowerShell) and worked as written.
    curl.exe "<ApiUrl>/health"                           # → unauthorized (no key, refused)
    ```
    (`curl.exe`: in PowerShell, `curl` is another command.)
-8. **Connect the app**, as described in `android/ANDROID_INTEGRATION.md`: put `CLOUD_URL` and
-   `CLOUD_API_KEY` in `data-logger/local.properties` (already git-ignored, never commit it), add the
-   three lines to `app/build.gradle.kts` and the single hook in `TrafficLightViewModel`. Open
-   `data-logger` (not the repo root) in Android Studio. Without the two values the app works offline
-   as before.
+8. **Connect the app** (`data-logger`; open that folder, not the repo root, in Android Studio).
+   Without the two values below the app works offline as before.
+   - `data-logger/local.properties` (already git-ignored, never commit it), no quotes, no spaces around `=`:
+     ```
+     CLOUD_URL=<ApiUrl>
+     CLOUD_API_KEY=<your key>
+     ```
+   - `app/build.gradle.kts`: `import java.util.Properties` on the first line; above `android { }`
+     `val localProps = Properties().apply { rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) } }`;
+     in `defaultConfig`, one `buildConfigField("String", "CLOUD_URL", ...)` and one for `CLOUD_API_KEY`
+     reading `localProps`; `buildConfig = true` in `buildFeatures`.
+   - The WorkManager dependency (`androidx.work:work-runtime`; its Kotlin and coroutine extensions are
+     in that artifact) in `gradle/libs.versions.toml` and `app/build.gradle.kts`.
+   - `MainContainerScreen`: a `SETTINGS` entry in `AppTab` and `AppTab.SETTINGS -> SettingsScreen()`.
+   - `MainActivity.onCreate`: `CloudSyncWorker.schedule(applicationContext)` (safe at every launch).
+   - Nothing in `TrafficLightViewModel`: every upload goes through the daily worker or the button.
+   The key ends up in the APK: it keeps strangers from filling the table, it is not a secret against
+   someone who unpacks the app.
 
 To redeploy after a change, run `sam build` then `sam deploy` (the saved answers are reused). To rotate
 the key, deploy again with a new `ApiKey` and update `local.properties`.
@@ -176,8 +210,9 @@ the key, deploy again with a new `ApiKey` and update `local.properties`.
 ## Testing with a phone
 
 1. Phone clock on automatic (Settings → Date and time); time.is in the browser shows the offset.
-2. Make a tap on a crossing the app has matched (or created), then keep the app open with network for
-   ~30 s (15 s of waiting, then the upload).
+2. Make a tap on a crossing the app has matched (or created). It appears in the list of the
+   **Réglages** tab. Press **Envoyer maintenant** with a network: the row disappears and the last
+   attempt shows the number of events sent.
 3. On the computer, with a valid `aws login`:
    ```
    aws dynamodb scan --table-name <EventsTableName> --region ap-northeast-2 --select COUNT
@@ -185,8 +220,10 @@ the key, deploy again with a new `ApiKey` and update `local.properties`.
    The count must grow by the number of assigned events. In the console (DynamoDB → Explore table
    items) an item holds the crossing id, the time, `isRed`… and no coordinates.
 
-If the count stays at 0: no network, an unassigned point, a wrong key in `local.properties`
-(`401`), or a clock more than 30 s off (`422`).
+If the count stays at 0: no network, an unassigned point (the list marks it as never sent), a wrong
+key in `local.properties` (`401`), or a clock more than 30 s off (`422`). The last attempt in the
+settings tab tells which of the failures it was, except for a wrong key, which shows up as a failure
+without more detail.
 
 ## What it costs
 
@@ -202,6 +239,9 @@ stops the billing by itself, hence the budget alert.
   could add fake events. Per-device keys would be the next step.
 - Events are only collected. Reading them back needs a job with its own permissions on the table;
   the function here can only write.
+- The scheduled daily run (Android decides the time, roughly every 24 h) has not been observed over
+  several days; the button is the way to check the upload itself. Upload and screens have been run on
+  one phone only.
 - The upload is verified end to end on one phone, not at scale. The template is not checked by
   `cfn-lint`; it has been deployed once, successfully.
 
