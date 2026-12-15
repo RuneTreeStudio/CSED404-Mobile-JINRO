@@ -31,35 +31,11 @@ fun Forecast?.markerText(): String = when (this) {
         if (trust == Trust.HIGH && margin <= PRECISE_MARGIN_S) "$secondsLeft" else "~$secondsLeft"
 }
 
-fun Forecast?.headline(): String = when (this) {
+/** Why there is no countdown, if there is none. */
+fun Forecast?.status(): String? = when (this) {
     null -> "Calcul en cours…"
     is Forecast.Unknown -> "Cycle encore inconnu"
-    is Forecast.Known -> "${if (isGreen) "Vert" else "Rouge"} encore $secondsLeft s (± ${margin.roundToInt()} s)"
-}
-
-/** Why the reliability is what it is. */
-fun Forecast.Known.reasons(): List<String> = listOf(
-    "Cycle de ${pattern.cycleSeconds} s : sûr à ${percent(pattern.confidence)}",
-    when {
-        contradicted -> "Des relevés plus récents à ces heures le contredisent"
-        assumed -> "Supposé valable à toute heure et tous les jours, faute de relevé contraire"
-        applies >= 0.9 -> "Relevé à ces heures-ci"
-        else -> "Relevé à un autre moment : ${percent(applies)} de chances de valoir maintenant"
-    },
-    when {
-        aligned == 1.0 -> "Départ du vert relevé aujourd'hui"
-        pattern.days == 1 -> "Le vert est supposé partir aux mêmes secondes chaque jour : vu un seul jour"
-        aligned >= 0.9 -> "Le vert part aux mêmes secondes chaque jour"
-        aligned <= 0.1 -> "Le vert ne part pas aux mêmes secondes chaque jour"
-        else -> "Le vert part peut-être aux mêmes secondes chaque jour (${percent(aligned)})"
-    }
-)
-
-/** What to log to know more, if anything is missing. */
-fun Forecast.advice(): String? = when {
-    this is Forecast.Unknown -> "Pour le trouver, restez 2 ou 3 cycles et notez chaque changement de couleur."
-    this is Forecast.Known && !pattern.greenMeasured -> "Notez rouge quand le vert se termine pour mesurer sa durée."
-    else -> null
+    is Forecast.Known -> null
 }
 
 fun CyclePattern.summary(): String =

@@ -47,34 +47,10 @@ class CycleTextTest {
 
     @Test
     fun panel_explainsTheForecast() {
-        assertEquals("Rouge encore 23 s (± 2 s)", sure.headline().plain())
-        assertEquals(
-            listOf(
-                "Cycle de 120 s : sûr à 99 %", // never 100
-                "Supposé valable à toute heure et tous les jours, faute de relevé contraire",
-                "Le vert est supposé partir aux mêmes secondes chaque jour : vu un seul jour"
-            ),
-            sure.copy(assumed = true, aligned = 0.97).reasons().map { it.plain() }
-        )
-        assertEquals(
-            listOf(
-                "Relevé à un autre moment : 33 % de chances de valoir maintenant",
-                "Le vert part aux mêmes secondes chaque jour"
-            ),
-            sure.copy(pattern = pattern.copy(days = 2), applies = 0.33, aligned = 0.99).reasons().drop(1).map { it.plain() }
-        )
+        assertNull("the marker shows the countdown", sure.status())
+        assertEquals("Cycle encore inconnu", Forecast.Unknown(null).status())
         assertEquals("Cycle de 120 s, dont 43 s ± 14 de vert (estimé)", pattern.summary().plain())
         assertEquals("Dimanche 19:02–19:35 · 3 relevés", pattern.origin())
         assertEquals("Cycle probable : 120 s (79 %), 150 s (12 %)", pattern.copy(confidence = 0.79).summary().plain())
-    }
-
-    @Test
-    fun advice_asksForWhatIsMissing() {
-        assertEquals("Notez rouge quand le vert se termine pour mesurer sa durée.", sure.advice())
-        assertNull(sure.copy(pattern = pattern.copy(greenMeasured = true)).advice())
-        assertEquals(
-            "Pour le trouver, restez 2 ou 3 cycles et notez chaque changement de couleur.",
-            Forecast.Unknown(null).advice()
-        )
     }
 }

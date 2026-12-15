@@ -15,6 +15,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -23,15 +24,14 @@ import androidx.compose.ui.unit.dp
 import com.mobilecomputing.manual_data_logger.cycle.Forecast
 import com.mobilecomputing.manual_data_logger.cycle.LightCycle
 
-private const val MAX_ENTRIES = 5
-
-/** Everything known about one light: what it should show now, how sure that is, and why. */
+/** What is known about one light's cycle, with a way to its logs in the list. */
 @Composable
 fun CyclePanel(
     light: LoggedLight,
     cycle: LightCycle?,
     forecast: Forecast?,
     onClose: () -> Unit,
+    onOpenInList: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(modifier, color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 8.dp) {
@@ -40,35 +40,27 @@ fun CyclePanel(
                 .fillMaxWidth()
                 .heightIn(max = 300.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(top = 12.dp)) {
-                    Text("${lightName(light.number)} · ${light.crossing.axisLabel()}", style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        forecast.headline(),
-                        style = MaterialTheme.typography.titleLarge,
+                        "${lightName(light.number)} · ${light.crossing.axisLabel()}",
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
+                    forecast.status()?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                 }
                 IconButton(onClose) { Icon(Icons.Rounded.Close, contentDescription = "Fermer") }
-            }
-            if (forecast is Forecast.Known) {
-                Section("Fiabilité : ${percent(forecast.reliability)}", forecast.reasons())
             }
             cycle?.patterns?.forEach { pattern ->
                 val current = if (cycle.patterns.size > 1 && pattern == forecast?.pattern) " (utilisé maintenant)" else ""
                 Section(pattern.origin() + current, listOf(pattern.summary()))
             }
-            forecast?.advice()?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-
-            val hidden = light.entries.size - MAX_ENTRIES
-            Section(
-                "Derniers relevés",
-                light.entries.take(MAX_ENTRIES).map { it.line() } +
-                    listOfNotNull("… et $hidden de plus".takeIf { hidden > 0 })
-            )
+            TextButton(onClick = onOpenInList, modifier = Modifier.align(Alignment.End)) {
+                Text("Voir dans la liste")
+            }
         }
     }
 }

@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
@@ -31,13 +32,25 @@ private val GREEN = Color(0xFF2E7D32)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TrafficLightListScreen(
-    viewModel: TrafficLightViewModel
+    viewModel: TrafficLightViewModel,
+    focusId: String? = null
 ) {
     val log by viewModel.lightLog.collectAsState()
     val crossings by viewModel.crossings.collectAsState()
     var assigning by remember { mutableStateOf<TrafficLightPoint?>(null) }
     var confirmingDelete by remember { mutableStateOf(false) }
     val isEmpty = log.lights.isEmpty() && log.unassigned.isEmpty()
+    val listState = rememberLazyListState()
+
+    // Opened from the map: scroll once to that light, whose card opens itself.
+    var scrolledTo by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(focusId, log.lights) {
+        val index = log.lights.indexOfFirst { it.crossing.id == focusId }
+        if (index >= 0 && scrolledTo != focusId) {
+            listState.scrollToItem(index)
+            scrolledTo = focusId
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -75,11 +88,17 @@ fun TrafficLightListScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
+                state = listState,
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(log.lights, key = { "light-${it.number}" }) { light ->
-                    LightCard(light, viewModel, onMove = { assigning = it })
+                    LightCard(
+                        light,
+                        viewModel,
+                        focused = light.crossing.id == focusId,
+                        onMove = { assigning = it }
+                    )
                 }
                 if (log.unassigned.isNotEmpty()) {
                     item(key = "unassigned") {
@@ -128,9 +147,10 @@ fun TrafficLightListScreen(
 private fun LightCard(
     light: LoggedLight,
     viewModel: TrafficLightViewModel,
+    focused: Boolean,
     onMove: (TrafficLightPoint) -> Unit
 ) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(focused) }
     val uncertain = light.crossing.signal == SignalStatus.NEAR
 
     LogCard {

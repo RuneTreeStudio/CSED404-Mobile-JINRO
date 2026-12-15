@@ -25,6 +25,8 @@ fun MainContainerScreen(
     viewModel: TrafficLightViewModel = viewModel()
 ) {
     var selectedTab by remember { mutableStateOf(AppTab.SENSING) }
+    // Crossing id of the light the list should bring into view, set from the map.
+    var listFocus by remember { mutableStateOf<String?>(null) }
 
     val context = LocalContext.current
     val uiMessage by viewModel.uiMessage.collectAsState()
@@ -42,7 +44,10 @@ fun MainContainerScreen(
                 for (tab in AppTab.entries) {
                     NavigationBarItem(
                         selected = selectedTab == tab,
-                        onClick = { selectedTab = tab },
+                        onClick = {
+                            selectedTab = tab
+                            listFocus = null
+                        },
                         icon = { Icon(tab.icon, contentDescription = tab.title) },
                         label = { Text(tab.title) }
                     )
@@ -57,8 +62,17 @@ fun MainContainerScreen(
         ) {
             when (selectedTab) {
                 AppTab.SENSING -> SensingScreen(viewModel = viewModel)
-                AppTab.LIST -> TrafficLightListScreen(viewModel = viewModel)
-                AppTab.MAP -> TrafficLightMapScreen(viewModel = viewModel)
+                AppTab.LIST -> TrafficLightListScreen(
+                    viewModel = viewModel,
+                    focusId = listFocus
+                )
+                AppTab.MAP -> TrafficLightMapScreen(
+                    viewModel = viewModel,
+                    onOpenInList = {
+                        listFocus = it
+                        selectedTab = AppTab.LIST
+                    }
+                )
             }
         }
     }
