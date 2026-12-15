@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 96" width="560" height="96" role="img" aria-label="Crossy Light">
+  <title>Crossy Light</title>
+  <defs>
+    <clipPath id="icon-mask"><rect x="18" y="18" width="72" height="72" rx="17" /></clipPath>
+  </defs>
+
+  <!-- App icon (the adaptive icon's visible 72 dp) -->
+  <svg x="0" y="0" width="96" height="96" viewBox="18 18 72 72">
+    <g clip-path="url(#icon-mask)">
+      <path fill="#1565C0" d="M0,0h108v108h-108z" />
+      <path fill="#FFFFFF" d="M33,38h42l1.5,4h-45z M30,47h48l2,5.5h-52z M26,58.5h56l2.5,7h-61z M21,72.5h66l3,9h-72z M14,92h80l4,11h-88z" />
+      <g transform="translate(54,54) scale(.92) translate(-54,-54)">
+        <path fill="#17202B" d="M46,24h16a9,9 0 0 1 9,9v42a9,9 0 0 1 -9,9h-16a9,9 0 0 1 -9,-9v-42a9,9 0 0 1 9,-9z" />
+        <path fill="#5A1F24" d="M42,40a12,12 0 1 1 24,0a12,12 0 1 1 -24,0z" />
+        <path fill="#FF4B3E" d="M54,40V28A12,12 0 1 1 42,40z" />
+        <path fill="#14A44D" d="M42,68a12,12 0 1 1 24,0a12,12 0 1 1 -24,0z" />
+        <path fill="#FFFFFF" transform="translate(43.4,57.6) scale(.85)"
+              d="M13.5,5.5c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM9.8,8.9L7,23h2.1l1.8,-8 2.1,2v6h2v-7.5l-2.1,-2 0.6,-3C14.8,12 16.8,13 19,13v-2c-1.9,0 -3.5,-1 -4.3,-2.4l-1,-1.6c-0.4,-0.6 -1,-1 -1.7,-1 -0.3,0 -0.5,0.1 -0.8,0.1L6,8.3V13h2V9.6l1.8,-0.7" />
+      </g>
+    </g>
+  </svg>
+
+  <text x="116" y="68" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
+        font-size="58" font-weight="700" letter-spacing="-0.5" fill="#1F2328">Crossy <tspan fill="#14A44D">Light</tspan></text>
+</svg>
