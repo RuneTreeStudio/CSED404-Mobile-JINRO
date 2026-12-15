@@ -3,6 +3,7 @@ package com.mobilecomputing.manual_data_logger.ui
 import com.mobilecomputing.manual_data_logger.cycle.CyclePattern
 import com.mobilecomputing.manual_data_logger.cycle.DayKind
 import com.mobilecomputing.manual_data_logger.cycle.Forecast
+import com.mobilecomputing.manual_data_logger.cycle.Observation
 import com.mobilecomputing.manual_data_logger.cycle.TimeWindow
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -64,3 +65,49 @@ fun TimeWindow.label(): String {
 
 private fun clock(secondOfDay: Int) =
     String.format(Locale.FRANCE, "%02d:%02d", secondOfDay / 3600, secondOfDay / 60 % 60)
+
+const val CHART_LEGEND = "Plein : saisi · Creux : déduit · Hachures : incertain"
+
+private fun CycleChart.approx() = if (greenMeasured) "" else "~"
+
+fun CycleChart.redLabel(): String = "rouge ${approx()}${redSeconds.roundToInt()} s"
+
+fun CycleChart.greenLabel(): String = "vert ${approx()}${greenSeconds.roundToInt()} s"
+
+/** The chart in words, for screen readers. */
+fun CycleChart.description(): String {
+    val about = if (greenMeasured) "" else "environ "
+    val logs = readings.size
+    return "Cycle de $cycleSeconds s : rouge $about${redSeconds.roundToInt()} s, puis vert $about" +
+        "${greenSeconds.roundToInt()} s. $logs relevé${if (logs > 1) "s" else ""} sur $visits " +
+        "passage${if (visits > 1) "s" else ""}."
+}
+
+/** Visits left out of the chart, if any. */
+fun CycleChart.hiddenNote(): String? = when (hiddenVisits) {
+    0 -> null
+    1 -> "+1 passage plus ancien (voir la liste)"
+    else -> "+$hiddenVisits passages plus anciens (voir la liste)"
+}
+
+/** One log in a line, worded as in the list. */
+fun Observation.detail(): String {
+    val what = when (this) {
+        is Observation.SetOff -> "Déduit · Parti après ${(atMs - sinceMs) / 1000} s d'attente"
+        is Observation.Green -> "Déduit · Traversée sans attendre"
+        is Observation.Seen -> {
+            val colour = if (isRed) "Rouge" else "Vert"
+            when {
+                countdown != null -> "Saisi · $colour, compteur $countdown s"
+                changed -> "Saisi · $colour, juste après le ${if (isRed) "vert" else "rouge"}"
+                else -> "Saisi · $colour"
+            }
+        }
+    }
+    return "${formatDateTime(atMs)} · $what"
+}
+
+/** @param names the names of the lights that turn green next, as "Feu n° 3" */
+fun nextGreenDetail(names: List<String>): String =
+    if (names.size == 1) "${names.single()} passe au vert ici : celui-ci doit être rouge avant."
+    else "${names.joinToString(" et ")} passent au vert ici : celui-ci doit être rouge avant."

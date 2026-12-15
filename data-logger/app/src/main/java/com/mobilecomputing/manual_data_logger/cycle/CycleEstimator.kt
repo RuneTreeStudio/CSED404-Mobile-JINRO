@@ -2,6 +2,7 @@ package com.mobilecomputing.manual_data_logger.cycle
 
 import kotlin.math.PI
 import kotlin.math.exp
+import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.sqrt
@@ -20,8 +21,14 @@ class CycleScores(
     val sameStartEveryDay: Double get() = sameStart.getValue(best)
 }
 
-/** @property day the latest day of logs, which [start] is about */
-class Timing(val day: Long, val start: Estimate, val length: Estimate)
+/**
+ * @property day the latest day of logs, which [start] is about
+ * @property next the light or lights of the intersection that turn green next
+ */
+class Timing(val day: Long, val start: Estimate, val length: Estimate, val next: NextGreen? = null)
+
+/** Seconds, five times in a hundred below [low], half below [middle], five above [high]. */
+data class Spread(val low: Double, val middle: Double, val high: Double)
 
 /**
  * Scores every common cycle by how well it explains the logs of one intersection, whose lights share
@@ -53,7 +60,7 @@ object CycleEstimator {
      */
     fun timings(lights: List<LightLogs>, cycle: Int, sameStartEveryDay: Double): Map<String, Timing> {
         val phases = lights.map { LightFit(it, cycle).phase(sameStartEveryDay) }
-        return lights.indices.associate { i ->
+        val own = lights.indices.associate { i ->
             val limits = (phases - phases[i]).map { next ->
                 val sameClock = if (next.day == phases[i].day) 1.0 else sameStartEveryDay
                 phases[i].limitedBy(next, sameClock)
@@ -62,6 +69,34 @@ object CycleEstimator {
                 limits.fold(1.0) { chance, limit -> chance * limit(green) }
             }
         }
+        return own.mapValues { (id, timing) ->
+            Timing(timing.day, timing.start, timing.length, nextGreen(id, own, cycle, sameStartEveryDay))
+        }
+    }
+
+    /** How long after the light turns green people set off, or tap: the same delays as the scoring. */
+    val setOffDelay: Spread by lazy {
+        val step = 0.01
+        val delays = generateSequence(CycleConfig.DELAY_MIN_S) { it + step }.takeWhile { it <= CycleConfig.DELAY_MAX_S }.toList()
+        val weights = delays.map { delayWeight(it) }
+        val total = weights.sum()
+        var sum = 0.0
+        val reached = weights.map { sum += it / total; sum }
+        fun quantile(share: Double) = delays[reached.indexOfFirst { it >= share }]
+        Spread(quantile(0.05), quantile(0.5), quantile(0.95))
+    }
+
+    /** From the middles of the starts. Only for showing it: the limits above weigh every possible start. */
+    private fun nextGreen(id: String, timings: Map<String, Timing>, cycle: Int, sameStartEveryDay: Double): NextGreen? {
+        val mine = timings.getValue(id)
+        val inTurn = timings.filterKeys { it != id }
+            .filterValues { it.day == mine.day || sameStartEveryDay >= 0.5 }
+            .mapValues { (_, other) -> other to (other.start.seconds - mine.start.seconds).mod(cycle.toDouble()) }
+            .filterValues { (_, gap) -> gap > CycleConfig.TOGETHER_S && gap < cycle - CycleConfig.TOGETHER_S }
+        val first = inTurn.values.minOfOrNull { it.second } ?: return null
+        val together = inTurn.filterValues { it.second <= first + CycleConfig.TOGETHER_S }
+        val margin = together.values.maxOf { hypot(mine.start.margin, it.first.start.margin) }
+        return NextGreen(together.keys.sorted(), Estimate(first, margin))
     }
 }
 

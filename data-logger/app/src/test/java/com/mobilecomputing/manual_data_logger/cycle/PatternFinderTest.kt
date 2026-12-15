@@ -24,6 +24,8 @@ class PatternFinderTest {
         assertStart(14, pattern)
         assertEquals(DayKind.SUNDAY, pattern.windows.single().day)
         assertEquals(6, pattern.logs)
+        assertEquals(pattern.logs, pattern.observations.size)
+        assertEquals("no other light", null, pattern.nextGreen)
         assertEquals(1, pattern.days)
         assertEquals("assumed after one day", CycleConfig.P_UNCHANGED, pattern.sameStartEveryDay, 1e-6)
         assertFalse(pattern.greenMeasured)
@@ -158,6 +160,22 @@ class PatternFinderTest {
         assertTrue("${alone("south")}", alone("south").seconds > longest)
         assertTrue("known better", green("north", lights).margin < alone("north").margin)
         assertEquals("starting together is no limit", alone("east"), green("east", lights.take(2)))
+
+        val found = PatternFinder.find(lights)
+        fun next(id: String) = found.getValue(id).patterns.single().nextGreen!!
+        assertEquals("east starts with it", listOf("north"), next("west").lightIds)
+        assertEquals(64.0, next("west").after.seconds, 4.0)
+        assertEquals(listOf("east", "west"), next("south").lightIds)
+        assertEquals(27.0, next("south").after.seconds, 4.0)
+    }
+
+    @Test
+    fun setOffDelay_isThatOfTheScoring() {
+        with(CycleEstimator.setOffDelay) {
+            assertEquals(-0.86, low, 0.05)
+            assertEquals(2.25, middle, 0.05)
+            assertEquals(6.21, high, 0.05)
+        }
     }
 
     /** Taps on each change of a light that starts with [evening] and stays green for 35 s. */

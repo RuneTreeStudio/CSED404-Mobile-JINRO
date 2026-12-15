@@ -24,12 +24,18 @@ import androidx.compose.ui.unit.dp
 import com.mobilecomputing.manual_data_logger.cycle.Forecast
 import com.mobilecomputing.manual_data_logger.cycle.LightCycle
 
-/** The cycle a light follows now, with a way to the rest in the list. */
+/**
+ * The cycle a light follows now, drawn with the logs it rests on, and a way to the rest in the list.
+ *
+ * @param numbers light numbers by crossing id
+ */
 @Composable
 fun CyclePanel(
     light: LoggedLight,
     cycle: LightCycle?,
     forecast: Forecast?,
+    nowMs: Long,
+    numbers: Map<String, Long>,
     onClose: () -> Unit,
     onOpenInList: () -> Unit,
     modifier: Modifier = Modifier
@@ -38,7 +44,7 @@ fun CyclePanel(
         Column(
             Modifier
                 .fillMaxWidth()
-                .heightIn(max = 300.dp)
+                .heightIn(max = 420.dp)
                 .verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -54,6 +60,8 @@ fun CyclePanel(
                 }
                 IconButton(onClose) { Icon(Icons.Rounded.Close, contentDescription = "Fermer") }
             }
+            // Not for an unsettled cycle: the logs would scatter and look like a fact.
+            if (forecast is Forecast.Known) CycleDiagram(forecast, nowMs, numbers)
             // Only the pattern in use: when and where each was seen is in the list.
             (forecast?.pattern ?: cycle?.patterns?.singleOrNull())?.let { pattern ->
                 Section(pattern.logCount(), listOf(pattern.summary()))

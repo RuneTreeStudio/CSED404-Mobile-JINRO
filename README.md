@@ -138,6 +138,8 @@ are estimates, so the screen always reminds the user to look at the light.
   contradict it start a second pattern and leave the first untouched. From then on, the one seen at the
   closest hours and days applies; for the same hours, the newer one.
 - **Below 90% confidence in the cycle, the light shows "?"** with the likeliest values, not a countdown.
+- **Tapping a light draws its cycle**: every log folded onto one cycle, a row per visit, where the light is now,
+  and hatching where a change is uncertain, such as the end of a green nobody saw. Tapping a log explains it.
 - **All times come from GPS**, not from the phone's clock. Nothing corrects that clock without a network: it was
   2.7 s fast after two walks.
 - **Reliability** multiplies how sure the cycle is, how likely the pattern is to apply now, and how likely

@@ -186,6 +186,8 @@ fun TrafficLightMapScreen(
                     light = selected,
                     cycle = cycles?.get(selected.crossing.id),
                     forecast = forecast(selected),
+                    nowMs = now,
+                    numbers = log.numbers,
                     onClose = { selectedId = null },
                     onOpenInList = { onOpenInList(selected.crossing.id) }
                 )

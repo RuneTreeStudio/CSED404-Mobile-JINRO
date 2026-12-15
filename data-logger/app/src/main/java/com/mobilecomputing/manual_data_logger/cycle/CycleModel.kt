@@ -35,6 +35,8 @@ data class LightCycle(val lightId: String, val patterns: List<CyclePattern>)
  * @property logs how many logs of this light it rests on
  * @property days on how many dates. After only one, [sameStartEveryDay] is an assumption.
  * @property lastDay days since 1970, where the light is
+ * @property observations the logs of this light it rests on, for showing them
+ * @property nextGreen the light of the same intersection that turns green next, if any has logs
  */
 data class CyclePattern(
     val windows: List<TimeWindow>,
@@ -48,11 +50,19 @@ data class CyclePattern(
     val logs: Int,
     val days: Int,
     val lastDay: Long,
-    val lastLogMs: Long
+    val lastLogMs: Long,
+    val observations: List<Observation>,
+    val nextGreen: NextGreen?
 ) {
     /** Sure enough to show a state. Below that, it would be a guess that looks like a fact. */
     val isSettled: Boolean get() = confidence >= CycleConfig.SETTLED
 }
+
+/**
+ * The lights of an intersection that turn green next, together, [after] seconds after this one's green starts.
+ * This green has to end before theirs start.
+ */
+data class NextGreen(val lightIds: List<String>, val after: Estimate)
 
 data class CycleOption(val seconds: Int, val probability: Double)
 
