@@ -1,9 +1,7 @@
 # CSED404 Mobile & Ubiquitous Computing project
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/banner-dark.svg">
-  <img src="docs/banner.svg" alt="Crossy Light" height="64">
-</picture>
+<img src="docs/banner.svg#gh-light-mode-only" alt="Crossy Light" height="64">
+<img src="docs/banner-dark.svg#gh-dark-mode-only" alt="Crossy Light" height="64">
 
 An Android app that records when pedestrian lights are red or green. The user can tap what they see,
 but the phone also works it out alone: it senses which crossing the user is at, whether they wait, and
