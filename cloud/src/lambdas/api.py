@@ -1,6 +1,7 @@
 """The only door the phones use: a Lambda function URL.
 
     POST /events   {deviceId, sentAt, events: [...]}  -> {accepted, duplicates, rejected: [...]}
+    GET  /cycles                                      -> {version, computedAt, cycles: [...]}  (see estimate.py)
     GET  /health                                      -> {ok: true, serverTime}   (to check a deployment)
 
 The phones carry a shared key (header ``x-api-key``). It stops casual abuse of a student project,
@@ -17,7 +18,7 @@ import re
 import time
 from typing import Callable
 
-from .store import Store
+from .store import CycleStore, Store
 
 MAX_BATCH = 100
 MAX_SKEW_MS = 30_000  # a phone clock further off than this would shift every onset it reports
@@ -79,8 +80,10 @@ def validate_event(raw: dict, device_id: str, now_ms: int) -> dict:
 
 
 class Api:
-    def __init__(self, store: Store, api_key: str, now_ms: Callable[[], int] | None = None) -> None:
+    def __init__(self, store: Store, api_key: str, now_ms: Callable[[], int] | None = None,
+                 cycles: CycleStore | None = None) -> None:
         self.store = store
+        self.cycles = cycles
         self.api_key = api_key
         self.now_ms = now_ms or (lambda: int(time.time() * 1000))
 
@@ -92,6 +95,9 @@ class Api:
             return _reply(401, {"error": "unauthorized"})
         if method == "POST" and path == "/events":
             return self._post_events(event)
+        if method == "GET" and path == "/cycles" and self.cycles:
+            # Every light at once: which ones a phone is interested in would say where it is.
+            return _reply(200, self.cycles.get() or {"version": 1, "computedAt": None, "cycles": []})
         if method == "GET" and path == "/health":
             return _reply(200, {"ok": True, "serverTime": self.now_ms()})
         return _reply(404, {"error": "not_found"})
@@ -141,7 +147,11 @@ _api: Api | None = None
 def handler(event, context):
     global _api
     if _api is None:
+        import boto3
+
         from .store import DynamoStore
 
-        _api = Api(DynamoStore(os.environ["EVENTS_TABLE"]), os.environ["API_KEY"])
+        resource = boto3.resource("dynamodb")
+        _api = Api(DynamoStore(os.environ["EVENTS_TABLE"], resource), os.environ["API_KEY"],
+                   cycles=CycleStore(os.environ["CYCLES_TABLE"], resource))
     return _api.handle(event)
