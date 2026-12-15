@@ -73,7 +73,7 @@ Resources:
       Runtime: python3.14
       Architectures: [arm64]
       MemorySize: 1769   # one full processor: the estimation is all computing
-      Timeout: 900
+      Timeout: 300   # even if every hourly run lasted that long, a month would stay in the free allowance
       CodeUri: src/
       Handler: lambdas.estimate.handler
       Environment:

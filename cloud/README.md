@@ -266,8 +266,9 @@ stops the billing by itself, hence the budget alert.
 - The key is in the APK. It stops casual abuse, not a motivated attacker: anyone who unpacks the app
   could add fake events. Per-device keys would be the next step.
 - **The estimation takes longer the more days a light was logged**: on a laptop, 2 s for one light with 60 logs
-  over 10 days, and 1 minute with 360 logs over 60 days, the longest events are kept. A Lambda is stopped after
-  15 minutes, so about fifteen lights logged every day would be too many. An e-mail would say so.
+  over 10 days, and 1 minute with 360 logs over 60 days, the longest events are kept. The job is
+  stopped after 5 minutes, so that it can never cost anything: about five lights logged every day would be too
+  many. An e-mail would say so. A Lambda can be given up to 15 minutes (`Timeout` in `template.yaml`).
 - `GET /cycles` says to the millisecond when a light was last logged, though not by whom. With few users, that
   can be enough to guess.
 - Lights are taken to run a fixed plan. Those that adapt to traffic are not recognised.
