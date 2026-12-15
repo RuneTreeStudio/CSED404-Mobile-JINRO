@@ -7,7 +7,6 @@ import com.mobilecomputing.manual_data_logger.cycle.LightTime
 import com.mobilecomputing.manual_data_logger.cycle.Observation
 import kotlin.math.abs
 import kotlin.math.exp
-import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
@@ -141,23 +140,26 @@ data class CycleChart(
 fun cycleChart(pattern: CyclePattern): CycleChart {
     val cycle = pattern.cycleSeconds.toDouble()
     val green = pattern.greenLength.seconds
-    val startMargin = pattern.greenStart.margin
-    val endMargin = hypot(startMargin, pattern.greenLength.margin) // as Forecast.margin
+    // How far each change may fall before and after its likeliest second: the zones are not symmetric.
+    val early = pattern.greenStart.below
+    val late = pattern.greenStart.above
+    val endEarly = pattern.greenEnd.below
+    val endLate = pattern.greenEnd.above
     // The green and its doubt in the middle, half of the red on either side.
-    val focus = min(startMargin + green + endMargin, cycle)
-    val start = (cycle - focus) / 2 + startMargin
+    val focus = min(early + green + endLate, cycle)
+    val start = (cycle - focus) / 2 + early
     val end = start + green
     val windowStart = (-start).mod(cycle)
-    val scale = ChartScale(cycle, start - startMargin, start - startMargin + focus)
+    val scale = ChartScale(cycle, start - early, start - early + focus)
 
     val zones = listOf(
-        Zone(0.0, start - startMargin, ZoneKind.RED),
-        Zone(start - startMargin, start, ZoneKind.RED_UNSURE),
-        Zone(start, min(start + startMargin, end), ZoneKind.GREEN_UNSURE),
-        Zone(start + startMargin, end - endMargin, ZoneKind.GREEN),
-        Zone(max(end - endMargin, start + startMargin), end, ZoneKind.GREEN_UNSURE),
-        Zone(end, end + endMargin, ZoneKind.RED_UNSURE),
-        Zone(end + endMargin, cycle, ZoneKind.RED)
+        Zone(0.0, start - early, ZoneKind.RED),
+        Zone(start - early, start, ZoneKind.RED_UNSURE),
+        Zone(start, min(start + late, end), ZoneKind.GREEN_UNSURE),
+        Zone(start + late, end - endEarly, ZoneKind.GREEN),
+        Zone(max(end - endEarly, start + late), end, ZoneKind.GREEN_UNSURE),
+        Zone(end, end + endLate, ZoneKind.RED_UNSURE),
+        Zone(end + endLate, cycle, ZoneKind.RED)
     ).map { it.copy(from = it.from.coerceIn(0.0, cycle), to = it.to.coerceIn(0.0, cycle)) }.filter { it.to > it.from }
 
     val startSeen = pattern.observations.any {

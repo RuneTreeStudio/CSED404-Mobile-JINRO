@@ -1,6 +1,8 @@
 package com.mobilecomputing.manual_data_logger.cycle
 
 import kotlinx.coroutines.flow.Flow
+import kotlin.math.hypot
+import kotlin.math.max
 
 /**
  * What is known about the cycles of the lights, whoever worked it out.
@@ -56,6 +58,17 @@ data class CyclePattern(
 ) {
     /** Sure enough to show a state. Below that, it would be a guess that looks like a fact. */
     val isSettled: Boolean get() = confidence >= CycleConfig.SETTLED
+
+    /**
+     * When a green ends, in seconds after midnight on [lastDay]. It is early if the green starts early or is
+     * short, late if it starts late or is long: each side combines the same sides of both.
+     */
+    val greenEnd: Estimate
+        get() = Estimate(
+            greenStart.seconds + greenLength.seconds,
+            below = hypot(greenStart.below, greenLength.below),
+            above = hypot(greenStart.above, greenLength.above)
+        )
 }
 
 /**
@@ -66,8 +79,16 @@ data class NextGreen(val lightIds: List<String>, val after: Estimate)
 
 data class CycleOption(val seconds: Int, val probability: Double)
 
-/** Right to within [margin], nine times out of ten. */
-data class Estimate(val seconds: Double, val margin: Double)
+/**
+ * Nine times out of ten between [seconds] − [below] and [seconds] + [above]. The two differ: a green that the next
+ * light's start cuts short cannot end much later, but may end well earlier.
+ */
+data class Estimate(val seconds: Double, val below: Double, val above: Double) {
+    constructor(seconds: Double, margin: Double) : this(seconds, margin, margin)
+
+    /** The wider side, where one number has to do. */
+    val margin: Double get() = max(below, above)
+}
 
 enum class DayKind { WEEKDAY, SATURDAY, SUNDAY }
 

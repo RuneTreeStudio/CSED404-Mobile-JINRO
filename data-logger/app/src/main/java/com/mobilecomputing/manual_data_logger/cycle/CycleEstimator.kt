@@ -4,7 +4,6 @@ import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.ln
-import kotlin.math.max
 import kotlin.math.sqrt
 
 /** @property cycles the probability of each cycle */
@@ -260,7 +259,7 @@ private fun greenLengths(crossingLength: Double, cycle: Int): Map<Int, Double> {
     return weights.mapValues { it.value / total }.filterValues { it > 1e-5 }
 }
 
-/** The middle of a distribution, and a margin that holds 90% of it. */
+/** The middle of a distribution, and how far below and above it 90% of it lies. */
 private fun middle(weights: DoubleArray): Estimate {
     val total = weights.sum()
     fun reaching(share: Double): Int {
@@ -271,7 +270,7 @@ private fun middle(weights: DoubleArray): Estimate {
         } ?: weights.lastIndex
     }
     val median = reaching(0.5)
-    return Estimate(median.toDouble(), max(median - reaching(0.05), reaching(0.95) - median).toDouble())
+    return Estimate(median.toDouble(), below = (median - reaching(0.05)).toDouble(), above = (reaching(0.95) - median).toDouble())
 }
 
 private fun List<DoubleArray>.total(): DoubleArray =

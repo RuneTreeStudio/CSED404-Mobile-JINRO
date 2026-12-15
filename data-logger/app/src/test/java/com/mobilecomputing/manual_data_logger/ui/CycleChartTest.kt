@@ -76,6 +76,19 @@ class CycleChartTest {
     }
 
     @Test
+    fun zones_followEachSideOfTheDoubt() {
+        // Starts 1 s early to 3 s late; lasts 7 s less to 3 s more, as when the next light cuts it short.
+        val pattern = light(waited).copy(greenStart = Estimate(19 * 3600 + 10.0, 1.0, 3.0), greenLength = Estimate(31.0, 7.0, 3.0))
+        val chart = cycleChart(pattern)
+        val doubts = chart.zones.filter { it.kind == ZoneKind.RED_UNSURE || it.kind == ZoneKind.GREEN_UNSURE }
+        listOf(1.0, 3.0, hypot(1.0, 7.0), hypot(3.0, 3.0)).zip(doubts) { width, zone ->
+            assertEquals("$zone", width, zone.to - zone.from, 1e-9)
+        }
+        assertEquals(chart.greenStartX, doubts[0].to, 1e-9)
+        assertEquals(chart.greenEndX, doubts[3].from, 1e-9)
+    }
+
+    @Test
     fun theScale_givesTheGreenMostOfTheWidth_andSqueezesTheRed() {
         val chart = cycleChart(light(waited))
         val scale = chart.scale

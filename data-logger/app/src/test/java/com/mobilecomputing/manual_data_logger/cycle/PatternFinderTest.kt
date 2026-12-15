@@ -157,6 +157,7 @@ class PatternFinderTest {
 
         val longest = 120 + 14 - 107 - CycleConfig.CLEARANCE_S // until west and east start again
         assertTrue("${green("south", lights)}", green("south", lights).seconds < longest)
+        with(green("south", lights)) { assertTrue("cut short, so it cannot be much longer: $this", above < below) }
         assertTrue("${alone("south")}", alone("south").seconds > longest)
         assertTrue("known better", green("north", lights).margin < alone("north").margin)
         assertEquals("starting together is no limit", alone("east"), green("east", lights.take(2)))
