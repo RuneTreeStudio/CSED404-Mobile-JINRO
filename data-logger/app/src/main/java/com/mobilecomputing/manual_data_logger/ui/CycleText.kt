@@ -47,8 +47,9 @@ fun CyclePattern.summary(): String =
     }
 
 /** When the pattern was seen, and on how many logs it rests. */
-fun CyclePattern.origin(): String =
-    windows.joinToString(" · ") { it.label() } + " · $logs relevé${if (logs > 1) "s" else ""}"
+fun CyclePattern.origin(): String = (windows.map { it.label() } + logCount()).joinToString(" · ")
+
+fun CyclePattern.logCount(): String = "$logs relevé${if (logs > 1) "s" else ""}"
 
 fun TimeWindow.label(): String {
     val days = when (day) {

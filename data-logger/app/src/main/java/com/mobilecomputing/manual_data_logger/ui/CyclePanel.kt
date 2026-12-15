@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.dp
 import com.mobilecomputing.manual_data_logger.cycle.Forecast
 import com.mobilecomputing.manual_data_logger.cycle.LightCycle
 
-/** What is known about one light's cycle, with a way to its logs in the list. */
+/** The cycle a light follows now, with a way to the rest in the list. */
 @Composable
 fun CyclePanel(
     light: LoggedLight,
@@ -54,9 +54,9 @@ fun CyclePanel(
                 }
                 IconButton(onClose) { Icon(Icons.Rounded.Close, contentDescription = "Fermer") }
             }
-            cycle?.patterns?.forEach { pattern ->
-                val current = if (cycle.patterns.size > 1 && pattern == forecast?.pattern) " (utilisé maintenant)" else ""
-                Section(pattern.origin() + current, listOf(pattern.summary()))
+            // Only the pattern in use: when and where each was seen is in the list.
+            (forecast?.pattern ?: cycle?.patterns?.singleOrNull())?.let { pattern ->
+                Section(pattern.logCount(), listOf(pattern.summary()))
             }
             TextButton(onClick = onOpenInList, modifier = Modifier.align(Alignment.End)) {
                 Text("Voir dans la liste")

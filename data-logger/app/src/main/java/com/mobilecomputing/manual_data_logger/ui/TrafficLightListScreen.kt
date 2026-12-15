@@ -19,6 +19,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.mobilecomputing.manual_data_logger.cycle.LightCycle
 import com.mobilecomputing.manual_data_logger.data.db.Crossing
 import com.mobilecomputing.manual_data_logger.data.db.SignalStatus
 import com.mobilecomputing.manual_data_logger.data.db.TrafficLightPoint
@@ -37,6 +38,7 @@ fun TrafficLightListScreen(
 ) {
     val log by viewModel.lightLog.collectAsState()
     val crossings by viewModel.crossings.collectAsState()
+    val cycles by viewModel.cycles.collectAsState()
     var assigning by remember { mutableStateOf<TrafficLightPoint?>(null) }
     var confirmingDelete by remember { mutableStateOf(false) }
     val isEmpty = log.lights.isEmpty() && log.unassigned.isEmpty()
@@ -95,6 +97,7 @@ fun TrafficLightListScreen(
                 items(log.lights, key = { "light-${it.number}" }) { light ->
                     LightCard(
                         light,
+                        cycles?.get(light.crossing.id),
                         viewModel,
                         focused = light.crossing.id == focusId,
                         onMove = { assigning = it }
@@ -146,6 +149,7 @@ fun TrafficLightListScreen(
 @Composable
 private fun LightCard(
     light: LoggedLight,
+    cycle: LightCycle?,
     viewModel: TrafficLightViewModel,
     focused: Boolean,
     onMove: (TrafficLightPoint) -> Unit
@@ -194,6 +198,20 @@ private fun LightCard(
             }
         }
         if (expanded) {
+            if (!cycle?.patterns.isNullOrEmpty()) {
+                HorizontalDivider()
+                Column(
+                    Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    cycle.patterns.forEach { pattern ->
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(pattern.origin(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Detail(pattern.summary())
+                        }
+                    }
+                }
+            }
             light.entries.forEach { entry ->
                 HorizontalDivider()
                 when (entry) {
