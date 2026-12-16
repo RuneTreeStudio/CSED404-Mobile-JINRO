@@ -8,11 +8,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.lifecycleScope
 import com.mobilecomputing.manual_data_logger.data.cloud.CloudSyncWorker
+import com.mobilecomputing.manual_data_logger.data.cloud.CycleDownload
 import com.mobilecomputing.manual_data_logger.ui.MainContainerScreen
 import com.mobilecomputing.manual_data_logger.ui.theme.ManualDataLoggerTheme
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    override fun onStart() {
+        super.onStart()
+        // Android may not have run the daily job yet.
+        lifecycleScope.launch { CycleDownload.get(applicationContext).downloadIfStale() }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

@@ -10,7 +10,7 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
-/** The call to the backend (cloud/README.md). Blocking: use it from a background dispatcher, as CloudSync does. */
+/** The calls to the backend (cloud/README.md). Blocking: use it from a background dispatcher, as CloudSync does. */
 class CloudApi(
     baseUrl: String,
     private val apiKey: String,
@@ -23,6 +23,15 @@ class CloudApi(
         data class Done(val accepted: Int, val duplicates: Int, val rejected: Set<String>) : Upload
         data class ClockSkew(val skewMs: Long) : Upload
         data class Failed(val reason: String) : Upload
+    }
+
+    /** The answer of GET /cycles, as it is. Throws an [IOException] if it cannot be had. */
+    fun getCycles(): String {
+        val request = Request.Builder().url("$base/cycles").header("x-api-key", apiKey).build()
+        return client.newCall(request).execute().use { r ->
+            if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
+            r.body.string()
+        }
     }
 
     fun postEvents(deviceId: String, events: List<JSONObject>, nowMs: Long): Upload {

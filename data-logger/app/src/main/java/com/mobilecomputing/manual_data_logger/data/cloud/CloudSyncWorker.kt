@@ -12,7 +12,7 @@ import com.mobilecomputing.manual_data_logger.data.db.AppDatabase
 import java.util.concurrent.TimeUnit
 
 /**
- * The daily upload. Android runs it about once a day, when there is a network and the battery is
+ * The daily upload, and the download of the cycles. Android runs it about once a day, when there is a network and the battery is
  * not low, even if the app is closed. The exact time is the system's choice.
  */
 class CloudSyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -20,7 +20,9 @@ class CloudSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
     override suspend fun doWork(): Result {
         val sync = CloudSync.create(applicationContext, AppDatabase.getDatabase(applicationContext))
             ?: return Result.success() // no CLOUD_URL in this build: nothing to do
-        return when (sync.syncNow()) {
+        val sent = sync.syncNow()
+        CycleDownload.get(applicationContext).downloadIfStale()
+        return when (sent) {
             is CloudSync.Result.Ok -> Result.success()
             // A wrong clock does not fix itself in a few minutes: the next daily run tries again.
             is CloudSync.Result.ClockSkew -> Result.success()

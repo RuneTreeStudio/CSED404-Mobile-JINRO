@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
-Description: Pedestrian light logs - event intake API and its table. Estimation is not part of this stack yet.
+Description: Pedestrian light logs - the API of the phones, the estimation of the cycles, and their tables.
 
 Parameters:
   ApiKey:
@@ -13,8 +13,8 @@ Parameters:
     Description: Where the Lambda error alarm is sent.
 
 Resources:
-  # Provisioned capacity, not on-demand: 5 write + 5 read units stay inside the always-free 25 + 25,
-  # and a flood of requests is throttled instead of billed.
+  # Provisioned capacity, not on-demand: the three tables together stay inside the always-free 25 write + 25
+  # read units, and a flood of requests is throttled instead of billed.
   EventsTable:
     Type: AWS::DynamoDB::Table
     Properties:
@@ -26,6 +26,26 @@ Resources:
         - {AttributeName: eventId, KeyType: RANGE}
       ProvisionedThroughput: {ReadCapacityUnits: 5, WriteCapacityUnits: 5}
       TimeToLiveSpecification: {AttributeName: expiresAt, Enabled: true}
+
+  # Where each crossing is, from OpenStreetMap. Filled by tools/load_crossings.py.
+  CrossingsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      AttributeDefinitions:
+        - {AttributeName: crossingId, AttributeType: S}
+      KeySchema:
+        - {AttributeName: crossingId, KeyType: HASH}
+      ProvisionedThroughput: {ReadCapacityUnits: 5, WriteCapacityUnits: 5}
+
+  # A single item: the last estimation.
+  CyclesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      AttributeDefinitions:
+        - {AttributeName: id, AttributeType: S}
+      KeySchema:
+        - {AttributeName: id, KeyType: HASH}
+      ProvisionedThroughput: {ReadCapacityUnits: 5, WriteCapacityUnits: 5}
 
   ApiFunction:
     Type: AWS::Serverless::Function
@@ -39,11 +59,40 @@ Resources:
       Environment:
         Variables:
           EVENTS_TABLE: !Ref EventsTable
+          CYCLES_TABLE: !Ref CyclesTable
+          ESTIMATE_FUNCTION: !Ref EstimateFunction
           API_KEY: !Ref ApiKey
       FunctionUrlConfig:
         AuthType: NONE   # protected by the shared key checked in the handler
       Policies:
         - DynamoDBWritePolicy: {TableName: !Ref EventsTable}
+        - LambdaInvokePolicy: {FunctionName: !Ref EstimateFunction}
+        - DynamoDBReadPolicy: {TableName: !Ref CyclesTable}
+
+  EstimateFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.14
+      Architectures: [arm64]
+      MemorySize: 1769   # one full processor: the estimation is all computing
+      Timeout: 300   # even if every hourly run lasted that long, a month would stay in the free allowance
+      CodeUri: src/
+      Handler: lambdas.estimate.handler
+      Environment:
+        Variables:
+          EVENTS_TABLE: !Ref EventsTable
+          CROSSINGS_TABLE: !Ref CrossingsTable
+          CYCLES_TABLE: !Ref CyclesTable
+      Events:
+        Hourly:   # it stops at once when there is no new event
+          Type: Schedule
+          Properties: {Schedule: rate(1 hour)}
+      EventInvokeConfig: {MaximumRetryAttempts: 0}   # the next hour is the retry
+      Policies:
+        - DynamoDBReadPolicy: {TableName: !Ref EventsTable}
+        - DynamoDBReadPolicy: {TableName: !Ref CrossingsTable}
+        - DynamoDBReadPolicy: {TableName: !Ref CyclesTable}
+        - DynamoDBWritePolicy: {TableName: !Ref CyclesTable}
 
   ErrorAlarm:
     Type: AWS::CloudWatch::Alarm
@@ -53,6 +102,22 @@ Resources:
       MetricName: Errors
       Dimensions:
         - {Name: FunctionName, Value: !Ref ApiFunction}
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+  EstimateErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: The estimation failed or ran out of time.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - {Name: FunctionName, Value: !Ref EstimateFunction}
       Statistic: Sum
       Period: 3600
       EvaluationPeriods: 1
@@ -73,3 +138,9 @@ Outputs:
     Value: !GetAtt ApiFunctionUrl.FunctionUrl
   EventsTableName:
     Value: !Ref EventsTable
+  CrossingsTableName:
+    Description: For tools/load_crossings.py.
+    Value: !Ref CrossingsTable
+  EstimateFunctionName:
+    Description: To run the estimation by hand.
+    Value: !Ref EstimateFunction
