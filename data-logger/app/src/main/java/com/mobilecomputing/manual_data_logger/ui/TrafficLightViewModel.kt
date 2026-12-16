@@ -5,9 +5,11 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.mobilecomputing.manual_data_logger.cycle.CloudCycleSource
 import com.mobilecomputing.manual_data_logger.cycle.CycleSource
 import com.mobilecomputing.manual_data_logger.cycle.LightCycle
 import com.mobilecomputing.manual_data_logger.cycle.LocalCycleSource
+import com.mobilecomputing.manual_data_logger.data.cloud.CycleDownload
 import com.mobilecomputing.manual_data_logger.data.db.AppDatabase
 import com.mobilecomputing.manual_data_logger.data.db.Crossing
 import com.mobilecomputing.manual_data_logger.data.db.CrossingGeometry
@@ -65,9 +67,11 @@ class TrafficLightViewModel(application: Application) : AndroidViewModel(applica
         ::buildLightLog
     ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LightLog())
 
-    /** Where the cycles come from. A server can take over by replacing this line. */
-    private val cycleSource: CycleSource =
-        LocalCycleSource(lightLog.dropWhile { it.lights.isEmpty() }.map { it.toCycleLogs() }) // empty while loading
+    /** The cloud first. The phone's own estimation goes away once the cloud's is proven in the street. */
+    private val cycleSource: CycleSource = CloudCycleSource(
+        cloud = CycleDownload.get(application).cycles,
+        phone = LocalCycleSource(lightLog.dropWhile { it.lights.isEmpty() }.map { it.toCycleLogs() }) // empty while loading
+    )
 
     /** By crossing id. Null until they have been worked out. */
     val cycles: StateFlow<Map<String, LightCycle>?> = cycleSource.cycles
