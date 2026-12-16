@@ -75,7 +75,7 @@ Resources:
       Runtime: python3.14
       Architectures: [arm64]
       MemorySize: 1769   # one full processor: the estimation is all computing
-      Timeout: 300   # even if every hourly run lasted that long, a month would stay in the free allowance
+      Timeout: 300   # RUN_LIMIT_MS in store.py depends on it
       CodeUri: src/
       Handler: lambdas.estimate.handler
       Environment:
@@ -84,10 +84,10 @@ Resources:
           CROSSINGS_TABLE: !Ref CrossingsTable
           CYCLES_TABLE: !Ref CyclesTable
       Events:
-        Hourly:   # it stops at once when there is no new event
+        Daily:   # 3:00 in Korea, given in UTC. The phones download the cycles from 4:00 (READY_HOUR in the app)
           Type: Schedule
-          Properties: {Schedule: rate(1 hour)}
-      EventInvokeConfig: {MaximumRetryAttempts: 0}   # the next hour is the retry
+          Properties: {Schedule: "cron(0 18 * * ? *)"}
+      EventInvokeConfig: {MaximumRetryAttempts: 0}   # an e-mail tells; POST /estimate runs it again
       Policies:
         - DynamoDBReadPolicy: {TableName: !Ref EventsTable}
         - DynamoDBReadPolicy: {TableName: !Ref CrossingsTable}

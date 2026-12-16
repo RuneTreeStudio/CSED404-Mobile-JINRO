@@ -1,4 +1,4 @@
-"""The job, run every hour and by ``POST /estimate``: reads everyone's events, estimates the cycles, and stores them for ``GET /cycles``.
+"""The job, run every night and by ``POST /estimate``: reads everyone's events, estimates the cycles, and stores them for ``GET /cycles``.
 
 It starts over from all the events each time, so a change to the estimation applies to past events too.
 """
@@ -107,7 +107,7 @@ def run(events: DynamoStore, crossings: CrossingStore, cycles: CycleStore, now_m
 
 
 def run_once(events: DynamoStore, crossings: CrossingStore, cycles: CycleStore, now_ms: Callable[[], int]) -> dict:
-    """[run], unless the hour and a phone, or two phones, ask for it at the same time."""
+    """[run], unless the schedule and a phone, or two phones, ask for it at the same time."""
     started = now_ms()
     if not cycles.start_run(started):
         return {"alreadyRunning": True}

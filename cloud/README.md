@@ -6,13 +6,13 @@ everyone's logs, and the phones can download the result.
 ```
  phone (CloudSync) ──POST /events──▶ Lambda (api.py) ──▶ table "events"
                                                              │
- table "crossings" ──────────────▶ Lambda (estimate.py) ◀────┘   every hour
+ table "crossings" ──────────────▶ Lambda (estimate.py) ◀────┘   every night
                                           │
  phone ◀──GET /cycles── Lambda (api.py) ◀─┴─ table "cycles"
 ```
 
 It is fully serverless: no machine of ours runs anywhere. AWS starts the functions only when a request
-arrives or the hour comes, and there is nothing to patch or restart.
+arrives or the time of the job comes, and there is nothing to patch or restart.
 
 Status: **the collection is deployed** (Seoul), and one real phone has sent events that reached the table.
 **The estimation is deployed, and the app downloads the cycles.** It does not estimate any itself.
@@ -22,7 +22,7 @@ Status: **the collection is deployed** (Seoul), and one real phone has sent even
 | Part | Role |
 |---|---|
 | **Lambda** (`src/lambdas/api.py`) | Runs our Python code on demand. Checks the key, validates every event, refuses duplicates, writes to the table. It is the only thing allowed to write to it. Also gives the phones the last estimation. |
-| **Estimation** (`src/lambdas/estimate.py`) | Every hour, reads all the events, estimates the cycles with `src/estimator/` and stores them. Stops at once when there is no new event. |
+| **Estimation** (`src/lambdas/estimate.py`) | Every day at 3:00 in Korea, and when a phone asks, reads all the events, estimates the cycles with `src/estimator/` and stores them. Stops at once when there is no new event. |
 | **Function URL** | The public HTTPS address of the Lambda. It has no AWS authentication on purpose: the `x-api-key` header is the protection, checked by the function. |
 | **DynamoDB** | The database, managed by AWS. It only stores: `events` (what the phones sent), `crossings` (where each crossing is) and `cycles` (the last estimation). |
 | **CloudWatch alarms + SNS** | An e-mail when a function fails at least once in an hour. |
@@ -181,7 +181,7 @@ continuous use, so it would start costing when the Free plan ends.
 ## Layout
 
 ```
-src/lambdas/    api.py (the phones), estimate.py (the hourly job), store.py (DynamoDB)
+src/lambdas/    api.py (the phones), estimate.py (the nightly job), store.py (DynamoDB)
 src/estimator/  the estimation, without anything of AWS
 tools/          load_crossings.py, delete_device.py
 tests/          pytest; DynamoDB is simulated with moto
@@ -291,19 +291,17 @@ stops the billing by itself, hence the budget alert.
   could add fake events. Per-device keys would be the next step.
 - **The estimation takes longer the more days a light was logged**: on a laptop, 2 s for one light with 60 logs
   over 10 days, and 1 minute with 360 logs over 60 days, the longest events are kept. The job is
-  stopped after 5 minutes, so that the hourly runs stay free whatever happens. Runs asked by phones come on top:
+  stopped after 5 minutes. The nightly runs stay free whatever happens. Runs asked by phones come on top:
   at the very worst, with abuse all month long, about 5 dollars. About five lights logged every day would be too
   many. An e-mail would say so. A Lambda can be given up to 15 minutes (`Timeout` in `template.yaml`).
 - `GET /cycles` says to the millisecond when a light was last logged, though not by whom. With few users, that
   can be enough to guess.
 - Lights are taken to run a fixed plan. Those that adapt to traffic are not recognised.
 - The scheduled daily run (Android decides the time, roughly every 24 h) has not been observed over
-  several days; the button is the way to check the upload itself. Upload and screens have been run on
-  one phone only.
-- The upload is verified end to end on one phone, not at scale. The estimation is
-  deployed and runs every hour. The download of the cycles has not been tried on a phone yet.
+  several days; the button is the way to check the upload itself.
+- Upload, estimation and download are verified end to end with the logs of two phones, not at scale. No countdown has been compared with a real light yet.
 
 ## What comes next
 
-1. Check the downloaded cycles on a phone, in front of a light.
+1. Compare the countdowns with a real light.
 2. Telling fixed-time lights from adaptive ones (a classifier, SVR for the irregular ones).

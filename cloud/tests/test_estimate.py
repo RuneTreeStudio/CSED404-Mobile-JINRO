@@ -192,7 +192,7 @@ def test_only_one_run_at_a_time_and_a_dead_one_does_not_block_forever(stores):
     assert estimate.run_once(events, crossings, cycles, clock) == {"alreadyRunning": True}
     clock.now = NOW + 331_000
     assert ask(api, "POST", "/estimate")[0] == 429  # it took long: rest
-    assert estimate.run_once(events, crossings, cycles, clock) == {"changed": True, "lights": 0}  # the hourly one
+    assert estimate.run_once(events, crossings, cycles, clock) == {"changed": True, "lights": 0}  # the scheduled one
     assert started == []
 
 
