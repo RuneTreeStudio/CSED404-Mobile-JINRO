@@ -1,4 +1,4 @@
-"""What goes in and out of the estimation, as in CycleModel.kt and LightTime.kt. Plain values only."""
+"""What goes in and out of the estimation. Plain values only."""
 
 import enum
 import math

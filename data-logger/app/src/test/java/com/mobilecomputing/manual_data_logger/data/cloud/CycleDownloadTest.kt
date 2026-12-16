@@ -1,18 +1,10 @@
 package com.mobilecomputing.manual_data_logger.data.cloud
 
-import com.mobilecomputing.manual_data_logger.cycle.CloudCycleSource
-import com.mobilecomputing.manual_data_logger.cycle.CyclePattern
-import com.mobilecomputing.manual_data_logger.cycle.CycleSource
 import com.mobilecomputing.manual_data_logger.cycle.DayKind
-import com.mobilecomputing.manual_data_logger.cycle.Estimate
-import com.mobilecomputing.manual_data_logger.cycle.LightCycle
 import com.mobilecomputing.manual_data_logger.cycle.TimeWindow
 import java.io.File
 import java.io.IOException
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -92,26 +84,5 @@ class CycleDownloadTest {
         file.setLastModified(at(4.1))
         download.downloadIfStale(at(27.9))
         assertEquals(2, calls)
-    }
-
-    @Test
-    fun thePhoneFillsInForTheLightsTheCloudDoesNotKnow() = runBlocking {
-        fun cycles(vararg ids: String, patterns: Int = 0) =
-            ids.associateWith { id -> LightCycle(id, List(patterns) { PATTERN }) }
-        val phone = object : CycleSource {
-            override val cycles: Flow<Map<String, LightCycle>> = flowOf(cycles("a", "b"))
-        }
-        val cloud = cycles("b", "c", patterns = 1)
-        assertEquals(cycles("a") + cloud, CloudCycleSource(flowOf(cloud), phone).cycles.toList().last())
-        assertEquals(listOf(cycles("a", "b")), CloudCycleSource(flowOf(null), phone).cycles.toList())
-    }
-
-    private companion object {
-        val PATTERN = CyclePattern(
-            windows = listOf(TimeWindow(DayKind.SUNDAY, 0, 1)), cycleSeconds = 120, confidence = 1.0,
-            options = emptyList(), greenStart = Estimate(0.0, 1.0),
-            greenLength = Estimate(30.0, 1.0), greenMeasured = true,
-            sameStartEveryDay = 1.0, logs = 1, days = 1, lastDay = 0, lastLogMs = 0
-        )
     }
 }

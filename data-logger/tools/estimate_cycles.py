@@ -7,7 +7,7 @@ Usage: python3 tools/estimate_cycles.py field-data.sqlite [--replay replay.txt]
 
   --replay   output of RecordedWalkTest, to add crossings the app missed
   --predict  also list the expected greens from that time (only for the same kind of day and hour)
-  --export   only write the logs for CycleEstimatorTest.realLogs, which runs the app's own estimation on them
+  --export   only write the logs, for the measure described in docs/cycle-estimation.md
 
 Every possible cycle is scored by how well it explains the logs, starting from how common it is in
 real signal plans. Lights within 60 m of each other are taken as one intersection with one cycle, and
@@ -421,7 +421,7 @@ def read_lights(database, replay=None, replay_date=None):
 
 
 def format_logs(name, lights):
-    """The logs as text. cycle_cases.txt has the same format, which the app's tests read."""
+    """The logs as text. cycle_cases.txt has the same format."""
     lines = [f"case\t{name}"]
     for light in lights:
         lines.append(f"light\t{light.name}\t{light.x:.1f}\t{light.y:.1f}\t{light.length:.1f}")

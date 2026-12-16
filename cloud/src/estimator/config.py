@@ -1,4 +1,10 @@
-"""Starting values, the same as CycleConfig.kt, where each one is explained."""
+"""Starting values. docs/cycle-estimation.md says how they were chosen.
+
+Pohang publishes no signal timings, so what is typical comes from the 3,216 controllers in Incheon's police file:
+https://www.data.go.kr/data/15095520/fileData.do (as of 2024-12-31).
+
+Those from SETTLED to OTHER_DAY_KIND that the app's CycleConfig.kt has too must stay the same there.
+"""
 
 from .model import Period, TimeWindow
 
@@ -8,21 +14,26 @@ OPTIONS_KEPT = 4
 # Grouping
 SAME_INTERSECTION_M = 60.0  # one controller, so one cycle
 COORDINATED_M = 600.0
-P_FOLLOWS = 0.6  # an intersection runs the cycle shared around it, rather than its own
+# Whether an intersection runs the cycle shared around it, rather than its own. Fits Incheon, where 56% of the
+# controllers numbered one after the other have the same one, and 40% of those three apart.
+P_FOLLOWS = 0.6
 VISIT_GAP_MS = 30 * 60_000
 
-# Lights are assumed to run one plan at all hours, every day, until their logs show otherwise
+# Lights are assumed to run one plan at all hours, every day, until their logs show otherwise. Not quite
+# certain, so that logs can. An assumption: in Incheon, most controllers do change plan.
 P_UNCHANGED = 0.97
 
-# For a light whose logs did show several plans: whether one seen at some moment runs at another
+# For a light whose logs did show several plans: whether one seen at some moment runs at another. The figures
+# for periods are how often a controller has the same cycle in both; for the night, the evening cycle against
+# the day's shortest one.
 WINDOW_MARGIN_S = 30 * 60
-P_SAME_HOURS = 0.97
-P_SAME_PERIOD = 0.9
+P_SAME_HOURS = 0.97  # a guess
+P_SAME_PERIOD = 0.9  # a guess
 P_MORNING_EVENING = 0.87
 P_MORNING_DAY = 0.35
 P_DAY_EVENING = 0.33
 P_NIGHT = 0.13
-OTHER_DAY_KIND = 0.5
+OTHER_DAY_KIND = 0.5  # a guess
 
 # How people behave, in seconds after the light turns green
 DELAY_MEAN_S = 2.0
@@ -35,7 +46,9 @@ P_MISSED_GREEN = 0.05  # waited through a green without noticing
 P_AT_CHANGE = 0.7  # a tap that differs from the one before was made as the light changed
 COUNTDOWN_SD_S = 1.5
 
-# How long greens last
+# How long greens last, fitted on the 7,737 crossings whose length and green 14 other cities publish:
+# https://www.data.go.kr/data/15028201/standard.do (as of December 2026). Wide crossings get less than the
+# official rule of 7 s plus 1 s per metre, and narrow ones a little more.
 GREEN_BASE_S = 12.0
 GREEN_PER_METRE_S = 0.6
 SHORTER_FALLOFF_S = 3.0
@@ -44,8 +57,8 @@ MIN_GREEN_S = 7
 
 # The lights of one intersection are green in turn, except those that start together
 TOGETHER_S = 6
-CLEARANCE_S = 3  # from the end of one to the start of the next
-P_OVERLAP = 0.05  # greens that start apart and still overlap
+CLEARANCE_S = 3  # from the end of one to the start of the next: the shortest yellow, a guess
+P_OVERLAP = 0.05  # greens that start apart and still overlap, a guess
 
 # How many of Incheon's signal controllers run each cycle (s):
 # https://www.data.go.kr/data/15095520/fileData.do (as of 2024-12-31)

@@ -35,7 +35,6 @@ class CycleTextTest {
         assertEquals("~23", sure.copy(aligned = 0.5).markerText())
         assertEquals("the length of the green is only estimated", "~23", sure.copy(margin = 14.0).markerText())
         assertEquals("?", Forecast.Unknown(pattern).markerText())
-        assertEquals("…", (null as Forecast?).markerText())
     }
 
     @Test
@@ -73,7 +72,7 @@ class CycleTextTest {
         assertEquals("Notez rouge quand le vert se termine pour mesurer sa durée.", sure.advice())
         assertNull(sure.copy(pattern = pattern.copy(greenMeasured = true)).advice())
         assertEquals(
-            "Pour le trouver, restez 2 ou 3 cycles et notez chaque changement de couleur.",
+            "Pour le trouver, restez 2 ou 3 cycles, notez chaque changement de couleur, puis envoyez vos logs.",
             Forecast.Unknown(null).advice()
         )
     }

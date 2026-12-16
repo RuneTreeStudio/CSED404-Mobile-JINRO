@@ -1,4 +1,4 @@
-"""Sorts logs into the patterns they belong to, and estimates each. As PatternFinder.kt.
+"""Sorts logs into the patterns they belong to, and estimates each.
 
 Lights are assumed not to change plan, so every visit to an intersection joins a pattern, whatever the
 day and the hour, unless it contradicts them all. Then it starts a new one, and leaves the others as

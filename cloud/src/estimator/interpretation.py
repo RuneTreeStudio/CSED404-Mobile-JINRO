@@ -1,4 +1,4 @@
-"""From the raw events of every phone to the logs the estimator reads. As LightLog.kt, for several people."""
+"""From the raw events of every phone to the logs the estimator reads."""
 
 from collections import defaultdict
 from typing import Iterable

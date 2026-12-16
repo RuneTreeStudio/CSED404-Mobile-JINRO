@@ -14,14 +14,14 @@ here: as of July 2026, Pohang [had no real-time signal control](https://kbmaeil.
 | --- | --- |
 | Clocks are synchronised first (§4.4.1) | Times come from GPS (`GpsClock`). The test phone has no SIM, and its own clock was 2.7 s fast on two walks. On that phone, GPS and network time agree to 0.1 s |
 | Drivers wait at red, so phones see lights turn green, not yellow: 37 times against 2 (§4) | Pedestrians too. Departures show when green starts, and nothing in a walk shows when it ends |
-| So the start of the next phase tells when this one ended (§4.4.2) | Greens of one intersection take turns (`CycleEstimator.timings`) |
-| What every phone saw is merged, then used to predict (§4.3) | Intersections within 600 m pool their evidence (`PatternFinder.sharedWith`) |
+| So the start of the next phase tells when this one ended (§4.4.2) | Greens of one intersection take turns (`cycle_estimator.timings`) |
+| What every phone saw is merged, then used to predict (§4.3) | Intersections within 600 m pool their evidence (`pattern_finder.py`) |
 | Once the settings are known, one change is enough to predict the next ones (§4.4.1) | Once the cycle is settled, one departure gives the following greens |
-| Judged by the mean error of the predicted changes (§6.4) | `CYCLE error` lines of `CycleEstimatorTest.realLogs` |
+| Judged by the mean error of the predicted changes (§6.4) | See [Measuring again](#measuring-again-after-a-walk) |
 
 ## Where the numbers come from
 
-They are in `cycle/CycleConfig.kt`, and in `tools/estimate_cycles.py` for the Python version.
+They are in `cloud/src/estimator/config.py`.
 
 | What | Value | Source |
 | --- | --- | --- |
@@ -99,7 +99,9 @@ line was fitted on, which flatters it: the cities left out, above, are the fair 
 
 ## Measuring again after a walk
 
-From `data-logger/`, with a copy of the app's database. Both files are location data: keep them out of the repo.
+The estimation was measured while it was in the app, in Kotlin. It has moved to `cloud/src/estimator/`, with the same
+results, but this measure has not been ported. To run it, check out commit `7cbe287`, the last one that has it. From
+`data-logger/`, with a copy of the app's database. Both files are location data: keep them out of the repo.
 
 ```
 python3 tools/estimate_cycles.py copy.sqlite --export /full/path/logs.txt

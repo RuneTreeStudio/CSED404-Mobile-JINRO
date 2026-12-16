@@ -1,6 +1,5 @@
 package com.mobilecomputing.manual_data_logger.ui
 
-import com.mobilecomputing.manual_data_logger.cycle.Observation
 import com.mobilecomputing.manual_data_logger.data.db.CrossingDirection
 import com.mobilecomputing.manual_data_logger.data.db.InferredGreen
 import com.mobilecomputing.manual_data_logger.data.db.SignalStatus
@@ -101,26 +100,5 @@ class LightLogTest {
 
         val nowhere = point.copy(latitude = 0.0, longitude = 0.0)
         assertTrue(assignChoices(nowhere, listOf(north, east)).isEmpty())
-    }
-
-    @Test
-    fun cycleLogs_followTheSameRules() {
-        val taps = listOf(
-            tap(0, isRed = true), tap(30, isRed = false), tap(400, isRed = true), tap(1_005, isRed = true)
-        )
-        val greens = listOf(green(700, waited = 40), green(800, waited = 0), green(1_000, waited = 40))
-        val logs = buildLightLog(lights, listOf(north, east), taps, greens).toCycleLogs().single { it.lightId == "north" }
-        assertEquals(
-            listOf(
-                Observation.Seen(0L, isRed = true),
-                Observation.Seen(30_000L, isRed = false, changed = true),
-                Observation.Seen(400_000L, isRed = true), // too long after to be the same change
-                Observation.SetOff(700_000L, 660_000L),
-                Observation.Green(800_000L),
-                Observation.Seen(1_005_000L, isRed = true) // so the crossing at 1 000 s was on red
-            ),
-            logs.observations
-        )
-        assertEquals(16.0, logs.crossingLength, 0.5)
     }
 }

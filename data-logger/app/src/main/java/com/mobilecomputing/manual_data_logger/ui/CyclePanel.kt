@@ -28,9 +28,9 @@ private const val MAX_ENTRIES = 5
 /** Everything known about one light: what it should show now, how sure that is, and why. */
 @Composable
 fun CyclePanel(
-    light: LoggedLight,
+    light: MapLight,
     cycle: LightCycle?,
-    forecast: Forecast?,
+    forecast: Forecast,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -45,7 +45,10 @@ fun CyclePanel(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(top = 12.dp)) {
-                    Text("${lightName(light.number)} · ${light.crossing.axisLabel()}", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "${light.logged?.let { lightName(it.number) } ?: "Feu"} · ${light.crossing.axisLabel()}",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
                     Text(
                         forecast.headline(),
                         style = MaterialTheme.typography.titleLarge,
@@ -58,15 +61,17 @@ fun CyclePanel(
                 Section("Fiabilité : ${percent(forecast.reliability)}", forecast.reasons())
             }
             cycle?.patterns?.forEach { pattern ->
-                val current = if (cycle.patterns.size > 1 && pattern == forecast?.pattern) " (utilisé maintenant)" else ""
+                val current = if (cycle.patterns.size > 1 && pattern == forecast.pattern) " (utilisé maintenant)" else ""
                 Section(pattern.origin() + current, listOf(pattern.summary()))
             }
-            forecast?.advice()?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            forecast.advice()?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
 
-            val hidden = light.entries.size - MAX_ENTRIES
+            val entries = light.logged?.entries.orEmpty()
+            val hidden = entries.size - MAX_ENTRIES
             Section(
-                "Derniers relevés",
-                light.entries.take(MAX_ENTRIES).map { it.line() } +
+                "Vos derniers relevés",
+                if (entries.isEmpty()) listOf("Aucun sur ce téléphone : ce cycle vient des relevés partagés.")
+                else entries.take(MAX_ENTRIES).map { it.line() } +
                     listOfNotNull("… et $hidden de plus".takeIf { hidden > 0 })
             )
         }

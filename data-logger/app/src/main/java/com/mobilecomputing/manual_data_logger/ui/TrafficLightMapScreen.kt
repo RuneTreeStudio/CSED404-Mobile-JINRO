@@ -55,6 +55,8 @@ fun TrafficLightMapScreen(
     val markerLayer = remember { FolderOverlay() }
 
     val cycles by viewModel.cycles.collectAsState()
+    val lights by viewModel.mapLights.collectAsState()
+    var loading by remember { mutableStateOf(true) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     val cycleLayer = remember { CycleOverlay(context.resources.displayMetrics.density) { selectedId = it } }
     BackHandler(enabled = selectedId != null) { selectedId = null }
@@ -72,12 +74,13 @@ fun TrafficLightMapScreen(
         }
     }
 
-    // On the logged light closest to the user: this map is about them.
+    // On the known light closest to the user: this map is about them.
     LaunchedEffect(Unit) {
         val here = locationService.getCurrentLocation()?.let { GeoPoint(it.latitude, it.longitude) }
-        val lights = withTimeoutOrNull(LOAD_MS) { viewModel.lightLog.first { it.lights.isNotEmpty() } }
-            ?.lights.orEmpty().map { it.crossing.centre }
-        val light = if (here == null) lights.firstOrNull() else lights.minByOrNull { it.distanceToAsDouble(here) }
+        val loaded = withTimeoutOrNull(LOAD_MS) { viewModel.mapLights.first { it.isNotEmpty() } }.orEmpty()
+        loading = false
+        val centres = loaded.map { it.crossing.centre }
+        val light = if (here == null) centres.firstOrNull() else centres.minByOrNull { it.distanceToAsDouble(here) }
         mapView.controller.setZoom(if (light != null) 18.5 else 15.0)
         mapView.controller.setCenter(light ?: here ?: POHANG)
     }
@@ -93,17 +96,16 @@ fun TrafficLightMapScreen(
             }
         }
     }
-    // A light whose logs lead nowhere has no cycle, which is not the same as not knowing yet.
-    fun forecast(light: LoggedLight): Forecast? =
-        cycles?.let { it[light.crossing.id]?.at(now) ?: Forecast.Unknown(null) }
+    fun forecast(light: MapLight): Forecast =
+        cycles?.get(light.crossing.id)?.at(now) ?: Forecast.Unknown(null)
 
-    val selected = log.lights.find { it.crossing.id == selectedId }
+    val selected = lights.find { it.crossing.id == selectedId }
     LaunchedEffect(selected?.crossing?.id) {
         selected?.let { mapView.controller.animateTo(it.crossing.centre) }
     }
 
-    LaunchedEffect(log, cycles, now, selectedId) {
-        cycleLayer.markers = log.lights.map {
+    LaunchedEffect(lights, cycles, now, selectedId) {
+        cycleLayer.markers = lights.map {
             CycleMarker(it.crossing.id, it.crossing.centre, forecast(it), selected = it.crossing.id == selectedId)
         }
         mapView.invalidate()
@@ -164,7 +166,7 @@ fun TrafficLightMapScreen(
         ) {
             Box(Modifier.weight(1f)) {
                 AndroidView(modifier = Modifier.fillMaxSize(), factory = { mapView })
-                if (log.lights.isNotEmpty()) {
+                if (lights.isNotEmpty() || !loading) {
                     Surface(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
@@ -173,7 +175,7 @@ fun TrafficLightMapScreen(
                         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
                     ) {
                         Text(
-                            CYCLE_WARNING,
+                            if (lights.isNotEmpty()) CYCLE_WARNING else NO_CYCLES,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             style = MaterialTheme.typography.labelMedium
                         )

@@ -1,5 +1,5 @@
-"""The estimation itself. pattern_cases.txt holds simulated logs and what the app finds in them (PatternCasesTest.kt
-writes it). The other tests are those of PatternFinderTest.kt.
+"""The estimation itself. pattern_cases.txt holds simulated logs and what the first version, in Kotlin, found in them.
+After a deliberate change to the model, its `pattern` rows have to be updated.
 """
 
 import math
@@ -78,8 +78,8 @@ def read_cases():
             for name, lights, expected in cases]
 
 
-class SameAsTheAppTest(unittest.TestCase):
-    def test_finds_the_patterns_the_app_finds(self):
+class SameAsBeforeTest(unittest.TestCase):
+    def test_finds_the_patterns_the_first_version_found(self):
         cases = read_cases()
         self.assertGreaterEqual(len(cases), 11)
         for name, lights, expected in cases:

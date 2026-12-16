@@ -1,4 +1,4 @@
-"""Scores every common cycle by how well it explains the logs of one intersection. As CycleEstimator.kt.
+"""Scores every common cycle by how well it explains the logs of one intersection.
 
 Every green length and every second it may start are computed at once, in arrays of shape (length, start).
 """

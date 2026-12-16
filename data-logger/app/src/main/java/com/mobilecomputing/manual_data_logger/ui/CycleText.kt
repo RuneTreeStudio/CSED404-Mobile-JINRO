@@ -8,6 +8,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 const val CYCLE_WARNING = "Estimation : regardez le feu avant de traverser."
+const val NO_CYCLES = "Aucun cycle reçu du cloud : synchronisez-les dans les Réglages."
 
 private const val PRECISE_MARGIN_S = 5.0
 
@@ -24,15 +25,13 @@ val Forecast.Known.trust: Trust
 fun percent(share: Double) = "${(share.coerceAtMost(0.99) * 100).roundToInt()} %"
 
 /** What fits in a marker. */
-fun Forecast?.markerText(): String = when (this) {
-    null -> "…" // being worked out
+fun Forecast.markerText(): String = when (this) {
     is Forecast.Unknown -> "?"
     is Forecast.Known ->
         if (trust == Trust.HIGH && margin <= PRECISE_MARGIN_S) "$secondsLeft" else "~$secondsLeft"
 }
 
-fun Forecast?.headline(): String = when (this) {
-    null -> "Calcul en cours…"
+fun Forecast.headline(): String = when (this) {
     is Forecast.Unknown -> "Cycle encore inconnu"
     is Forecast.Known -> "${if (isGreen) "Vert" else "Rouge"} encore $secondsLeft s (± ${margin.roundToInt()} s)"
 }
@@ -57,7 +56,7 @@ fun Forecast.Known.reasons(): List<String> = listOf(
 
 /** What to log to know more, if anything is missing. */
 fun Forecast.advice(): String? = when {
-    this is Forecast.Unknown -> "Pour le trouver, restez 2 ou 3 cycles et notez chaque changement de couleur."
+    this is Forecast.Unknown -> "Pour le trouver, restez 2 ou 3 cycles, notez chaque changement de couleur, puis envoyez vos logs."
     this is Forecast.Known && !pattern.greenMeasured -> "Notez rouge quand le vert se termine pour mesurer sa durée."
     else -> null
 }
