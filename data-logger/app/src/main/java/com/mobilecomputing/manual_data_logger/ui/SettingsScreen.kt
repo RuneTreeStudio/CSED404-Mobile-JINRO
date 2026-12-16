@@ -74,15 +74,15 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
             item {
                 val waiting = pending.count { it.sendable }
                 ActionCard(
-                    "Envoyer ses logs",
-                    "Envoyer ses enregistrements au cloud ($waiting en attente)\n${lastSyncText(lastSync)}",
+                    "Envoyer ses logs au cloud ($waiting en attente)",
+                    "${lastSyncText(lastSync)}",
                     CloudAction.SEND, running, viewModel::start
                 )
             }
             item {
                 ActionCard(
-                    "Déclencher l'algorithme de prédiction des cycles",
-                    "Actualiser la prédiction du cloud avec les logs non inclus", CloudAction.ESTIMATE, running,
+                    "Lancer une nouvelle estimation des cycles",
+                    "Actualiser les cycles prédits avec les nouveaux logs", CloudAction.ESTIMATE, running,
                     viewModel::start
                 )
             }
