@@ -128,6 +128,12 @@ nothing in the walk shows it.
 The *Carte* tab shows what each light should be showing now, the seconds left and how reliable that is, for the lights
 logged by anyone. These are estimates, so the screen always reminds the user to look at the light.
 
+**A first estimate needs few logs.** Two or three crossings after a wait can be enough for the length of the cycle and
+when the green starts, above all if lights nearby were logged too. How long the green lasts first comes from the width
+of the road, that is the length of the crossing. More logs then confirm or correct it. On 16 December 2026, with the
+logs of two phones, 6 lights out of 12 had a cycle sure enough to show: four with 4 to 6 logs, and two neighbours with
+2 logs each. The six others had a single log.
+
 - **Every common cycle is scored** by how well it explains the waits, crossings, taps and countdowns.
 - **Lights within 60 m** are taken as one intersection with one cycle.
 - **Intersections within 600 m pool their evidence**, as neighbours often share a cycle. Two lights downtown, each
