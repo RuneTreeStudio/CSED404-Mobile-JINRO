@@ -2,7 +2,7 @@
 
 - ``events``, keyed by (crossingId, eventId): what the phones sent
 - ``crossings``, keyed by crossingId: where each crossing is, loaded by tools/load_crossings.py
-- ``cycles``, a single item: the last estimation, written by estimate.py and read by the API
+- ``cycles``, two items: the last estimation, and the last run of the job. Written by estimate.py, read by the API
 """
 
 from __future__ import annotations
@@ -11,6 +11,8 @@ import gzip
 import json
 from decimal import Decimal
 from typing import Iterable, Iterator, Protocol
+
+RUN_LIMIT_MS = 330_000  # a run without an end by then was cut off: the job's Timeout in template.yaml, and some
 
 
 class Store(Protocol):
@@ -108,9 +110,10 @@ class CrossingStore:
 
 
 class CycleStore:
-    """One compressed item, so that phones never see half of an estimation. DynamoDB allows it 400 KB."""
+    """The estimation is one compressed item, so that phones never see half of an estimation. DynamoDB allows it 400 KB."""
 
     _KEY = {"id": "latest"}
+    _RUN = {"id": "run"}
 
     def __init__(self, cycles_table: str, resource) -> None:
         self._table = resource.Table(cycles_table)
@@ -128,3 +131,28 @@ class CycleStore:
         """Of what the last estimation was made from."""
         item = self._table.get_item(Key=self._KEY, ProjectionExpression="fingerprint").get("Item")
         return item["fingerprint"] if item else None
+
+    # --- The last run of the job, so that a phone that asked for one knows when it is over ---
+
+    def start_run(self, now_ms: int) -> bool:
+        """False if another run is in progress."""
+        from botocore.exceptions import ClientError
+
+        try:
+            self._table.put_item(
+                Item={**self._RUN, "startedAt": now_ms},
+                ConditionExpression="attribute_not_exists(id) OR attribute_exists(finishedAt) OR startedAt < :dead",
+                ExpressionAttributeValues={":dead": now_ms - RUN_LIMIT_MS})
+            return True
+        except ClientError as e:
+            if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
+                return False
+            raise
+
+    def finish_run(self, started_at: int, now_ms: int, result: dict) -> None:
+        self._table.put_item(Item={**self._RUN, "startedAt": started_at, "finishedAt": now_ms, **result})
+
+    def last_run(self) -> dict | None:
+        """{startedAt, finishedAt, changed, lights}, or {.., failed}. No finishedAt: in progress, or cut off."""
+        item = self._table.get_item(Key=self._RUN).get("Item")
+        return {k: int(v) if isinstance(v, Decimal) else v for k, v in item.items() if k != "id"} if item else None

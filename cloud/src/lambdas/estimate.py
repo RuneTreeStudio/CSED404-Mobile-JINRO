@@ -1,4 +1,4 @@
-"""The scheduled job: reads everyone's events, estimates the cycles, and stores them for ``GET /cycles``.
+"""The job, run every hour and by ``POST /estimate``: reads everyone's events, estimates the cycles, and stores them for ``GET /cycles``.
 
 It starts over from all the events each time, so a change to the estimation applies to past events too.
 """
@@ -10,7 +10,7 @@ import json
 import math
 import os
 import time
-from typing import Iterable
+from typing import Callable, Iterable
 
 from estimator import pattern_finder
 from estimator.interpretation import observations
@@ -103,12 +103,26 @@ def run(events: DynamoStore, crossings: CrossingStore, cycles: CycleStore, now_m
     return {"changed": True, "lights": len(found)}
 
 
+def run_once(events: DynamoStore, crossings: CrossingStore, cycles: CycleStore, now_ms: Callable[[], int]) -> dict:
+    """[run], unless the hour and a phone, or two phones, ask for it at the same time."""
+    started = now_ms()
+    if not cycles.start_run(started):
+        return {"alreadyRunning": True}
+    try:
+        result = run(events, crossings, cycles, started)
+    except Exception:
+        cycles.finish_run(started, now_ms(), {"failed": True})
+        raise  # for the alarm
+    cycles.finish_run(started, now_ms(), result)
+    return result
+
+
 def handler(event, context):
     import boto3
 
     resource = boto3.resource("dynamodb")
-    result = run(DynamoStore(os.environ["EVENTS_TABLE"], resource),
-                 CrossingStore(os.environ["CROSSINGS_TABLE"], resource),
-                 CycleStore(os.environ["CYCLES_TABLE"], resource), int(time.time() * 1000))
+    result = run_once(DynamoStore(os.environ["EVENTS_TABLE"], resource),
+                      CrossingStore(os.environ["CROSSINGS_TABLE"], resource),
+                      CycleStore(os.environ["CYCLES_TABLE"], resource), lambda: int(time.time() * 1000))
     print(json.dumps(result))  # to CloudWatch
     return result

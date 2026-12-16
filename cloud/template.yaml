@@ -60,11 +60,13 @@ Resources:
         Variables:
           EVENTS_TABLE: !Ref EventsTable
           CYCLES_TABLE: !Ref CyclesTable
+          ESTIMATE_FUNCTION: !Ref EstimateFunction
           API_KEY: !Ref ApiKey
       FunctionUrlConfig:
         AuthType: NONE   # protected by the shared key checked in the handler
       Policies:
         - DynamoDBWritePolicy: {TableName: !Ref EventsTable}
+        - LambdaInvokePolicy: {FunctionName: !Ref EstimateFunction}
         - DynamoDBReadPolicy: {TableName: !Ref CyclesTable}
 
   EstimateFunction:

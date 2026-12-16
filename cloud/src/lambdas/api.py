@@ -2,6 +2,8 @@
 
     POST /events   {deviceId, sentAt, events: [...]}  -> {accepted, duplicates, rejected: [...]}
     GET  /cycles                                      -> {version, computedAt, cycles: [...]}  (see estimate.py)
+    GET  /cycles/latest                               -> {computedAt, lights, run}     (is there anything newer?)
+    POST /estimate                                    -> {started, since}              (run the job now)
     GET  /health                                      -> {ok: true, serverTime}   (to check a deployment)
 
 The phones carry a shared key (header ``x-api-key``). It stops casual abuse of a student project,
@@ -18,11 +20,12 @@ import re
 import time
 from typing import Callable
 
-from .store import CycleStore, Store
+from .store import RUN_LIMIT_MS, CycleStore, Store
 
 MAX_BATCH = 100
 MAX_SKEW_MS = 30_000  # a phone clock further off than this would shift every onset it reports
 KEEP_DAYS = 60
+MIN_REST_MS = 60_000  # between two estimations asked by phones
 MIN_DATETIME_MS = 1_577_836_800_000  # 2020-01-01
 CROSSING_ID = re.compile(r"^(osm:(way|node)/\d+|local:[0-9a-fA-F-]{36})$")
 DIRECTIONS = {"A_TO_B", "B_TO_A"}
@@ -81,9 +84,10 @@ def validate_event(raw: dict, device_id: str, now_ms: int) -> dict:
 
 class Api:
     def __init__(self, store: Store, api_key: str, now_ms: Callable[[], int] | None = None,
-                 cycles: CycleStore | None = None) -> None:
+                 cycles: CycleStore | None = None, start_job: Callable[[], None] | None = None) -> None:
         self.store = store
         self.cycles = cycles
+        self.start_job = start_job
         self.api_key = api_key
         self.now_ms = now_ms or (lambda: int(time.time() * 1000))
 
@@ -98,9 +102,30 @@ class Api:
         if method == "GET" and path == "/cycles" and self.cycles:
             # Every light at once: which ones a phone is interested in would say where it is.
             return _reply(200, self.cycles.get() or {"version": 1, "computedAt": None, "cycles": []})
+        if method == "GET" and path == "/cycles/latest" and self.cycles:
+            latest = self.cycles.get() or {"computedAt": None, "cycles": []}
+            return _reply(200, {"computedAt": latest["computedAt"], "lights": len(latest["cycles"]),
+                                "run": self.cycles.last_run()})
+        if method == "POST" and path == "/estimate" and self.cycles and self.start_job:
+            return self._start_estimation()
         if method == "GET" and path == "/health":
             return _reply(200, {"ok": True, "serverTime": self.now_ms()})
         return _reply(404, {"error": "not_found"})
+
+    def _start_estimation(self) -> dict:
+        """Does not wait: a run can outlast this call. It is over once ``run.finishedAt`` reaches ``since``."""
+        now = self.now_ms()
+        run = self.cycles.last_run()
+        if run:
+            end = run.get("finishedAt", run["startedAt"] + RUN_LIMIT_MS)
+            if "finishedAt" not in run and now < end:
+                return _reply(202, {"started": False, "since": now})  # the one in progress will do
+            # Anyone with the app can call this. Resting ten times as long as the last run bounds the bill.
+            wait = end + max(MIN_REST_MS, 10 * (end - run["startedAt"])) - now
+            if wait > 0:
+                return _reply(429, {"error": "too_soon", "retryAfterMs": wait})
+        self.start_job()
+        return _reply(202, {"started": True, "since": now})
 
     def _post_events(self, event: dict) -> dict:
         try:
@@ -153,5 +178,7 @@ def handler(event, context):
 
         resource = boto3.resource("dynamodb")
         _api = Api(DynamoStore(os.environ["EVENTS_TABLE"], resource), os.environ["API_KEY"],
-                   cycles=CycleStore(os.environ["CYCLES_TABLE"], resource))
+                   cycles=CycleStore(os.environ["CYCLES_TABLE"], resource),
+                   start_job=lambda: boto3.client("lambda").invoke(
+                       FunctionName=os.environ["ESTIMATE_FUNCTION"], InvocationType="Event"))
     return _api.handle(event)

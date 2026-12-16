@@ -91,6 +91,17 @@ the phone (`Forecast.kt`): it changes every second and has to work offline.
   usual length. That is the case of every `local:` crossing.
 - **Where the map shows no signal**, walks are ignored unless someone tapped a colour there, as in the app.
 
+### Is there anything newer, and running the job by hand
+
+- `GET /cycles/latest` returns `{computedAt, lights, run}`. A phone whose own `computedAt` is the same has the
+  latest cycles. `run` is the last run of the job: `{startedAt, finishedAt, changed, lights}`, or `failed` in place
+  of the last two. Without `finishedAt` it is in progress, or was cut off if it started over 5.5 minutes ago.
+- `POST /estimate` starts the job and answers at once: `202 {started, since}`. It is over when `run.finishedAt` is
+  `since` or later; ask `GET /cycles/latest` every few seconds. `started: false` means a run was already in
+  progress, which may miss what was sent a moment ago. `429 {retryAfterMs}`: too soon after the last run. The wait
+  is one minute, or ten times as long as that run took.
+- Without new events, the job stops at once and `computedAt` does not change.
+
 ### The crossings table
 
 It is filled from the app's own file, `pohang_crossings.tsv` (OpenStreetMap, Pohang only), with
@@ -175,7 +186,7 @@ template.yaml   the whole AWS stack (SAM)
 
 ```
 pip install -r requirements-dev.txt
-python -m pytest -q          # 49 tests
+python -m pytest -q          # 53 tests
 ```
 
 ## Deploying
@@ -276,7 +287,8 @@ stops the billing by itself, hence the budget alert.
   could add fake events. Per-device keys would be the next step.
 - **The estimation takes longer the more days a light was logged**: on a laptop, 2 s for one light with 60 logs
   over 10 days, and 1 minute with 360 logs over 60 days, the longest events are kept. The job is
-  stopped after 5 minutes, so that it can never cost anything: about five lights logged every day would be too
+  stopped after 5 minutes, so that the hourly runs stay free whatever happens. Runs asked by phones come on top:
+  at the very worst, with abuse all month long, about 5 dollars. About five lights logged every day would be too
   many. An e-mail would say so. A Lambda can be given up to 15 minutes (`Timeout` in `template.yaml`).
 - `GET /cycles` says to the millisecond when a light was last logged, though not by whom. With few users, that
   can be enough to guess.

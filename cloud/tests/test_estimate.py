@@ -10,7 +10,7 @@ from moto import mock_aws
 
 from lambdas import estimate
 from lambdas.api import Api
-from lambdas.store import CrossingStore, CycleStore, DynamoStore
+from lambdas.store import RUN_LIMIT_MS, CrossingStore, CycleStore, DynamoStore
 from load_crossings import APP_FILE, read
 from conftest import ROOT
 from test_estimator import SimulatedLight, at
@@ -142,3 +142,66 @@ def test_the_tables_stay_inside_the_free_capacity():
     tables = [r["Properties"]["ProvisionedThroughput"] for r in template()["Resources"].values()
               if r["Type"] == "AWS::DynamoDB::Table"]
     assert sum(t["ReadCapacityUnits"] for t in tables) <= 25 and sum(t["WriteCapacityUnits"] for t in tables) <= 25
+
+
+def ask(api, method, path):
+    reply = api.handle({"requestContext": {"http": {"method": method}}, "rawPath": path, "headers": {"x-api-key": "k"}})
+    return reply["statusCode"], json.loads(reply["body"])
+
+
+class Clock:
+    now = NOW
+
+    def __call__(self):
+        return self.now
+
+
+def test_a_phone_runs_the_job_and_learns_when_it_is_over(stores):
+    events, crossings, cycles = stores
+    clock, started = Clock(), []
+    api = Api(None, "k", clock, cycles, lambda: started.append(clock.now))
+    assert ask(api, "GET", "/cycles/latest") == (200, {"computedAt": None, "lights": 0, "run": None})
+
+    send(events, LOCAL, SimulatedLight(120, 14, 28, seed=1))
+    assert ask(api, "POST", "/estimate") == (202, {"started": True, "since": NOW})
+    assert started == [NOW]
+    assert estimate.run_once(events, crossings, cycles, clock)["changed"]
+    latest = {"computedAt": NOW, "lights": 1,
+              "run": {"startedAt": NOW, "finishedAt": NOW, "changed": True, "lights": 1}}
+    assert ask(api, "GET", "/cycles/latest") == (200, latest)
+
+    clock.now += 20_000
+    assert ask(api, "POST", "/estimate") == (429, {"error": "too_soon", "retryAfterMs": 40_000})
+    clock.now += 40_000
+    assert ask(api, "POST", "/estimate")[0] == 202
+    estimate.run_once(events, crossings, cycles, clock)
+    _, body = ask(api, "GET", "/cycles/latest")
+    assert body["computedAt"] == NOW and body["run"]["finishedAt"] == clock.now and not body["run"]["changed"]
+    assert len(started) == 2
+
+
+def test_only_one_run_at_a_time_and_a_dead_one_does_not_block_forever(stores):
+    events, crossings, cycles = stores
+    clock, started = Clock(), []
+    api = Api(None, "k", clock, cycles, lambda: started.append(clock.now))
+    assert cycles.start_run(NOW)  # and then nothing: cut off
+    clock.now += 60_000
+    assert ask(api, "POST", "/estimate") == (202, {"started": False, "since": clock.now})
+    assert estimate.run_once(events, crossings, cycles, clock) == {"alreadyRunning": True}
+    clock.now = NOW + 331_000
+    assert ask(api, "POST", "/estimate")[0] == 429  # it took long: rest
+    assert estimate.run_once(events, crossings, cycles, clock) == {"changed": True, "lights": 0}  # the hourly one
+    assert started == []
+
+
+def test_a_failed_run_is_reported(stores):
+    events, crossings, cycles = stores
+    events.put_event({"crossingId": LOCAL, "eventId": "e", "receivedAt": NOW, "deviceId": "a", "kind": "tap"})  # no date
+    with pytest.raises(KeyError):
+        estimate.run_once(events, crossings, cycles, Clock())
+    assert cycles.last_run() == {"startedAt": NOW, "finishedAt": NOW, "failed": True}
+
+
+def test_a_run_is_only_given_up_after_the_timeout_of_the_job():
+    timeout = template()["Resources"]["EstimateFunction"]["Properties"]["Timeout"]
+    assert RUN_LIMIT_MS > timeout * 1000
