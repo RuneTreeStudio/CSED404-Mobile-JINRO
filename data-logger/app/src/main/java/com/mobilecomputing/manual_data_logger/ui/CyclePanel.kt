@@ -17,6 +17,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -25,15 +26,15 @@ import com.mobilecomputing.manual_data_logger.cycle.Forecast
 import com.mobilecomputing.manual_data_logger.cycle.LightCycle
 
 /**
- * The cycle a light follows now, drawn with the logs it rests on, and a way to the rest in the list.
+ * The cycle a light follows now, drawn with the user's own logs, and a way to the rest in the list.
  *
  * @param numbers light numbers by crossing id
  */
 @Composable
 fun CyclePanel(
-    light: LoggedLight,
+    light: MapLight,
     cycle: LightCycle?,
-    forecast: Forecast?,
+    forecast: Forecast,
     nowMs: Long,
     numbers: Map<String, Long>,
     onClose: () -> Unit,
@@ -52,7 +53,7 @@ fun CyclePanel(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(top = 12.dp)) {
                     Text(
-                        "${lightName(light.number)} · ${light.crossing.axisLabel()}",
+                        "${light.logged?.let { lightName(it.number) } ?: "Feu"} · ${light.crossing.axisLabel()}",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -61,13 +62,26 @@ fun CyclePanel(
                 IconButton(onClose) { Icon(Icons.Rounded.Close, contentDescription = "Fermer") }
             }
             // Not for an unsettled cycle: the logs would scatter and look like a fact.
-            if (forecast is Forecast.Known) CycleDiagram(forecast, nowMs, numbers)
+            if (forecast is Forecast.Known) {
+                val own = remember(light.logged, cycle, forecast.pattern) {
+                    light.logged?.byPattern(cycle?.patterns.orEmpty())?.find { it.first == forecast.pattern }
+                        ?.let { observations(it.second) }.orEmpty()
+                }
+                CycleDiagram(forecast, own, nowMs, numbers)
+            }
             // Only the pattern in use: when and where each was seen is in the list.
-            (forecast?.pattern ?: cycle?.patterns?.singleOrNull())?.let { pattern ->
+            (forecast.pattern ?: cycle?.patterns?.singleOrNull())?.let { pattern ->
                 Section(pattern.logCount(), listOf(pattern.summary()))
             }
-            TextButton(onClick = onOpenInList, modifier = Modifier.align(Alignment.End)) {
-                Text("Voir dans la liste")
+            if (light.logged != null) {
+                TextButton(onClick = onOpenInList, modifier = Modifier.align(Alignment.End)) {
+                    Text("Voir dans la liste")
+                }
+            } else {
+                Text(
+                    "Aucun relevé sur ce téléphone : ce cycle vient des relevés partagés.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
             }
         }
     }

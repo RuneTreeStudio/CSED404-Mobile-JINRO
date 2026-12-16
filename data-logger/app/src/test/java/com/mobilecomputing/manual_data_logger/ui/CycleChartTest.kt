@@ -1,6 +1,6 @@
 package com.mobilecomputing.manual_data_logger.ui
 
-import com.mobilecomputing.manual_data_logger.cycle.CycleEstimator
+import com.mobilecomputing.manual_data_logger.cycle.CycleConfig
 import com.mobilecomputing.manual_data_logger.cycle.CycleOption
 import com.mobilecomputing.manual_data_logger.cycle.CyclePattern
 import com.mobilecomputing.manual_data_logger.cycle.DayKind
@@ -25,22 +25,25 @@ class CycleChartTest {
     private fun t(minute: Int, second: Double) = at(6, 19, minute + second / 60)
 
     /** Light n° 1: green from 10 s past every even minute for about 31 s, its end never seen. */
-    private fun light(vararg observations: Observation, sameStart: Double = 0.97, next: NextGreen? = null) = CyclePattern(
+    private fun light(sameStart: Double = 0.97, next: NextGreen? = null) = CyclePattern(
         windows = listOf(TimeWindow(DayKind.SUNDAY, 68_400, 71_000)),
         cycleSeconds = 120,
         confidence = 0.99,
         options = listOf(CycleOption(120, 0.99)),
         greenStart = Estimate(19 * 3600 + 10.0, 2.0),
         greenLength = Estimate(31.0, 14.0),
+        startSeen = true,
         greenMeasured = false,
         sameStartEveryDay = sameStart,
-        logs = observations.size,
+        logs = 4,
         days = 1,
         lastDay = LightTime(t(0, 0.0)).day,
-        lastLogMs = observations.maxOf { it.atMs },
-        observations = observations.toList(),
+        lastLogMs = t(41, 30.0),
         nextGreen = next
     )
+
+    private fun chartOf(vararg observations: Observation, pattern: CyclePattern = light()) =
+        cycleChart(pattern, observations.toList())
 
     private val waited = Observation.SetOff(t(0, 12.0), t(0, -30.0)) // 42 s
     private val crossed = Observation.Green(t(2, 25.0))
@@ -48,14 +51,13 @@ class CycleChartTest {
     private val countdown = Observation.Seen(t(41, 30.0), isRed = true, countdown = 40)
 
     private val endMargin = hypot(2.0, 14.0)
-    private val delay = CycleEstimator.setOffDelay
 
     private fun ChartReading.change() = marks.filterIsInstance<Mark.Change>().single()
     private fun ChartReading.stretch() = marks.filterIsInstance<Mark.Stretch>().single()
 
     @Test
     fun theGreenIsInTheMiddle_andEachSideOfAChangeIsHatchedInItsColour() {
-        val chart = cycleChart(light(waited))
+        val chart = chartOf(waited)
         val focus = 2 + 31 + endMargin
         val start = chart.greenStartX
         assertEquals("half of the red on either side", (120 - focus) / 2 + 2, start, 1e-9)
@@ -78,8 +80,8 @@ class CycleChartTest {
     @Test
     fun zones_followEachSideOfTheDoubt() {
         // Starts 1 s early to 3 s late; lasts 7 s less to 3 s more, as when the next light cuts it short.
-        val pattern = light(waited).copy(greenStart = Estimate(19 * 3600 + 10.0, 1.0, 3.0), greenLength = Estimate(31.0, 7.0, 3.0))
-        val chart = cycleChart(pattern)
+        val pattern = light().copy(greenStart = Estimate(19 * 3600 + 10.0, 1.0, 3.0), greenLength = Estimate(31.0, 7.0, 3.0))
+        val chart = chartOf(waited, pattern = pattern)
         val doubts = chart.zones.filter { it.kind == ZoneKind.RED_UNSURE || it.kind == ZoneKind.GREEN_UNSURE }
         listOf(1.0, 3.0, hypot(1.0, 7.0), hypot(3.0, 3.0)).zip(doubts) { width, zone ->
             assertEquals("$zone", width, zone.to - zone.from, 1e-9)
@@ -90,7 +92,7 @@ class CycleChartTest {
 
     @Test
     fun theScale_givesTheGreenMostOfTheWidth_andSqueezesTheRed() {
-        val chart = cycleChart(light(waited))
+        val chart = chartOf(waited)
         val scale = chart.scale
         val from = chart.greenStartX - 2
         val to = chart.greenEndX + endMargin
@@ -109,23 +111,23 @@ class CycleChartTest {
 
     @Test
     fun aDeparture_showsTheWaitAndWhenTheLightProbablyTurned() {
-        val reading = cycleChart(light(waited)).readings.single()
+        val reading = chartOf(waited).readings.single()
         val change = reading.change()
-        val setOff = cycleChart(light(waited)).x(waited.atMs)
-        assertEquals(setOff - delay.middle, change.x, 1e-9)
-        assertEquals("people set off up to 6 s late", setOff - delay.high, change.low, 1e-9)
-        assertEquals(setOff - delay.low, change.high, 1e-9)
+        val setOff = chartOf(waited).x(waited.atMs)
+        assertEquals(setOff - CycleConfig.DELAY_MIDDLE_S, change.x, 1e-9)
+        assertEquals("people set off up to 6 s late", setOff - CycleConfig.DELAY_HIGH_S, change.low, 1e-9)
+        assertEquals(setOff - CycleConfig.DELAY_LOW_S, change.high, 1e-9)
         assertTrue(change.toGreen)
         with(reading.stretch()) {
             assertTrue(isRed)
             assertEquals(change.x, (from + length).mod(120.0), 1e-9)
-            assertEquals(42 - delay.middle, length, 1e-9)
+            assertEquals(42 - CycleConfig.DELAY_MIDDLE_S, length, 1e-9)
         }
     }
 
     @Test
     fun aLongWait_goesOnFromTheRightEdge() {
-        val reading = cycleChart(light(longWait)).readings.single()
+        val reading = chartOf(longWait).readings.single()
         val stretch = reading.stretch()
         assertTrue("$stretch", stretch.from > reading.change().x)
         assertEquals(reading.change().x + 120, stretch.from + stretch.length, 1e-9)
@@ -133,7 +135,7 @@ class CycleChartTest {
 
     @Test
     fun aCountdown_announcesTheChange() {
-        val chart = cycleChart(light(countdown))
+        val chart = chartOf(countdown)
         val reading = chart.readings.single()
         val change = reading.change()
         assertEquals("on time with the green", chart.greenStartX, change.x, 1e-6)
@@ -144,15 +146,15 @@ class CycleChartTest {
     @Test
     fun aTapAsItChanged_isAChange() {
         val tap = Observation.Seen(t(0, 13.0), isRed = false, changed = true)
-        val chart = cycleChart(light(tap))
+        val chart = chartOf(tap)
         val change = chart.readings.single().change()
         assertTrue(change.toGreen)
-        assertEquals(chart.x(tap.atMs) - delay.middle, change.x, 1e-9)
+        assertEquals(chart.x(tap.atMs) - CycleConfig.DELAY_MIDDLE_S, change.x, 1e-9)
     }
 
     @Test
     fun visits_areRows_newestFirst() {
-        val chart = cycleChart(light(waited, crossed, longWait, countdown))
+        val chart = chartOf(waited, crossed, longWait, countdown)
         assertEquals(listOf(0, 2), chart.visitStarts)
         assertEquals(3, chart.lines)
         fun lineOf(observation: Observation) = chart.readings.single { it.observation == observation }.line
@@ -165,7 +167,7 @@ class CycleChartTest {
     @Test
     fun manyVisits_leaveTheOldestOut() {
         val visits = (0 until 8).map { Observation.SetOff(at(6, 8 + it, 0.2), at(6, 8 + it, 0.0)) }
-        val chart = cycleChart(light(*visits.toTypedArray()))
+        val chart = chartOf(*visits.toTypedArray())
         assertEquals(6, chart.lines)
         assertEquals(2, chart.hiddenVisits)
         assertEquals(visits.last(), chart.readings.first { it.line == 0 }.observation)
@@ -174,15 +176,15 @@ class CycleChartTest {
     @Test
     fun otherDays_areFaded_whenTheirStartsMayDiffer() {
         val monday = Observation.Green(at(0, 19, 2.4))
-        assertFalse(cycleChart(light(waited, monday)).readings.any { it.faded })
-        val chart = cycleChart(light(waited, monday, sameStart = 0.3))
+        assertFalse(chartOf(waited, monday).readings.any { it.faded })
+        val chart = chartOf(waited, monday, pattern = light(sameStart = 0.3))
         assertEquals(listOf(monday), chart.readings.filter { it.faded }.map { it.observation })
     }
 
     @Test
     fun theCursor_agreesWithTheForecast() {
-        val pattern = light(waited)
-        val chart = cycleChart(pattern)
+        val pattern = light()
+        val chart = chartOf(waited, pattern = pattern)
         for (now in listOf(t(1, 50.0), t(2, 20.0), t(3, 5.0))) {
             val forecast = LightCycle("light", listOf(pattern)).at(now) as Forecast.Known
             val next = if (forecast.isGreen) chart.greenEndX else chart.greenStartX
@@ -192,14 +194,14 @@ class CycleChartTest {
 
     @Test
     fun theNextLight_isShownWhenItLimitsTheGreen() {
-        val near = cycleChart(light(waited, next = NextGreen(listOf("b"), Estimate(63.0, 3.0)))).next!!
-        assertEquals(cycleChart(light(waited)).greenStartX + 63, near.x, 1e-9)
-        assertNull("past the edge", cycleChart(light(waited, next = NextGreen(listOf("b"), Estimate(90.0, 3.0)))).next)
+        val near = chartOf(waited, pattern = light(next = NextGreen(listOf("b"), Estimate(63.0, 3.0)))).next!!
+        assertEquals(chartOf(waited).greenStartX + 63, near.x, 1e-9)
+        assertNull("past the edge", chartOf(waited, pattern = light(next = NextGreen(listOf("b"), Estimate(90.0, 3.0)))).next)
     }
 
     @Test
     fun aTap_findsTheClosestReading() {
-        val chart = cycleChart(light(waited, crossed, longWait, countdown))
+        val chart = chartOf(waited, crossed, longWait, countdown)
         fun at(seconds: Double) = chart.scale.fraction(seconds)
         val green = chart.x(crossed.atMs)
         assertSame(crossed, chart.readingAt(at(green + 1), line = 2, tolerance = 0.03)?.observation)

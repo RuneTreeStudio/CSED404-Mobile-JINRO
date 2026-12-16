@@ -15,8 +15,7 @@ It is fully serverless: no machine of ours runs anywhere. AWS starts the functio
 arrives or the hour comes, and there is nothing to patch or restart.
 
 Status: **the collection is deployed** (Seoul), and one real phone has sent events that reached the table.
-**The estimation is deployed, and the app downloads the cycles.** For the lights the cloud does not know yet,
-the app still estimates them on the phone.
+**The estimation is deployed, and the app downloads the cycles.** It does not estimate any itself.
 
 ## What each part does
 
@@ -76,13 +75,13 @@ is more than 30 s off) · `413` (> 100 events) · `401`. Sending an event twice 
 
 `GET /cycles` with header `x-api-key` returns
 `{version, computedAt, cycles: [{lightId, patterns: [...]}]}`. A pattern has the fields of `CyclePattern` in the
-app's `CycleModel.kt`, under the same names. `computedAt` is null until the first estimation. All the lights
+app's `CycleModel.kt`, under the same names, and never the logs it rests on. `computedAt` is null until the first estimation. All the lights
 come at once, so the server does not learn which ones a phone is interested in. The countdown itself stays on
 the phone (`Forecast.kt`): it changes every second and has to work offline.
 
-- **The estimation is the app's.** `src/estimator/` gives the same results as `PatternFinder.kt` and
-  `CycleEstimator.kt`, which `tests/pattern_cases.txt` checks. That file is written by the app's
-  `PatternCasesTest.kt`: after a change to one side, change the other, and raise `ESTIMATOR_VERSION`.
+- **`src/estimator/` is the only estimation.** [docs/cycle-estimation.md](../docs/cycle-estimation.md) explains it. It
+  was first written in Kotlin, in the app: `tests/pattern_cases.txt` keeps what that version found, to notice any
+  change. After a deliberate one, update that file and raise `ESTIMATOR_VERSION`, so that the job does not skip.
 - **Everyone's logs are put together, but each phone is interpreted on its own** (`interpretation.py`). Red then
   green tapped by one person shows the light changing. Tapped by two people, it does not: the second may have
   come in the middle of the green, and the start would be estimated late.
@@ -143,8 +142,9 @@ already uploaded are not listed and cannot be deleted from the cloud from the ap
 `CycleDownload` keeps the last answer of `GET /cycles` in a private file, so the countdown works offline. An
 answer it cannot read never replaces a good one. It downloads again if the last time was before 4:00 in Korea,
 after the daily upload and whenever the app comes to the screen: Android does not promise any exact hour.
-`CloudCycleSource` then gives the cloud's cycle of each light, or the phone's own for a light the cloud does
-not know.
+
+The map shows these cycles and no others. A light the user just logged only appears there once its logs were sent,
+used by the job and downloaded back.
 
 ## Why DynamoDB
 
@@ -306,5 +306,4 @@ stops the billing by itself, hence the budget alert.
 ## What comes next
 
 1. Check the downloaded cycles on a phone, in front of a light.
-2. Once that works, remove the estimation from the app.
-3. Telling fixed-time lights from adaptive ones (a classifier, SVR for the irregular ones).
+2. Telling fixed-time lights from adaptive ones (a classifier, SVR for the irregular ones).

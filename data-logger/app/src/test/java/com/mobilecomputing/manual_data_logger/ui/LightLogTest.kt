@@ -109,12 +109,12 @@ class LightLogTest {
     }
 
     @Test
-    fun cycleLogs_followTheSameRules() {
+    fun observations_followTheRulesOfTheCloud() {
         val taps = listOf(
             tap(0, isRed = true), tap(30, isRed = false), tap(400, isRed = true), tap(1_005, isRed = true)
         )
         val greens = listOf(green(700, waited = 40), green(800, waited = 0), green(1_000, waited = 40))
-        val logs = buildLightLog(lights, listOf(north, east), taps, greens).toCycleLogs().single { it.lightId == "north" }
+        val light = buildLightLog(lights, listOf(north, east), taps, greens).lights.single()
         assertEquals(
             listOf(
                 Observation.Seen(0L, isRed = true),
@@ -124,36 +124,49 @@ class LightLogTest {
                 Observation.Green(800_000L),
                 Observation.Seen(1_005_000L, isRed = true) // so the crossing at 1 000 s was on red
             ),
-            logs.observations
+            observations(light.entries)
         )
-        assertEquals(16.0, logs.crossingLength, 0.5)
     }
 
-    private fun pattern(vararg seconds: Int) = CyclePattern(
-        windows = listOf(TimeWindow(DayKind.WEEKDAY, 0, 0)), cycleSeconds = 120, confidence = 0.99,
+    /** Seen on weekdays between these hours; its last log is at [lastLog] seconds. */
+    private fun pattern(from: Int, to: Int, lastLog: Int) = CyclePattern(
+        windows = listOf(TimeWindow(DayKind.WEEKDAY, from * 3600, to * 3600)), cycleSeconds = 120, confidence = 0.99,
         options = listOf(CycleOption(120, 0.99)), greenStart = Estimate(0.0, 2.0), greenLength = Estimate(30.0, 5.0),
-        greenMeasured = false, sameStartEveryDay = 0.9, logs = seconds.size, days = 1, lastDay = 0,
-        lastLogMs = seconds.max() * 1000L, observations = seconds.map { Observation.Green(it * 1000L) },
-        nextGreen = null
+        startSeen = true, greenMeasured = false, sameStartEveryDay = 0.9, logs = 9, days = 1, lastDay = 0,
+        lastLogMs = lastLog * 1000L, nextGreen = null
     )
+
+    private fun LoggedLight.seconds(vararg patterns: CyclePattern) =
+        byPattern(patterns.toList()).map { (p, entries) -> p to entries.map { (it.datetime / 1000).toInt() } }
 
     @Test
     fun entriesAreSplitByPattern_onlyWhenThereAreSeveral() {
+        val noon = 3 * 3600 // the epoch was at 9:00 in Korea, on a Thursday
         val light = buildLightLog(
             lights, listOf(north, east),
-            listOf(tap(100, true), tap(110, false), tap(5000, true), tap(5012, true)),
-            listOf(green(5005, waited = 0))
+            listOf(tap(100, true), tap(110, false), tap(noon, true), tap(noon + 12, true)),
+            listOf(green(noon + 5, waited = 0))
         ).lights.single()
-        // The green crossed on red has no log of its own: it goes with the pattern of the logs around it.
-        assertTrue(light.entries.filterIsInstance<LightEntry.Inferred>().single().contradicted)
-
-        val morning = pattern(100, 110)
-        val evening = pattern(5000, 5012)
+        val morning = pattern(9, 10, lastLog = 110)
+        val midday = pattern(12, 13, lastLog = noon + 12)
         assertEquals(
-            listOf(evening to listOf(5012_000L, 5005_000L, 5000_000L), morning to listOf(110_000L, 100_000L)),
-            light.byPattern(listOf(morning, evening)).map { (p, entries) -> p to entries.map { it.datetime } }
+            listOf(midday to listOf(noon + 12, noon + 5, noon), morning to listOf(110, 100)),
+            light.seconds(morning, midday)
         )
         assertEquals(listOf(morning to light.entries), light.byPattern(listOf(morning)))
         assertEquals(listOf(null to light.entries), light.byPattern(emptyList()))
+    }
+
+    @Test
+    fun entriesOfAChangedPlan_goWithTheOneOfTheirDate() {
+        val day = 86_400
+        val light = buildLightLog(
+            lights, listOf(north), listOf(tap(100, true), tap(day, true), tap(day + 900, true)), emptyList()
+        ).lights.single()
+        val before = pattern(9, 10, lastLog = 200)
+        val after = pattern(9, 10, lastLog = day + 60)
+        assertEquals( // the last one is not in the cloud yet
+            listOf(after to listOf(day + 900, day), before to listOf(100)), light.seconds(after, before)
+        )
     }
 }

@@ -71,14 +71,20 @@ private sealed interface Selection {
 private class Palette(val red: Color, val green: Color, val surface: Color, val ink: Color)
 
 /**
- * The cycle of [forecast]'s pattern, with the logs it rests on and where the light is now. Tapping a log or the
+ * The cycle of [forecast]'s pattern, with the user's [observations] and where the light is now. Tapping a log or the
  * next light's flag explains it under the chart.
  *
  * @param numbers light numbers by crossing id
  */
 @Composable
-fun CycleDiagram(forecast: Forecast.Known, nowMs: Long, numbers: Map<String, Long>, modifier: Modifier = Modifier) {
-    val chart = remember(forecast.pattern) { cycleChart(forecast.pattern) }
+fun CycleDiagram(
+    forecast: Forecast.Known,
+    observations: List<Observation>,
+    nowMs: Long,
+    numbers: Map<String, Long>,
+    modifier: Modifier = Modifier
+) {
+    val chart = remember(forecast.pattern, observations) { cycleChart(forecast.pattern, observations) }
     var selection by remember(chart) { mutableStateOf<Selection?>(null) }
     val nextNames = chart.next?.lightIds?.mapNotNull { numbers[it] }?.sorted().orEmpty()
 
@@ -136,7 +142,7 @@ fun CycleDiagram(forecast: Forecast.Known, nowMs: Long, numbers: Map<String, Lon
         val explained = when (val chosen = selection) {
             is Selection.Of -> chosen.reading.observation.detail()
             Selection.Next -> nextGreenDetail(nextNames.map(::lightName))
-            null -> CHART_LEGEND
+            null -> chart.legend()
         }
         Text(explained, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         chart.hiddenNote()?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant) }
@@ -306,19 +312,22 @@ private val previewPattern = CyclePattern(
     options = listOf(CycleOption(120, 0.99)),
     greenStart = Estimate(19 * 3600 + 10.0, 2.0),
     greenLength = Estimate(31.0, 14.0),
+    startSeen = true,
     greenMeasured = false,
     sameStartEveryDay = 0.97,
     logs = 4,
     days = 1,
     lastDay = LightTime(SUNDAY_MS).day,
     lastLogMs = sunday(19, 41, 30),
-    observations = listOf(
-        Observation.SetOff(sunday(19, 0, 12), sunday(18, 59, 30)),
-        Observation.Green(sunday(19, 2, 25)),
-        Observation.SetOff(sunday(19, 40, 12), sunday(19, 38, 20)),
-        Observation.Seen(sunday(19, 41, 30), isRed = true, countdown = 40)
-    ),
     nextGreen = NextGreen(listOf("b", "c"), Estimate(36.0, 3.0))
+)
+
+private val previewLogs = listOf(
+
+    Observation.SetOff(sunday(19, 0, 12), sunday(18, 59, 30)),
+    Observation.Green(sunday(19, 2, 25)),
+    Observation.SetOff(sunday(19, 40, 12), sunday(19, 38, 20)),
+    Observation.Seen(sunday(19, 41, 30), isRed = true, countdown = 40)
 )
 
 @Preview(name = "Clair", widthDp = 380)
@@ -329,6 +338,7 @@ private fun CycleDiagramPreview() = ManualDataLoggerTheme {
         val now = sunday(19, 44, 0)
         CycleDiagram(
             LightCycle("a", listOf(previewPattern)).at(now) as Forecast.Known,
+            previewLogs,
             now,
             mapOf("b" to 2L, "c" to 3L),
             Modifier.padding(16.dp)

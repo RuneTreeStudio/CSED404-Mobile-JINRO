@@ -1,7 +1,6 @@
 package com.mobilecomputing.manual_data_logger.ui
 
 import com.mobilecomputing.manual_data_logger.cycle.CycleConfig
-import com.mobilecomputing.manual_data_logger.cycle.CycleEstimator
 import com.mobilecomputing.manual_data_logger.cycle.CyclePattern
 import com.mobilecomputing.manual_data_logger.cycle.LightTime
 import com.mobilecomputing.manual_data_logger.cycle.Observation
@@ -136,8 +135,8 @@ data class CycleChart(
         ?.first
 }
 
-/** The chart of a pattern. */
-fun cycleChart(pattern: CyclePattern): CycleChart {
+/** The chart of a pattern, with the [observations] to draw on it. */
+fun cycleChart(pattern: CyclePattern, observations: List<Observation>): CycleChart {
     val cycle = pattern.cycleSeconds.toDouble()
     val green = pattern.greenLength.seconds
     // How far each change may fall before and after its likeliest second: the zones are not symmetric.
@@ -162,17 +161,13 @@ fun cycleChart(pattern: CyclePattern): CycleChart {
         Zone(end + endLate, cycle, ZoneKind.RED)
     ).map { it.copy(from = it.from.coerceIn(0.0, cycle), to = it.to.coerceIn(0.0, cycle)) }.filter { it.to > it.from }
 
-    val startSeen = pattern.observations.any {
-        it is Observation.SetOff ||
-            it is Observation.Seen && (if (it.isRed) it.countdown != null else it.changed)
-    }
-    val changes = listOf(ChangeLine(start, toGreen = true, observed = startSeen)) +
+    val changes = listOf(ChangeLine(start, toGreen = true, observed = pattern.startSeen)) +
         listOfNotNull(ChangeLine(end, toGreen = false, observed = pattern.greenMeasured).takeIf { end <= cycle })
 
     val frame = Frame(cycle, pattern.greenStart.seconds + windowStart)
     val placed = mutableListOf<ChartReading>()
     val visitStarts = mutableListOf<Int>()
-    val visits = visits(pattern.observations)
+    val visits = visits(observations)
     var lines = 0
     var shown = 0
     for (visit in visits) {
@@ -208,7 +203,7 @@ fun cycleChart(pattern: CyclePattern): CycleChart {
     )
 }
 
-/** Logs within one stretch of one day, as [com.mobilecomputing.manual_data_logger.cycle.PatternFinder] cuts them. Newest first. */
+/** Logs within one stretch of one day, as the cloud cuts them (pattern_finder.py). Newest first. */
 private fun visits(observations: List<Observation>): List<List<Observation>> {
     val visits = mutableListOf<MutableList<Observation>>()
     for (observation in observations.sortedBy { it.atMs }) {
@@ -224,18 +219,17 @@ private fun visits(observations: List<Observation>): List<List<Observation>> {
 private class Frame(private val cycle: Double, private val offset: Double) {
     fun x(epochMs: Long): Double = (LightTime(epochMs).secondOfDay - offset).mod(cycle)
 
-    /** The logs as the estimator reads them. */
+    /** A log as the cloud reads it. */
     fun marks(observation: Observation): List<Mark> {
-        val delay = CycleEstimator.setOffDelay
         // The light changed one delay before the log: likeliest at the middle one.
         fun reacted(atMs: Long, toGreen: Boolean): Mark.Change {
-            val x = x(atMs) - delay.middle
-            return Mark.Change(x, x - (delay.high - delay.middle), x + (delay.middle - delay.low), toGreen)
+            val x = x(atMs) - CycleConfig.DELAY_MIDDLE_S
+            return Mark.Change(x, x - (CycleConfig.DELAY_HIGH_S - CycleConfig.DELAY_MIDDLE_S), x + (CycleConfig.DELAY_MIDDLE_S - CycleConfig.DELAY_LOW_S), toGreen)
         }
         return when (observation) {
             is Observation.SetOff -> {
                 val change = reacted(observation.atMs, toGreen = true)
-                val waited = (observation.atMs - observation.sinceMs) / 1000.0 - delay.middle
+                val waited = (observation.atMs - observation.sinceMs) / 1000.0 - CycleConfig.DELAY_MIDDLE_S
                 val length = waited.coerceIn(0.0, cycle)
                 listOf(Mark.Stretch((change.x - length).mod(cycle), length, isRed = true), change.wrapped())
             }

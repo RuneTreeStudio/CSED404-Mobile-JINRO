@@ -5,10 +5,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.mobilecomputing.manual_data_logger.cycle.CloudCycleSource
-import com.mobilecomputing.manual_data_logger.cycle.CycleSource
 import com.mobilecomputing.manual_data_logger.cycle.LightCycle
-import com.mobilecomputing.manual_data_logger.cycle.LocalCycleSource
 import com.mobilecomputing.manual_data_logger.data.cloud.CycleDownload
 import com.mobilecomputing.manual_data_logger.data.db.AppDatabase
 import com.mobilecomputing.manual_data_logger.data.db.Crossing
@@ -32,8 +29,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.dropWhile
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -67,15 +62,16 @@ class TrafficLightViewModel(application: Application) : AndroidViewModel(applica
         ::buildLightLog
     ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LightLog())
 
-    /** The cloud first. The phone's own estimation goes away once the cloud's is proven in the street. */
-    private val cycleSource: CycleSource = CloudCycleSource(
-        cloud = CycleDownload.get(application).cycles,
-        phone = LocalCycleSource(lightLog.dropWhile { it.lights.isEmpty() }.map { it.toCycleLogs() }) // empty while loading
-    )
-
-    /** By crossing id. Null until they have been worked out. */
-    val cycles: StateFlow<Map<String, LightCycle>?> = cycleSource.cycles
+    /**
+     * By crossing id, only from the cloud. Offline, those of the last download. Null if there never was one, and
+     * while they load.
+     */
+    val cycles: StateFlow<Map<String, LightCycle>?> = CycleDownload.get(application).cycles
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** The lights with a cycle, whoever logged them. */
+    val mapLights: StateFlow<List<MapLight>> = combine(lightLog, crossings, cycles, ::mapLights)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _uiMessage = MutableStateFlow<String?>(null)
     val uiMessage: StateFlow<String?> = _uiMessage.asStateFlow()

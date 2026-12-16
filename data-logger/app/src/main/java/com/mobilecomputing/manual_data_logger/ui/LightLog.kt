@@ -1,8 +1,9 @@
 package com.mobilecomputing.manual_data_logger.ui
 
 import com.mobilecomputing.manual_data_logger.cycle.CyclePattern
-import com.mobilecomputing.manual_data_logger.cycle.LightLogs
+import com.mobilecomputing.manual_data_logger.cycle.LightTime
 import com.mobilecomputing.manual_data_logger.cycle.Observation
+import com.mobilecomputing.manual_data_logger.cycle.appliesAt
 import com.mobilecomputing.manual_data_logger.data.db.Crossing
 import com.mobilecomputing.manual_data_logger.data.db.CrossingDirection
 import com.mobilecomputing.manual_data_logger.data.db.InferredGreen
@@ -11,8 +12,6 @@ import com.mobilecomputing.manual_data_logger.data.db.TrafficLightPoint
 import com.mobilecomputing.manual_data_logger.sensing.SensingConfig
 import com.mobilecomputing.manual_data_logger.sensing.directedFrom
 import com.mobilecomputing.manual_data_logger.sensing.distanceFrom
-import com.mobilecomputing.manual_data_logger.sensing.offsetMetres
-import kotlin.math.abs
 
 private const val ASSIGN_RADIUS_M = 60.0 // positions taken without a recent fix can be stale
 private const val MAX_ASSIGN_CHOICES = 6
@@ -104,32 +103,25 @@ private fun interpret(green: InferredGreen, taps: List<TrafficLightPoint>): Ligh
 
 /**
  * The entries of this light under the pattern each belongs to, the group with the latest entry first. Only
- * with several patterns: otherwise a single group, under the only pattern if there is one. An entry the
- * estimation leaves out, a crossing on red, goes with the log nearest in time.
+ * with several patterns: otherwise a single group, under the only pattern if there is one.
+ *
+ * The cloud does not send which logs a pattern rests on, since they are everyone's. So each entry goes with the
+ * pattern of its hours and days and, if the plan was changed, with the one running at that date.
  */
 fun LoggedLight.byPattern(patterns: List<CyclePattern>): List<Pair<CyclePattern?, List<LightEntry>>> {
-    val logs = patterns.flatMapIndexed { i, pattern -> pattern.observations.map { it.atMs to i } }
-    if (patterns.size < 2 || logs.isEmpty()) return listOf(patterns.singleOrNull() to entries)
-    return entries
-        .groupBy { entry -> logs.minBy { abs(it.first - entry.datetime) }.second }
-        .map { (i, entries) -> patterns[i] to entries }
+    if (patterns.size < 2) return listOf(patterns.singleOrNull() to entries)
+    return entries.groupBy { entry ->
+        val time = LightTime(entry.datetime)
+        val applies = patterns.associateWith { p -> p.windows.maxOf { it.appliesAt(time.dayKind, time.secondOfDay) } }
+        val likeliest = patterns.filter { applies[it] == applies.values.max() }
+        likeliest.filter { it.lastLogMs >= entry.datetime }.minByOrNull { it.lastLogMs } ?: likeliest.maxBy { it.lastLogMs }
+    }.toList()
 }
 
-/** The logs as the cycle estimation reads them. */
-fun LightLog.toCycleLogs(): List<LightLogs> = lights.map { light ->
-    val crossing = light.crossing
-    LightLogs(
-        lightId = crossing.id,
-        latitude = (crossing.latA + crossing.latB) / 2,
-        longitude = (crossing.lonA + crossing.lonB) / 2,
-        crossingLength = offsetMetres(crossing.latA, crossing.lonA, crossing.latB, crossing.lonB).length,
-        observations = observations(light.entries.sortedBy { it.datetime })
-    )
-}
-
-private fun observations(entries: List<LightEntry>): List<Observation> {
+/** The entries as the cloud reads them, oldest first. */
+fun observations(entries: List<LightEntry>): List<Observation> {
     var lastTap: LightEntry.Tapped? = null
-    return entries.mapNotNull { entry ->
+    return entries.sortedBy { it.datetime }.mapNotNull { entry ->
         when (entry) {
             is LightEntry.Tapped -> {
                 val changed = lastTap?.let {

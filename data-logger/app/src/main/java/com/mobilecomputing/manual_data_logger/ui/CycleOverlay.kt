@@ -12,11 +12,10 @@ import org.osmdroid.views.Projection
 import org.osmdroid.views.overlay.Overlay
 import kotlin.math.hypot
 
-/** @property forecast null while it is being worked out */
 data class CycleMarker(
     val lightId: String,
     val position: GeoPoint,
-    val forecast: Forecast?,
+    val forecast: Forecast,
     val selected: Boolean
 )
 

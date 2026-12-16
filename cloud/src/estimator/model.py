@@ -1,4 +1,4 @@
-"""What goes in and out of the estimation, as in CycleModel.kt and LightTime.kt. Plain values only."""
+"""What goes in and out of the estimation. Plain values only."""
 
 import enum
 import math
@@ -97,10 +97,24 @@ class LightLogs:
 
 @dataclass(frozen=True)
 class Estimate:
-    """Right to within [margin], nine times out of ten."""
+    """Nine times out of ten between [seconds] - [below] and [seconds] + [above]."""
 
     seconds: float
-    margin: float
+    below: float
+    above: float
+
+    @property
+    def margin(self) -> float:
+        """The wider side, where one number has to do."""
+        return max(self.below, self.above)
+
+
+@dataclass(frozen=True)
+class NextGreen:
+    """The lights of an intersection that turn green next, together, [after] seconds after this one's green starts."""
+
+    light_ids: tuple[str, ...]
+    after: Estimate
 
 
 @dataclass(frozen=True)
@@ -128,12 +142,14 @@ class CyclePattern:
     options: tuple[CycleOption, ...]
     green_start: Estimate  # seconds after midnight on last_day
     green_length: Estimate
+    start_seen: bool
     green_measured: bool
     same_start_every_day: float
     logs: int
     days: int
     last_day: int  # days since 1970
     last_log_ms: int
+    next_green: NextGreen | None
 
 
 @dataclass(frozen=True)

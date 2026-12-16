@@ -1,13 +1,15 @@
 package com.mobilecomputing.manual_data_logger.cycle
 
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+
+private const val MONDAY_MS = 1_796_569_200_000L // midnight on 7 December 2026, in Korea
+
+/** [day] 0 is a Monday, 5 a Saturday, 6 a Sunday, 7 the next Monday. */
+fun at(day: Int, hour: Int, minute: Double = 0.0): Long =
+    MONDAY_MS + (day * 24 + hour) * 3_600_000L + (minute * 60_000).toLong()
 
 class ForecastTest {
     /** Sunday evening: green for 30 s from 10 s after every even minute. */
@@ -18,13 +20,13 @@ class ForecastTest {
         options = listOf(CycleOption(120, 0.98)),
         greenStart = Estimate(10.0, 3.0),
         greenLength = Estimate(30.0, 4.0),
+        startSeen = true,
         greenMeasured = false,
         sameStartEveryDay = CycleConfig.P_UNCHANGED,
         logs = 6,
         days = 1,
         lastDay = LightTime(at(6, 19)).day,
         lastLogMs = at(6, 20),
-        observations = emptyList(),
         nextGreen = null
     )
 
@@ -115,27 +117,5 @@ class ForecastTest {
         val doubted = known(at(13, 19, 30.0), sunday, open)
         assertEquals(120, doubted.pattern.cycleSeconds)
         assertEquals(known(at(13, 19, 30.0)).reliability / 2, doubted.reliability, 1e-9)
-    }
-
-    @Test
-    fun matchesTheRealLight() {
-        val light = SimulatedLight(150, 37, 34, seed = 8)
-        val cycle = LightCycle("light", patternsOf(light.visit(6, 19)))
-        val right = (0 until 600).count { (cycle.at(at(6, 20, it / 60.0)) as Forecast.Known).isGreen == light.isGreen(at(6, 20, it / 60.0)) }
-        assertTrue("$right of 600 seconds", right >= 540)
-    }
-
-    /** Whatever provides the patterns, the rest only sees a [CycleSource]. */
-    @Test
-    fun anySourceWillDo() = runBlocking {
-        val server = object : CycleSource {
-            override val cycles: Flow<Map<String, LightCycle>> = flowOf(mapOf("light" to LightCycle("light", listOf(sunday))))
-        }
-        val phone = LocalCycleSource(flowOf(listOf(logs(SimulatedLight(120, 10, 30).visit(6, 19)))))
-        for (source in listOf(server, phone)) {
-            val forecast = source.cycles.first().getValue("light").at(second(19, 45, 0.0)) as Forecast.Known
-            assertFalse(forecast.isGreen)
-            assertEquals(70.0, forecast.secondsLeft.toDouble(), 4.0)
-        }
     }
 }

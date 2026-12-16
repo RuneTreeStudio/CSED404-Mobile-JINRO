@@ -1,4 +1,4 @@
-"""Scores every common cycle by how well it explains the logs of one intersection. As CycleEstimator.kt.
+"""Scores every common cycle by how well it explains the logs of one intersection.
 
 Every green length and every second it may start are computed at once, in arrays of shape (length, start).
 """
@@ -10,7 +10,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from . import config
-from .model import Estimate, Green, LightLogs, Observation, SetOff, day_of, second_of_day
+from .model import Estimate, Green, LightLogs, NextGreen, Observation, SetOff, day_of, second_of_day
 
 ROUNDING_S = 0.001  # so that rounding does not settle a tie
 
@@ -69,14 +69,30 @@ def timings(lights: list[LightLogs], cycle: int, same_start_every_day: float) ->
     Their greens take turns, so each has to end before the next one starts.
     """
     phases = [_LightFit(light, cycle).phase(same_start_every_day) for light in lights]
-    result = {}
+    own = {}
     for light, phase in zip(lights, phases):
         limits = [
             phase.limited_by(other, 1.0 if other.day == phase.day else same_start_every_day)
             for other in phases if other is not phase
         ]
-        result[light.light_id] = phase.timing(math.prod(limits, start=np.ones(len(phase.greens))))
-    return result
+        own[light.light_id] = phase.timing(math.prod(limits, start=np.ones(len(phase.greens))))
+    return own
+
+
+def next_green(light_id: str, timings: dict[str, Timing], cycle: int, same_start_every_day: float) -> NextGreen | None:
+    """From the middles of the starts. Only to show it: the limits in [timings] weigh every possible start."""
+    mine = timings[light_id]
+    gaps = {
+        id_: (other.start.seconds - mine.start.seconds) % cycle for id_, other in timings.items()
+        if id_ != light_id and (other.day == mine.day or same_start_every_day >= 0.5)
+    }
+    in_turn = {id_: gap for id_, gap in gaps.items() if config.TOGETHER_S < gap < cycle - config.TOGETHER_S}
+    if not in_turn:
+        return None
+    first = min(in_turn.values())
+    together = sorted(id_ for id_, gap in in_turn.items() if gap <= first + config.TOGETHER_S)
+    margin = max(math.hypot(mine.start.margin, timings[id_].start.margin) for id_ in together)
+    return NextGreen(tuple(together), Estimate(first, margin, margin))
 
 
 class _LightFit:
@@ -146,7 +162,7 @@ class _Phase:
         top = int(by_start.argmax())
         half = self.cycle // 2
         around = _middle(np.roll(by_start, half - top))
-        start = Estimate((around.seconds + top - half) % self.cycle, around.margin)
+        start = Estimate((around.seconds + top - half) % self.cycle, around.below, around.above)
         return Timing(self.day, start, _middle(by_length))
 
 
@@ -212,11 +228,11 @@ def _green_lengths(crossing_length: float, cycle: int) -> tuple[np.ndarray, np.n
 
 
 def _middle(weights: np.ndarray) -> Estimate:
-    """The middle of a distribution, and a margin that holds 90% of it."""
+    """The middle of a distribution, and how far below and above it 90% of it lies."""
     reached = np.cumsum(weights / weights.sum())
     low, median, high = (min(int(np.searchsorted(reached, share - 1e-9)), len(weights) - 1)
                          for share in (0.05, 0.5, 0.95))
-    return Estimate(float(median), float(max(median - low, high - median)))
+    return Estimate(float(median), float(median - low), float(high - median))
 
 
 def _ln(p: float) -> float:

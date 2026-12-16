@@ -1,18 +1,12 @@
 package com.mobilecomputing.manual_data_logger.data.cloud
 
-import com.mobilecomputing.manual_data_logger.cycle.CloudCycleSource
-import com.mobilecomputing.manual_data_logger.cycle.CyclePattern
-import com.mobilecomputing.manual_data_logger.cycle.CycleSource
 import com.mobilecomputing.manual_data_logger.cycle.DayKind
 import com.mobilecomputing.manual_data_logger.cycle.Estimate
-import com.mobilecomputing.manual_data_logger.cycle.LightCycle
+import com.mobilecomputing.manual_data_logger.cycle.NextGreen
 import com.mobilecomputing.manual_data_logger.cycle.TimeWindow
 import java.io.File
 import java.io.IOException
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -38,8 +32,10 @@ class CycleDownloadTest {
     private fun answerWith(id: String, version: Int = 1) = """
         {"version": $version, "computedAt": 1797300000000, "cycles": [{"lightId": "$id", "patterns": [{
         "windows": [{"day": "SUNDAY", "from": 68400, "to": 68999}], "cycleSeconds": 120, "confidence": 0.96,
-        "options": [{"seconds": 120, "probability": 0.96}], "greenStart": {"seconds": 14.0, "margin": 2.0},
-        "greenLength": {"seconds": 28.0, "margin": 4.0}, "greenMeasured": false, "sameStartEveryDay": 0.5,
+        "options": [{"seconds": 120, "probability": 0.96}], "greenStart": {"seconds": 14.0, "margin": 2.0, "below": 1.0, "above": 2.0},
+        "greenLength": {"seconds": 28.0, "margin": 4.0, "below": 4.0, "above": 3.0}, "startSeen": true,
+        "greenMeasured": false, "sameStartEveryDay": 0.5, "nextGreen": {"lightIds": ["osm:way/2"],
+        "after": {"seconds": 40.0, "margin": 3.0, "below": 3.0, "above": 3.0}},
         "logs": 6, "days": 1, "lastDay": 20800, "lastLogMs": 1797200000000}]}]}"""
 
     @Test
@@ -51,7 +47,8 @@ class CycleDownloadTest {
         assertEquals(1, calls)
         assertEquals(1_797_300_000_000, download().computedAt.first())
         assertEquals(120, pattern.cycleSeconds)
-        assertEquals(14.0, pattern.greenStart.seconds, 0.0)
+        assertEquals(Estimate(14.0, below = 1.0, above = 2.0), pattern.greenStart)
+        assertEquals(NextGreen(listOf("osm:way/2"), Estimate(40.0, 3.0)), pattern.nextGreen)
         assertEquals(listOf(TimeWindow(DayKind.SUNDAY, 68_400, 68_999)), pattern.windows)
         assertEquals(1_797_200_000_000, pattern.lastLogMs)
     }
@@ -92,26 +89,5 @@ class CycleDownloadTest {
         file.setLastModified(at(4.1))
         download.downloadIfStale(at(27.9))
         assertEquals(2, calls)
-    }
-
-    @Test
-    fun thePhoneFillsInForTheLightsTheCloudDoesNotKnow() = runBlocking {
-        fun cycles(vararg ids: String, patterns: Int = 0) =
-            ids.associateWith { id -> LightCycle(id, List(patterns) { PATTERN }) }
-        val phone = object : CycleSource {
-            override val cycles: Flow<Map<String, LightCycle>> = flowOf(cycles("a", "b"))
-        }
-        val cloud = cycles("b", "c", patterns = 1)
-        assertEquals(cycles("a") + cloud, CloudCycleSource(flowOf(cloud), phone).cycles.toList().last())
-        assertEquals(listOf(cycles("a", "b")), CloudCycleSource(flowOf(null), phone).cycles.toList())
-    }
-
-    private companion object {
-        val PATTERN = CyclePattern(
-            windows = listOf(TimeWindow(DayKind.SUNDAY, 0, 1)), cycleSeconds = 120, confidence = 1.0,
-            options = emptyList(), greenStart = Estimate(0.0, 1.0),
-            greenLength = Estimate(30.0, 1.0), greenMeasured = true,
-            sameStartEveryDay = 1.0, logs = 1, days = 1, lastDay = 0, lastLogMs = 0
-        )
     }
 }

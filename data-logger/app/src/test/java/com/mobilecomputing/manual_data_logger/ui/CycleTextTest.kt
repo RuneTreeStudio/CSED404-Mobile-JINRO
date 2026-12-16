@@ -20,13 +20,13 @@ class CycleTextTest {
         options = listOf(CycleOption(120, 0.79), CycleOption(150, 0.12)),
         greenStart = Estimate(14.0, 2.0),
         greenLength = Estimate(43.0, 14.0),
+        startSeen = true,
         greenMeasured = false,
         sameStartEveryDay = 0.97,
         logs = 3,
         days = 1,
         lastDay = 0,
         lastLogMs = 0,
-        observations = emptyList(),
         nextGreen = null
     )
     private val sure = Forecast.Known(pattern, isGreen = false, secondsLeft = 23, margin = 2.0, applies = 0.97, aligned = 1.0)
@@ -39,7 +39,6 @@ class CycleTextTest {
         assertEquals("~23", sure.copy(aligned = 0.5).markerText())
         assertEquals("the length of the green is only estimated", "~23", sure.copy(margin = 14.0).markerText())
         assertEquals("?", Forecast.Unknown(pattern).markerText())
-        assertEquals("…", (null as Forecast?).markerText())
     }
 
     @Test
@@ -54,18 +53,22 @@ class CycleTextTest {
         assertNull("the marker shows the countdown", sure.status())
         assertEquals("Cycle encore inconnu", Forecast.Unknown(null).status())
         assertEquals("Cycle de 120 s, dont 43 s ± 14 de vert (estimé)", pattern.summary().plain())
-        assertEquals("Dimanche 19:02–19:35 · 3 relevés", pattern.origin())
+        assertEquals("Dimanche 19:02–19:35 · 3 relevés au total", pattern.origin())
         assertEquals("Cycle probable : 120 s (79 %), 150 s (12 %)", pattern.copy(confidence = 0.79).summary().plain())
     }
 
     @Test
     fun chart_saysWhatIsOnlyEstimated() {
-        val chart = cycleChart(pattern.copy(observations = listOf(Observation.Green(0))))
+        val chart = cycleChart(pattern, listOf(Observation.Green(0)))
         assertEquals("rouge ~77 s", chart.redLabel())
         assertEquals("vert ~43 s", chart.greenLabel())
-        assertEquals("vert 43 s", cycleChart(pattern.copy(greenMeasured = true, observations = listOf(Observation.Green(0)))).greenLabel())
+        assertEquals("vert 43 s", cycleChart(pattern.copy(greenMeasured = true), emptyList()).greenLabel())
         assertEquals("Cycle de 120 s : rouge environ 77 s, puis vert environ 43 s. 1 relevé sur 1 passage.", chart.description())
         assertNull(chart.hiddenNote())
+
+        val others = cycleChart(pattern, emptyList()) // a light only other people logged
+        assertEquals("Cycle de 120 s : rouge environ 77 s, puis vert environ 43 s.", others.description())
+        assertEquals("Hachures : incertain", others.legend())
     }
 
     @Test

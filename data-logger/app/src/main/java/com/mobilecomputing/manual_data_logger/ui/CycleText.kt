@@ -9,6 +9,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 const val CYCLE_WARNING = "Estimation : regardez le feu avant de traverser."
+const val NO_CYCLES = "Aucun cycle reçu du cloud : synchronisez-les dans les Réglages."
 
 private const val PRECISE_MARGIN_S = 5.0
 
@@ -25,16 +26,14 @@ val Forecast.Known.trust: Trust
 fun percent(share: Double) = "${(share.coerceAtMost(0.99) * 100).roundToInt()} %"
 
 /** What fits in a marker. */
-fun Forecast?.markerText(): String = when (this) {
-    null -> "…" // being worked out
+fun Forecast.markerText(): String = when (this) {
     is Forecast.Unknown -> "?"
     is Forecast.Known ->
         if (trust == Trust.HIGH && margin <= PRECISE_MARGIN_S) "$secondsLeft" else "~$secondsLeft"
 }
 
 /** Why there is no countdown, if there is none. */
-fun Forecast?.status(): String? = when (this) {
-    null -> "Calcul en cours…"
+fun Forecast.status(): String? = when (this) {
     is Forecast.Unknown -> "Cycle encore inconnu"
     is Forecast.Known -> null
 }
@@ -47,10 +46,10 @@ fun CyclePattern.summary(): String =
         "Cycle probable : " + options.take(3).joinToString { "${it.seconds} s (${percent(it.probability)})" }
     }
 
-/** When the pattern was seen, and on how many logs it rests. */
+/** When the pattern was seen, and on how many logs it rests, everyone's included. */
 fun CyclePattern.origin(): String = (windows.map { it.label() } + logCount()).joinToString(" · ")
 
-fun CyclePattern.logCount(): String = "$logs relevé${if (logs > 1) "s" else ""}"
+fun CyclePattern.logCount(): String = "$logs relevé${if (logs > 1) "s" else ""} au total"
 
 fun TimeWindow.label(): String {
     val days = when (day) {
@@ -66,7 +65,9 @@ fun TimeWindow.label(): String {
 private fun clock(secondOfDay: Int) =
     String.format(Locale.FRANCE, "%02d:%02d", secondOfDay / 3600, secondOfDay / 60 % 60)
 
-const val CHART_LEGEND = "Hachures : incertain · Touchez un point : saisi ou déduit"
+/** The chart only has the logs of this phone. */
+fun CycleChart.legend(): String =
+    "Hachures : incertain" + if (readings.isEmpty()) "" else " · Vos relevés : touchez un point"
 
 private fun CycleChart.approx() = if (greenMeasured) "" else "~"
 
@@ -79,8 +80,8 @@ fun CycleChart.description(): String {
     val about = if (greenMeasured) "" else "environ "
     val logs = readings.size
     return "Cycle de $cycleSeconds s : rouge $about${redSeconds.roundToInt()} s, puis vert $about" +
-        "${greenSeconds.roundToInt()} s. $logs relevé${if (logs > 1) "s" else ""} sur $visits " +
-        "passage${if (visits > 1) "s" else ""}."
+        "${greenSeconds.roundToInt()} s." +
+        if (logs == 0) "" else " $logs relevé${if (logs > 1) "s" else ""} sur $visits passage${if (visits > 1) "s" else ""}."
 }
 
 /** Visits left out of the chart, if any. */

@@ -33,8 +33,9 @@ flowchart LR
 ```
 
 The user starts and stops a session in the *Suivi* tab. It runs in a foreground service, so it continues
-with the screen off while a notification shows that location is in use. Everything is computed and
-stored on the phone; only map tiles need the internet.
+with the screen off while a notification shows that location is in use. Crossings are
+detected on the phone and work offline. The logs are sent to the cloud about once a day, without any position, and the
+cycles estimated from everyone's logs come back (see [cloud/README.md](cloud/README.md)).
 
 ### 1. Sample only as much as needed
 
@@ -124,8 +125,8 @@ nothing in the walk shows it.
 
 ### 6. Estimate the cycle and show it
 
-The *Carte* tab shows what each light should be showing now, the seconds left and how reliable that is. These
-are estimates, so the screen always reminds the user to look at the light.
+The *Carte* tab shows what each light should be showing now, the seconds left and how reliable that is, for the lights
+logged by anyone. These are estimates, so the screen always reminds the user to look at the light.
 
 - **Every common cycle is scored** by how well it explains the waits, crossings, taps and countdowns.
 - **Lights within 60 m** are taken as one intersection with one cycle.
@@ -138,17 +139,18 @@ are estimates, so the screen always reminds the user to look at the light.
   contradict it start a second pattern and leave the first untouched. From then on, the one seen at the
   closest hours and days applies; for the same hours, the newer one.
 - **Below 90% confidence in the cycle, the light shows "?"** with the likeliest values, not a countdown.
-- **Tapping a light draws its cycle**: every log folded onto one cycle, a row per visit, where the light is now,
-  and hatching where a change is uncertain, such as the end of a green nobody saw. Tapping a log explains it.
+- **Tapping a light draws its cycle**: the logs of this phone folded onto one cycle, a row per visit, where the light
+  is now, and hatching where a change is uncertain, such as the end of a green nobody saw. Tapping a log explains
+  it. Other people's logs are not shown: the cloud does not send them.
 - **All times come from GPS**, not from the phone's clock. Nothing corrects that clock without a network: it was
   2.7 s fast after two walks.
 - **Reliability** multiplies how sure the cycle is, how likely the pattern is to apply now, and how likely
   greens are to start at the same seconds as on the day they were logged. The last two are assumed (97%)
-  while nothing contradicts them, and the details of each light say so.
+  while nothing contradicts them.
 
-Estimates are worked out on the phone for now. The map only depends on the `CycleSource` interface, which
-provides the patterns of each light, so a server fed by everyone's logs can take over without changing it. The
-phone would still turn patterns into countdowns, which keeps them smooth and available offline.
+The cloud estimates the cycles from everyone's logs, and the phone downloads them. It estimates none
+itself: a light just logged appears once its logs were sent, used and the cycles downloaded again. The phone turns the
+patterns into countdowns, which keeps them smooth, and keeps the last download for when it is offline. A crossing that someone else added by hand is not shown: its position never leaves their phone.
 
 Pohang publishes no signal timings, so two rules come from elsewhere. How common each cycle is comes from the
 [signal plans of Incheon](https://www.data.go.kr/data/15095520/fileData.do), where 98% of evening cycles are
@@ -189,10 +191,11 @@ All paths are in `data-logger/app/src/main/java/com/mobilecomputing/manual_data_
 | All thresholds | `sensing/SensingConfig.kt` |
 | Grouping states by light | `ui/LightLog.kt` |
 | Storage (Room) | `data/db/` |
-| Cycle patterns and forecasts | `cycle/`, explained in [docs/cycle-estimation.md](docs/cycle-estimation.md) |
+| Countdown from a cycle | `cycle/Forecast.kt` |
+| Cycles downloaded from the cloud, and the lights of the map | `data/cloud/CycleDownload.kt`, `ui/MapLights.kt` |
 | The time, from GPS | `data/location/GpsClock.kt` |
-| The same scoring offline, with predictions (Python) | `data-logger/tools/estimate_cycles.py` |
-| The whole estimation in Python, run by the server | `cloud/src/estimator/` |
+| An older version of it for a copy of the database, with predictions (Python) | `data-logger/tools/estimate_cycles.py` |
+| The estimation of the cycles (Python, run by the cloud) | `cloud/src/estimator/`, explained in [docs/cycle-estimation.md](docs/cycle-estimation.md) |
 
 The sensing and cycle logic does not depend on Android, so unit tests can replay simulated walks through it.
 
