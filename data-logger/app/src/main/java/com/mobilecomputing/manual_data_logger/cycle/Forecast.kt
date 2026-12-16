@@ -1,7 +1,6 @@
 package com.mobilecomputing.manual_data_logger.cycle
 
 import kotlin.math.ceil
-import kotlin.math.hypot
 import kotlin.math.min
 
 /** What a light is expected to show at some moment. An estimate: never a reason to cross. */
@@ -59,7 +58,7 @@ fun LightCycle.at(epochMs: Long): Forecast {
         pattern = pattern,
         isGreen = isGreen,
         secondsLeft = ceil(left).toInt(),
-        margin = if (isGreen) hypot(pattern.greenStart.margin, pattern.greenLength.margin) else pattern.greenStart.margin,
+        margin = if (isGreen) pattern.greenEnd.margin else pattern.greenStart.margin,
         applies = when {
             assumed -> CycleConfig.P_UNCHANGED
             contradicted -> applies * CycleConfig.SUPERSEDED

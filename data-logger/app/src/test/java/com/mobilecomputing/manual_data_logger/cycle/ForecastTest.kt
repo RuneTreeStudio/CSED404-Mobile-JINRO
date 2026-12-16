@@ -8,7 +8,7 @@ import org.junit.Test
 private const val MONDAY_MS = 1_796_569_200_000L // midnight on 7 December 2026, in Korea
 
 /** [day] 0 is a Monday, 5 a Saturday, 6 a Sunday, 7 the next Monday. */
-private fun at(day: Int, hour: Int, minute: Double = 0.0): Long =
+fun at(day: Int, hour: Int, minute: Double = 0.0): Long =
     MONDAY_MS + (day * 24 + hour) * 3_600_000L + (minute * 60_000).toLong()
 
 class ForecastTest {
@@ -20,12 +20,14 @@ class ForecastTest {
         options = listOf(CycleOption(120, 0.98)),
         greenStart = Estimate(10.0, 3.0),
         greenLength = Estimate(30.0, 4.0),
+        startSeen = true,
         greenMeasured = false,
         sameStartEveryDay = CycleConfig.P_UNCHANGED,
         logs = 6,
         days = 1,
         lastDay = LightTime(at(6, 19)).day,
-        lastLogMs = at(6, 20)
+        lastLogMs = at(6, 20),
+        nextGreen = null
     )
 
     private fun known(ms: Long, vararg patterns: CyclePattern = arrayOf(sunday)) =

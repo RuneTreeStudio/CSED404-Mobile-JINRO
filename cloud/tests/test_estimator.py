@@ -5,9 +5,12 @@ After a deliberate change to the model, its `pattern` rows have to be updated.
 import math
 import pathlib
 import random
+import re
 import unittest
 
-from estimator import config, pattern_finder
+import numpy as np
+
+from estimator import config, cycle_estimator, pattern_finder
 from estimator.model import (
     METRES_PER_DEGREE, CyclePattern, DayKind, Green, LightLogs, Seen, SetOff, day_kind, day_of, second_of_day,
 )
@@ -227,11 +230,19 @@ class PatternFinderTest(unittest.TestCase):
         def alone(id_):
             return green(id_, [l for l in lights if l.light_id == id_])
         longest = 120 + 14 - 107 - config.CLEARANCE_S  # until west and east start again
-        self.assertLess(green("south", lights).seconds, longest)
+        south = green("south", lights)
+        self.assertLess(south.seconds, longest)
+        self.assertLess(south.above, south.below)  # cut short, so it cannot be much longer
         self.assertGreater(alone("south").seconds, longest)
         self.assertLess(green("north", lights).margin, alone("north").margin)
         start_together = [l for l in lights if l.light_id in ("west", "east")]
         self.assertEqual(alone("east"), green("east", start_together))  # which is no limit
+
+        found = pattern_finder.find(lights)
+        for id_, others, seconds in (("west", ("north",), 64), ("south", ("east", "west"), 27)):
+            next_green = self.single(found[id_].patterns).next_green
+            self.assertEqual(others, next_green.light_ids)
+            self.assertAlmostEqual(seconds, next_green.after.seconds, delta=4)
 
     def taps(self):
         """Taps on each change of a light that starts with [evening] and stays green for 35 s."""
@@ -253,6 +264,24 @@ class PatternFinderTest(unittest.TestCase):
         self.assertEqual({}, pattern_finder.find([logs([])]))
         found = pattern_finder.find([logs(self.evening.visit(6, 19)), logs([], "empty")])
         self.assertEqual({"light"}, set(found))
+
+
+class SameValuesInTheAppTest(unittest.TestCase):
+    """CycleConfig.kt in the app repeats some values of config.py."""
+
+    def test_the_app_has_the_same_values(self):
+        kotlin = (CASES.parents[2] / "data-logger/app/src/main/java/com/mobilecomputing/manual_data_logger/cycle"
+                  / "CycleConfig.kt").read_text(encoding="utf-8")
+        app = {name: math.prod(float(factor.strip(" L").replace("_", "")) for factor in value.split("*"))
+               for name, value in re.findall(r"const val (\w+) = ([-\w. *]+)", kotlin)}
+        delays = np.arange(config.DELAY_MIN_S, config.DELAY_MAX_S, 0.01)
+        reached = np.cumsum(cycle_estimator._delay_weight(delays))
+        for name, share in (("DELAY_LOW_S", 0.05), ("DELAY_MIDDLE_S", 0.5), ("DELAY_HIGH_S", 0.95)):
+            self.assertAlmostEqual(delays[np.searchsorted(reached, share * reached[-1])], app.pop(name), delta=0.05)
+        del app["SUPERSEDED"]  # only the app needs it
+        self.assertGreater(len(app), 10)
+        for name, value in app.items():
+            self.assertEqual(getattr(config, name), value, name)
 
 
 class ModelTest(unittest.TestCase):

@@ -15,7 +15,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -23,57 +25,64 @@ import androidx.compose.ui.unit.dp
 import com.mobilecomputing.manual_data_logger.cycle.Forecast
 import com.mobilecomputing.manual_data_logger.cycle.LightCycle
 
-private const val MAX_ENTRIES = 5
-
-/** Everything known about one light: what it should show now, how sure that is, and why. */
+/**
+ * The cycle a light follows now, drawn with the user's own logs, and a way to the rest in the list.
+ *
+ * @param numbers light numbers by crossing id
+ */
 @Composable
 fun CyclePanel(
     light: MapLight,
     cycle: LightCycle?,
     forecast: Forecast,
+    nowMs: Long,
+    numbers: Map<String, Long>,
     onClose: () -> Unit,
+    onOpenInList: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(modifier, color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 8.dp) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .heightIn(max = 300.dp)
+                .heightIn(max = 420.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(top = 12.dp)) {
                     Text(
                         "${light.logged?.let { lightName(it.number) } ?: "Feu"} · ${light.crossing.axisLabel()}",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Text(
-                        forecast.headline(),
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
+                    forecast.status()?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                 }
                 IconButton(onClose) { Icon(Icons.Rounded.Close, contentDescription = "Fermer") }
             }
+            // Not for an unsettled cycle: the logs would scatter and look like a fact.
             if (forecast is Forecast.Known) {
-                Section("Fiabilité : ${percent(forecast.reliability)}", forecast.reasons())
+                val own = remember(light.logged, cycle, forecast.pattern) {
+                    light.logged?.byPattern(cycle?.patterns.orEmpty())?.find { it.first == forecast.pattern }
+                        ?.let { observations(it.second) }.orEmpty()
+                }
+                CycleDiagram(forecast, own, nowMs, numbers)
             }
-            cycle?.patterns?.forEach { pattern ->
-                val current = if (cycle.patterns.size > 1 && pattern == forecast.pattern) " (utilisé maintenant)" else ""
-                Section(pattern.origin() + current, listOf(pattern.summary()))
+            // Only the pattern in use: when and where each was seen is in the list.
+            (forecast.pattern ?: cycle?.patterns?.singleOrNull())?.let { pattern ->
+                Section(pattern.logCount(), listOf(pattern.summary()))
             }
-            forecast.advice()?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-
-            val entries = light.logged?.entries.orEmpty()
-            val hidden = entries.size - MAX_ENTRIES
-            Section(
-                "Vos derniers relevés",
-                if (entries.isEmpty()) listOf("Aucun sur ce téléphone : ce cycle vient des relevés partagés.")
-                else entries.take(MAX_ENTRIES).map { it.line() } +
-                    listOfNotNull("… et $hidden de plus".takeIf { hidden > 0 })
-            )
+            if (light.logged != null) {
+                TextButton(onClick = onOpenInList, modifier = Modifier.align(Alignment.End)) {
+                    Text("Voir dans la liste")
+                }
+            } else {
+                Text(
+                    "Aucun relevé sur ce téléphone : ce cycle vient des relevés partagés.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
         }
     }
 }

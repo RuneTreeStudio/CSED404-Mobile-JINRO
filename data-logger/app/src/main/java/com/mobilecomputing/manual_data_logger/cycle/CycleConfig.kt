@@ -1,6 +1,6 @@
 package com.mobilecomputing.manual_data_logger.cycle
 
-/** How far to trust a pattern of the cloud now. The same values as cloud/src/estimator/config.py, which explains them. */
+/** How far to trust a pattern of the cloud now, and how to draw logs on it. The same values as cloud/src/estimator/config.py, which explains them. */
 object CycleConfig {
     const val SETTLED = 0.9
 
@@ -16,7 +16,16 @@ object CycleConfig {
     const val P_DAY_EVENING = 0.33
     const val P_NIGHT = 0.13
     const val OTHER_DAY_KIND = 0.5
-    const val SUPERSEDED = 0.5 // something newer disagrees, without being settled itself
+    const val SUPERSEDED = 0.5 // something newer disagrees, without being settled itself. Only used here
+
+    // To draw the logs as the cloud reads them
+    const val VISIT_GAP_MS = 30 * 60_000L
+    const val COUNTDOWN_SD_S = 1.5
+
+    // Seconds from a change to the log of it: five times in a hundred less, half the time less, five times more
+    const val DELAY_LOW_S = -0.86
+    const val DELAY_MIDDLE_S = 2.25
+    const val DELAY_HIGH_S = 6.21
 }
 
 /** For a light with several plans, how likely the one seen in this window is to run at [secondOfDay] on a [day]. */

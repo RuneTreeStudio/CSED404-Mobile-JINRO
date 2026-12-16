@@ -75,7 +75,7 @@ is more than 30 s off) · `413` (> 100 events) · `401`. Sending an event twice 
 
 `GET /cycles` with header `x-api-key` returns
 `{version, computedAt, cycles: [{lightId, patterns: [...]}]}`. A pattern has the fields of `CyclePattern` in the
-app's `CycleModel.kt`, under the same names. `computedAt` is null until the first estimation. All the lights
+app's `CycleModel.kt`, under the same names, and never the logs it rests on. `computedAt` is null until the first estimation. All the lights
 come at once, so the server does not learn which ones a phone is interested in. The countdown itself stays on
 the phone (`Forecast.kt`): it changes every second and has to work offline.
 

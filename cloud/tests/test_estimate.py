@@ -86,6 +86,8 @@ def test_the_logs_of_several_phones_give_the_cycle_the_app_downloads(stores):
     assert set(pattern) == set(re.findall(r"val (\w+):", fields))
     assert pattern["cycleSeconds"] == 120 and pattern["confidence"] > 0.9 and pattern["logs"] == 6
     assert abs(pattern["greenStart"]["seconds"] - 14) <= 4
+    assert set(pattern["greenStart"]) == {"seconds", "margin", "below", "above"}
+    assert pattern["startSeen"] and pattern["nextGreen"] is None  # no other light
     assert pattern["windows"][0]["day"] == "SUNDAY" and set(pattern["windows"][0]) == {"day", "from", "to"}
     assert not re.search(r'"[abc]:|lat|lon', json.dumps(body))  # neither who nor where
 

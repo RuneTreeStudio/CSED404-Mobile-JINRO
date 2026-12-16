@@ -1,5 +1,11 @@
 package com.mobilecomputing.manual_data_logger.ui
 
+import com.mobilecomputing.manual_data_logger.cycle.CycleOption
+import com.mobilecomputing.manual_data_logger.cycle.CyclePattern
+import com.mobilecomputing.manual_data_logger.cycle.DayKind
+import com.mobilecomputing.manual_data_logger.cycle.Estimate
+import com.mobilecomputing.manual_data_logger.cycle.Observation
+import com.mobilecomputing.manual_data_logger.cycle.TimeWindow
 import com.mobilecomputing.manual_data_logger.data.db.CrossingDirection
 import com.mobilecomputing.manual_data_logger.data.db.InferredGreen
 import com.mobilecomputing.manual_data_logger.data.db.SignalStatus
@@ -100,5 +106,67 @@ class LightLogTest {
 
         val nowhere = point.copy(latitude = 0.0, longitude = 0.0)
         assertTrue(assignChoices(nowhere, listOf(north, east)).isEmpty())
+    }
+
+    @Test
+    fun observations_followTheRulesOfTheCloud() {
+        val taps = listOf(
+            tap(0, isRed = true), tap(30, isRed = false), tap(400, isRed = true), tap(1_005, isRed = true)
+        )
+        val greens = listOf(green(700, waited = 40), green(800, waited = 0), green(1_000, waited = 40))
+        val light = buildLightLog(lights, listOf(north, east), taps, greens).lights.single()
+        assertEquals(
+            listOf(
+                Observation.Seen(0L, isRed = true),
+                Observation.Seen(30_000L, isRed = false, changed = true),
+                Observation.Seen(400_000L, isRed = true), // too long after to be the same change
+                Observation.SetOff(700_000L, 660_000L),
+                Observation.Green(800_000L),
+                Observation.Seen(1_005_000L, isRed = true) // so the crossing at 1 000 s was on red
+            ),
+            observations(light.entries)
+        )
+    }
+
+    /** Seen on weekdays between these hours; its last log is at [lastLog] seconds. */
+    private fun pattern(from: Int, to: Int, lastLog: Int) = CyclePattern(
+        windows = listOf(TimeWindow(DayKind.WEEKDAY, from * 3600, to * 3600)), cycleSeconds = 120, confidence = 0.99,
+        options = listOf(CycleOption(120, 0.99)), greenStart = Estimate(0.0, 2.0), greenLength = Estimate(30.0, 5.0),
+        startSeen = true, greenMeasured = false, sameStartEveryDay = 0.9, logs = 9, days = 1, lastDay = 0,
+        lastLogMs = lastLog * 1000L, nextGreen = null
+    )
+
+    private fun LoggedLight.seconds(vararg patterns: CyclePattern) =
+        byPattern(patterns.toList()).map { (p, entries) -> p to entries.map { (it.datetime / 1000).toInt() } }
+
+    @Test
+    fun entriesAreSplitByPattern_onlyWhenThereAreSeveral() {
+        val noon = 3 * 3600 // the epoch was at 9:00 in Korea, on a Thursday
+        val light = buildLightLog(
+            lights, listOf(north, east),
+            listOf(tap(100, true), tap(110, false), tap(noon, true), tap(noon + 12, true)),
+            listOf(green(noon + 5, waited = 0))
+        ).lights.single()
+        val morning = pattern(9, 10, lastLog = 110)
+        val midday = pattern(12, 13, lastLog = noon + 12)
+        assertEquals(
+            listOf(midday to listOf(noon + 12, noon + 5, noon), morning to listOf(110, 100)),
+            light.seconds(morning, midday)
+        )
+        assertEquals(listOf(morning to light.entries), light.byPattern(listOf(morning)))
+        assertEquals(listOf(null to light.entries), light.byPattern(emptyList()))
+    }
+
+    @Test
+    fun entriesOfAChangedPlan_goWithTheOneOfTheirDate() {
+        val day = 86_400
+        val light = buildLightLog(
+            lights, listOf(north), listOf(tap(100, true), tap(day, true), tap(day + 900, true)), emptyList()
+        ).lights.single()
+        val before = pattern(9, 10, lastLog = 200)
+        val after = pattern(9, 10, lastLog = day + 60)
+        assertEquals( // the last one is not in the cloud yet
+            listOf(after to listOf(day + 900, day), before to listOf(100)), light.seconds(after, before)
+        )
     }
 }

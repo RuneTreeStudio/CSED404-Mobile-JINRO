@@ -85,17 +85,6 @@ class CycleOverlay(private val density: Float, private val onTap: (String) -> Un
         text.color = if (known == null || known.trust == Trust.HIGH) WHITE else known.color()
         text.textSize = (if (label.length > 3) 10 else 13) * density
         canvas.drawText(label, x, y - (text.ascent() + text.descent()) / 2, text)
-        if (known != null) drawReliability(canvas, x, y + 27 * density, percent(known.reliability))
-    }
-
-    private fun drawReliability(canvas: Canvas, x: Float, y: Float, label: String) {
-        text.textSize = 10 * density
-        val half = text.measureText(label) / 2 + 4 * density
-        fill.color = WHITE
-        box.set(x - half, y - 7 * density, x + half, y + 7 * density)
-        canvas.drawRoundRect(box, 7 * density, 7 * density, fill)
-        text.color = INK
-        canvas.drawText(label, x, y - (text.ascent() + text.descent()) / 2, text)
     }
 
     private fun Forecast.Known?.color(): Int = when {

@@ -19,7 +19,7 @@ from estimator.model import METRES_PER_DEGREE, CyclePattern, Estimate, LightCycl
 from .store import CrossingStore, CycleStore, DynamoStore
 
 CONTRACT_VERSION = 1  # of the answer of GET /cycles. Raise it if a field changes its meaning or goes away.
-ESTIMATOR_VERSION = 1  # raise it when the estimation changes, so that the next run does not skip
+ESTIMATOR_VERSION = 2  # raise it when the estimation changes, so that the next run does not skip
 USUAL_LENGTH_M = 14.0  # for a crossing of unknown geometry. As USER_CROSSING_LENGTH_M in the app
 
 
@@ -66,7 +66,8 @@ def to_json(cycle: LightCycle) -> dict:
 
 def _pattern(p: CyclePattern) -> dict:
     def seconds(e: Estimate) -> dict:
-        return {"seconds": e.seconds, "margin": e.margin}
+        # margin: for the apps from before below and above
+        return {"seconds": e.seconds, "margin": e.margin, "below": e.below, "above": e.above}
 
     return {
         "windows": [{"day": w.day.value, "from": w.start, "to": w.end} for w in p.windows],
@@ -75,12 +76,14 @@ def _pattern(p: CyclePattern) -> dict:
         "options": [{"seconds": o.seconds, "probability": round(o.probability, 6)} for o in p.options],
         "greenStart": seconds(p.green_start),
         "greenLength": seconds(p.green_length),
+        "startSeen": p.start_seen,
         "greenMeasured": p.green_measured,
         "sameStartEveryDay": round(p.same_start_every_day, 6),
         "logs": p.logs,
         "days": p.days,
         "lastDay": p.last_day,
         "lastLogMs": p.last_log_ms,
+        "nextGreen": p.next_green and {"lightIds": list(p.next_green.light_ids), "after": seconds(p.next_green.after)},
     }
 
 

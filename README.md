@@ -12,8 +12,8 @@ when they walk across.
 
 | On the way | At the crossing | Manual entry | Light history | Light map |
 | --- | --- | --- | --- | --- |
-| ![Tracking screen announcing the next crossing](docs/screenshots/tracking-approach.png) | ![Tracking screen showing the identified light](docs/screenshots/tracking-at-crossing.png) | ![Keypad open under the map, with a countdown value](docs/screenshots/keypad.png) | ![States of each light](docs/screenshots/lights-list.png) | ![Map with one marker per light](docs/screenshots/lights-map.png) |
-| Next crossing and arrival time | Crossing identified, ready to log | Tap the banner: countdown, then red or green | Tapped (*Saisi*) and inferred (*Déduit*) states | One marker per light, before it showed the estimated cycle |
+| ![Tracking screen announcing the next crossing](docs/screenshots/tracking-approach.png) | ![Tracking screen showing the identified light](docs/screenshots/tracking-at-crossing.png) | ![Keypad open under the map, with a countdown value](docs/screenshots/keypad.png) | ![States of each light, under its cycle pattern](docs/screenshots/lights-list.png) | ![Map with one marker per light](docs/screenshots/lights-map.png) |
+| Next crossing and arrival time | Crossing identified, ready to log | Tap the banner: countdown, then red or green | Tapped (*Saisi*) and inferred (*Déduit*) states by day, under the light's cycle | One marker per light, before it showed the estimated cycle |
 
 ## How it works
 
@@ -139,11 +139,14 @@ logged by anyone. These are estimates, so the screen always reminds the user to 
   contradict it start a second pattern and leave the first untouched. From then on, the one seen at the
   closest hours and days applies; for the same hours, the newer one.
 - **Below 90% confidence in the cycle, the light shows "?"** with the likeliest values, not a countdown.
+- **Tapping a light draws its cycle**: the logs of this phone folded onto one cycle, a row per visit, where the light
+  is now, and hatching where a change is uncertain, such as the end of a green nobody saw. Tapping a log explains
+  it. Other people's logs are not shown: the cloud does not send them.
 - **All times come from GPS**, not from the phone's clock. Nothing corrects that clock without a network: it was
   2.7 s fast after two walks.
 - **Reliability** multiplies how sure the cycle is, how likely the pattern is to apply now, and how likely
   greens are to start at the same seconds as on the day they were logged. The last two are assumed (97%)
-  while nothing contradicts them, and the details of each light say so.
+  while nothing contradicts them.
 
 The cloud estimates the cycles from everyone's logs, and the phone downloads them. It estimates none
 itself: a light just logged appears once its logs were sent, used and the cycles downloaded again. The phone turns the

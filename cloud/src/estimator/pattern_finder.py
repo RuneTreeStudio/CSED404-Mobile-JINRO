@@ -12,7 +12,7 @@ import math
 from . import config, cycle_estimator
 from .cycle_estimator import CycleScores
 from .model import (
-    CycleOption, CyclePattern, LightCycle, LightLogs, Period, Seen, TimeWindow, day_kind, day_of, metres_between,
+    CycleOption, CyclePattern, LightCycle, LightLogs, Period, Seen, SetOff, TimeWindow, day_kind, day_of, metres_between,
     second_of_day,
 )
 
@@ -198,6 +198,9 @@ def _describe(pattern: _Logs, scores: CycleScores) -> dict[str, CyclePattern]:
             options=tuple(CycleOption(cycle, p) for cycle, p in ranked),
             green_start=timing.start,
             green_length=timing.length,
+            start_seen=any(
+                isinstance(o, SetOff) or isinstance(o, Seen) and (o.countdown is not None if o.is_red else o.changed)
+                for o in light.observations),
             green_measured=any(
                 isinstance(o, Seen) and (o.changed if o.is_red else o.countdown is not None)
                 for o in light.observations),
@@ -206,5 +209,7 @@ def _describe(pattern: _Logs, scores: CycleScores) -> dict[str, CyclePattern]:
             days=len({day_of(o.at_ms) for o in light.observations}),
             last_day=timing.day,
             last_log_ms=max(o.at_ms for o in light.observations),
+            next_green=cycle_estimator.next_green(
+                light.light_id, timings, scores.best, scores.same_start_every_day),
         )
     return result
