@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.mobilecomputing.manual_data_logger.data.cloud.CloudSync
+import com.mobilecomputing.manual_data_logger.data.cloud.CycleDownload
 import com.mobilecomputing.manual_data_logger.data.cloud.LastSync
 import com.mobilecomputing.manual_data_logger.data.cloud.PendingEvent
 import com.mobilecomputing.manual_data_logger.data.db.AppDatabase
@@ -50,7 +51,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             _sending.value = true
             _message.value = null
-            _message.value = when (val r = sync.syncNow()) {
+            val sent = when (val r = sync.syncNow()) {
                 is CloudSync.Result.Ok -> when {
                     r.sent == 0 && r.rejected == 0 -> "Rien à envoyer."
                     r.rejected > 0 -> "${r.sent} envoyé(s), ${r.rejected} refusé(s) par le serveur."
@@ -62,6 +63,11 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 is CloudSync.Result.Offline -> "Échec : pas de connexion ou serveur injoignable (${r.reason})."
                 is CloudSync.Result.Busy -> "Un envoi est déjà en cours."
             }
+            val received = CycleDownload.get(getApplication()).download().fold(
+                { "Cycles reçus pour $it feu(x)." },
+                { "Cycles non reçus (${it.message})." }
+            )
+            _message.value = "$sent\n$received"
             _sending.value = false
         }
     }
