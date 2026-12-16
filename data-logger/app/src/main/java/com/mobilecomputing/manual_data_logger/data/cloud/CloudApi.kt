@@ -34,6 +34,49 @@ class CloudApi(
         }
     }
 
+    /** Throws an [IOException] if it cannot be had. */
+    fun getLatest(): Latest {
+        val request = Request.Builder().url("$base/cycles/latest").header("x-api-key", apiKey).build()
+        return answer(request) { code, o ->
+            if (code != 200) throw IOException("HTTP $code")
+            Latest(
+                computedAt = if (o.isNull("computedAt")) null else o.getLong("computedAt"),
+                lights = o.getInt("lights"),
+                run = o.optJSONObject("run")?.let { run ->
+                    Latest.Run(
+                        startedAt = run.getLong("startedAt"),
+                        finishedAt = if (run.has("finishedAt")) run.getLong("finishedAt") else null,
+                        changed = run.optBoolean("changed"),
+                        lights = run.optInt("lights"),
+                        failed = run.optBoolean("failed")
+                    )
+                }
+            )
+        }
+    }
+
+    /** Asks for an estimation, without waiting for it. Throws an [IOException] if it cannot be asked. */
+    fun startEstimation(): EstimationJob.Start {
+        val request = Request.Builder().url("$base/estimate").header("x-api-key", apiKey)
+            .post(ByteArray(0).toRequestBody()).build()
+        return answer(request) { code, o ->
+            when (code) {
+                202 -> EstimationJob.Start.Accepted(o.getLong("since"))
+                429 -> EstimationJob.Start.TooSoon(o.getLong("retryAfterMs"))
+                else -> throw IOException("HTTP $code")
+            }
+        }
+    }
+
+    private fun <T> answer(request: Request, read: (Int, JSONObject) -> T): T =
+        client.newCall(request).execute().use { r ->
+            try {
+                read(r.code, JSONObject(r.body.string()))
+            } catch (e: JSONException) {
+                throw IOException("HTTP ${r.code}, bad response", e)
+            }
+        }
+
     fun postEvents(deviceId: String, events: List<JSONObject>, nowMs: Long): Upload {
         val body = JSONObject()
             .put("deviceId", deviceId)

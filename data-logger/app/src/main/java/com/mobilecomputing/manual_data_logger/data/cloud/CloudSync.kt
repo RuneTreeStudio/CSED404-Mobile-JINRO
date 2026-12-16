@@ -14,15 +14,15 @@ import kotlinx.coroutines.withContext
 /**
  * Sends what the cloud has not seen yet.
  *
- * Two things call [syncNow]: [CloudSyncWorker], once a day in the background, and the "Envoyer
- * maintenant" button of the settings. They share one lock, so two uploads never run together. A
+ * Two things call [syncNow]: [CloudSyncWorker], once a day in the background, and "Envoyer
+ * ses logs" in the settings. They share one lock, so two uploads never run together. A
  * failure costs nothing, because the next call sends everything still missing, in batches of 100.
  *
  * The other way, the cycles the cloud makes from everyone's logs, is [CycleDownload].
  */
 class CloudSync(
     private val db: AppDatabase,
-    private val api: CloudApi,
+    val api: CloudApi,
     val store: CloudStore,
 ) {
     sealed interface Result {
@@ -32,6 +32,8 @@ class CloudSync(
         data class Offline(val reason: String) : Result
         object Busy : Result
     }
+
+    fun estimation() = EstimationJob(api::startEstimation, api::getLatest)
 
     suspend fun syncNow(): Result {
         if (!lock.tryLock()) return Result.Busy

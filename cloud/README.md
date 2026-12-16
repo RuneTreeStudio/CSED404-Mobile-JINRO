@@ -61,7 +61,7 @@ is more than 30 s off) · `413` (> 100 events) · `401`. Sending an event twice 
 - **Never** latitude, longitude or heading.
 - **When:** about once a day in the background (WorkManager: needs a network and a battery that is not
   low, runs even if the app is closed, at a time the system picks), or when the user presses
-  "Envoyer maintenant" in the settings. A failed attempt costs nothing: the next one sends everything
+  "Envoyer ses logs" in the settings. A failed attempt costs nothing: the next one sends everything
   still missing, 100 events per request. The app works offline exactly as before.
 - **Event ids** come from the device id and the date, never from Room ids (the local database is
   recreated on schema changes).
@@ -123,9 +123,13 @@ The upload code is in `data/cloud/` (`CloudApi`, `CloudEvents`, `CloudStore`, `C
 
 - whether the cloud is configured in this build (without `CLOUD_URL` and `CLOUD_API_KEY` the app works
   offline as before and the tab says so);
-- when the last attempt happened and how it ended (sent, refused for the clock, or network failure);
-- the number of events waiting, and **Envoyer maintenant**, which runs the same upload as the daily job, then
-  downloads the cycles;
+- four actions, one at a time, each ending with a popup that says how many and how long:
+  - **Synchroniser les cycles** downloads them. Disabled when the phone already has the last estimation;
+  - **Envoyer ses logs** runs the same upload as the daily job. It shows how many events wait, and how the last
+    attempt ended (sent, refused for the clock, or network failure);
+  - **Déclencher l'algorithme** runs the estimation now (`POST /estimate`) and waits for its end (`EstimationJob`).
+    It only counts what was already sent, and the new cycles still have to be downloaded;
+  - **Vérifier la dernière version** asks `GET /cycles/latest`. Opening the tab does it too, without a popup;
 - the device id (the handle for asking that this phone's data be erased, see Data protection);
 - **the rows not uploaded yet**, newest first, each with a delete button and a confirmation. Deleting
   removes the row from the phone, so the cloud never receives it. A tap not assigned to a crossing is
@@ -259,7 +263,7 @@ the key, deploy again with a new `ApiKey` and update `local.properties`.
 
 1. Phone clock on automatic (Settings → Date and time); time.is in the browser shows the offset.
 2. Make a tap on a crossing the app has matched (or created). It appears in the list of the
-   **Réglages** tab. Press **Envoyer maintenant** with a network: the row disappears and the last
+   **Réglages** tab. Press **Envoyer ses logs** with a network: the row disappears and the last
    attempt shows the number of events sent.
 3. On the computer, with a valid `aws login`:
    ```

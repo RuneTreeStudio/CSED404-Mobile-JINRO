@@ -4,31 +4,27 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,64 +37,104 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.mobilecomputing.manual_data_logger.data.cloud.LastSync
 import com.mobilecomputing.manual_data_logger.data.cloud.PendingEvent
-import kotlin.math.abs
 
 private val TapRed = Color(0xFFC62828)
 private val TapGreen = Color(0xFF2E7D32)
 
-/** Settings: the cloud upload (automatic once a day, or by hand) and the rows still waiting to be uploaded. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Settings: the exchanges with the cloud, and the rows still waiting to be uploaded. */
 @Composable
 fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
     val pending by viewModel.pending.collectAsState()
     val lastSync by viewModel.lastSync.collectAsState()
     val deviceId by viewModel.deviceId.collectAsState()
-    val sending by viewModel.sending.collectAsState()
-    val message by viewModel.message.collectAsState()
+    val freshness by viewModel.freshness.collectAsState()
+    val running by viewModel.running.collectAsState()
+    val report by viewModel.report.collectAsState()
     var deleting by remember { mutableStateOf<PendingEvent?>(null) }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Réglages") }) }) { padding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+    LaunchedEffect(Unit) { viewModel.refresh() }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        item {
+            Text("Réglages", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            HorizontalDivider(Modifier.padding(top = 16.dp, bottom = 4.dp))
+        }
+        if (viewModel.configured) {
             item {
-                CloudCard(
-                    configured = viewModel.configured,
-                    sendableCount = pending.count { it.sendable },
-                    lastSync = lastSync,
-                    deviceId = deviceId,
-                    sending = sending,
-                    message = message,
-                    onSend = viewModel::sendNow
+                ActionCard(
+                    "Synchroniser les cycles", freshness.downloadLabel(), CloudAction.DOWNLOAD, running,
+                    viewModel::start, available = freshness.canDownload
                 )
             }
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        "Données non envoyées (${pending.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        "Supprimer une ligne l'efface du téléphone : le cloud ne la recevra jamais.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                val waiting = pending.count { it.sendable }
+                ActionCard(
+                    "Envoyer ses logs au cloud ($waiting en attente)",
+                    "${lastSyncText(lastSync)}",
+                    CloudAction.SEND, running, viewModel::start
+                )
             }
-            if (pending.isEmpty()) {
-                item { Text("Tout a été envoyé.", style = MaterialTheme.typography.bodyMedium) }
+            item {
+                ActionCard(
+                    "Lancer une nouvelle estimation des cycles",
+                    "Actualiser les cycles prédits avec les nouveaux logs", CloudAction.ESTIMATE, running,
+                    viewModel::start
+                )
             }
-            items(pending, key = { it.key }) { item ->
-                PendingRow(item, onDelete = { deleting = item })
+            item {
+                ActionCard(
+                    "Vérifier la dernière version", freshness.checkLabel(), CloudAction.CHECK, running, viewModel::start
+                )
+            }
+            item {
+                Text(
+                    "L'envoi et la synchronisation se font aussi automatiquement, environ une fois par jour.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            item {
+                Text(
+                    "Le cloud n'est pas configuré dans cette version (CLOUD_URL et CLOUD_API_KEY manquent dans " +
+                        "local.properties). Les données restent sur le téléphone.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
             }
         }
+        item {
+            Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    "Données non envoyées (${pending.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    if (pending.isEmpty()) "Tout a été envoyé."
+                    else "Supprimer une ligne l'efface du téléphone : le cloud ne la recevra jamais.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        items(pending, key = { it.key }) { item ->
+            PendingRow(item, onDelete = { deleting = item })
+        }
+        deviceId?.let { id -> item { DeviceId(id) } }
+    }
+
+    report?.let {
+        AlertDialog(
+            onDismissRequest = viewModel::closeReport,
+            title = { Text(it.title) },
+            text = { Text(it.text) },
+            confirmButton = { TextButton(onClick = viewModel::closeReport) { Text("OK") } }
+        )
     }
 
     deleting?.let { item ->
@@ -122,61 +158,51 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
     }
 }
 
+/** The whole card is the button. They all rest while one [running]. */
 @Composable
-private fun CloudCard(
-    configured: Boolean,
-    sendableCount: Int,
-    lastSync: LastSync?,
-    deviceId: String?,
-    sending: Boolean,
-    message: String?,
-    onSend: () -> Unit,
+private fun ActionCard(
+    title: String,
+    subtitle: String,
+    action: CloudAction,
+    running: CloudAction?,
+    onStart: (CloudAction) -> Unit,
+    available: Boolean = true,
 ) {
     Card(
+        onClick = { onStart(action) },
+        enabled = available && running == null,
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer
+        ),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                "Envoi vers le cloud",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            if (!configured) {
-                Text(
-                    "Le cloud n'est pas configuré dans cette version (CLOUD_URL et CLOUD_API_KEY manquent dans local.properties). " +
-                        "Les données restent sur le téléphone.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                return@Column
-            }
-            Text(
-                "Envoi automatique : environ une fois par jour, avec une connexion réseau.",
-                style = MaterialTheme.typography.bodyMedium
-            )
-            Text(lastSyncText(lastSync), style = MaterialTheme.typography.bodyMedium)
-            Text("En attente d'envoi : $sendableCount", style = MaterialTheme.typography.bodyMedium)
-            Button(onClick = onSend, enabled = !sending) {
-                if (sending) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Envoi en cours…")
-                } else {
-                    Text("Envoyer maintenant")
-                }
-            }
-            message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-            deviceId?.let { id ->
-                Text(
-                    "Identifiant de l'appareil (à donner pour demander l'effacement de vos données) :",
-                    style = MaterialTheme.typography.bodySmall,
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text( // stays readable when disabled: it says why
+                    subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                SelectionContainer {
-                    Text(id, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-                }
             }
+            if (running == action) {
+                CircularProgressIndicator(Modifier.padding(start = 12.dp).size(24.dp), strokeWidth = 2.dp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeviceId(id: String) {
+    Column(Modifier.padding(top = 16.dp)) {
+        Text(
+            "Identifiant de l'appareil (à donner pour demander l'effacement de vos données) :",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        SelectionContainer {
+            Text(id, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
         }
     }
 }
@@ -228,16 +254,5 @@ private fun PendingRow(item: PendingEvent, onDelete: () -> Unit) {
                 Icon(Icons.Rounded.Delete, contentDescription = "Supprimer")
             }
         }
-    }
-}
-
-private fun lastSyncText(last: LastSync?): String {
-    if (last == null) return "Dernier envoi : aucun pour l'instant"
-    val at = formatDateTime(last.atMs)
-    return when (last.kind) {
-        LastSync.Kind.OK -> "Dernier envoi : $at (${last.value} événement(s))"
-        LastSync.Kind.CLOCK_SKEW ->
-            "Dernier essai : $at, refusé car l'horloge du téléphone est décalée de ${abs(last.value) / 1000} s"
-        LastSync.Kind.OFFLINE -> "Dernier essai : $at, échec (réseau ou serveur)"
     }
 }

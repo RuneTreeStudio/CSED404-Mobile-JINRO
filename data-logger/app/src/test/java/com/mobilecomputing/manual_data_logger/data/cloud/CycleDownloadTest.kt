@@ -49,6 +49,7 @@ class CycleDownloadTest {
 
         val pattern = download().cycles.first()!!.getValue("osm:way/1").patterns.single() // another launch
         assertEquals(1, calls)
+        assertEquals(1_797_300_000_000, download().computedAt.first())
         assertEquals(120, pattern.cycleSeconds)
         assertEquals(14.0, pattern.greenStart.seconds, 0.0)
         assertEquals(listOf(TimeWindow(DayKind.SUNDAY, 68_400, 68_999)), pattern.windows)
