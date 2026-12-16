@@ -12,8 +12,10 @@ import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -28,12 +30,23 @@ import kotlinx.coroutines.withContext
 class CycleDownload(private val file: File, private val fetch: () -> String) {
     private val lock = Mutex()
     private var loaded = false
-    private val current = MutableStateFlow<Map<String, LightCycle>?>(null)
+    private val current = MutableStateFlow<Downloaded?>(null)
 
     /** By light id. Null until the first download. */
     val cycles: Flow<Map<String, LightCycle>?> = flow {
         lock.withLock { load() }
-        emitAll(current)
+        emitAll(current.map { it?.cycles })
+    }
+
+    /** When the cloud worked out the downloaded cycles, on its clock. */
+    val computedAt: Flow<Long?> = flow {
+        emit(currentComputedAt())
+        emitAll(current.map { it?.computedAt })
+    }.distinctUntilChanged()
+
+    suspend fun currentComputedAt(): Long? = lock.withLock {
+        load()
+        current.value?.computedAt
     }
 
     /** Returns how many lights have a cycle. After a failure, the previous cycles stay. */
@@ -50,11 +63,11 @@ class CycleDownload(private val file: File, private val fetch: () -> String) {
     private suspend fun fetchAndKeep(): Result<Int> = withContext(Dispatchers.IO) {
         try {
             val text = fetch()
-            val cycles = parse(text) // before writing: an answer that cannot be read must not replace a good one
+            val downloaded = parse(text) // before writing: an answer that cannot be read must not replace a good one
             file.writeText(text)
             loaded = true
-            current.value = cycles
-            Result.success(cycles.size)
+            current.value = downloaded
+            Result.success(downloaded.cycles.size)
         } catch (e: IOException) {
             Result.failure(e)
         }
@@ -73,7 +86,9 @@ class CycleDownload(private val file: File, private val fetch: () -> String) {
     }
 
     /** The answer of GET /cycles (cloud/README.md). */
-    private class Answer(val version: Int, val cycles: List<LightCycle>)
+    private class Answer(val version: Int, val computedAt: Long?, val cycles: List<LightCycle>)
+
+    private class Downloaded(val computedAt: Long?, val cycles: Map<String, LightCycle>)
 
     companion object {
         private const val VERSION = 1 // the contract this app understands
@@ -85,14 +100,14 @@ class CycleDownload(private val file: File, private val fetch: () -> String) {
 
         private fun signalDay(epochMs: Long) = LightTime(epochMs - READY_HOUR * 3_600_000L).day
 
-        private fun parse(text: String): Map<String, LightCycle> {
+        private fun parse(text: String): Downloaded {
             val answer = try {
                 json.fromJson(text)
             } catch (e: JsonDataException) {
                 throw IOException("unexpected answer", e)
             }
             if (answer?.version != VERSION) throw IOException("unknown version ${answer?.version}")
-            return answer.cycles.associateBy { it.lightId }
+            return Downloaded(answer.computedAt, answer.cycles.associateBy { it.lightId })
         }
 
         @Volatile
