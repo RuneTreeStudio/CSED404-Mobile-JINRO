@@ -23,3 +23,9 @@ fun mapLights(log: LightLog, crossings: List<Crossing>, cycles: Map<String, Ligh
         .filter { it.hasSignal || it.id !in log.numbers }
         .map { MapLight(it, logged[it.id]) }
 }
+
+/** The lights of OpenStreetMap, and the user's own, that have no cycle in [shown] yet. */
+fun lightsToLog(crossings: List<Crossing>, shown: List<MapLight>): List<Crossing> {
+    val known = shown.mapTo(HashSet()) { it.crossing.id }
+    return crossings.filter { it.hasSignal && it.id !in known }
+}

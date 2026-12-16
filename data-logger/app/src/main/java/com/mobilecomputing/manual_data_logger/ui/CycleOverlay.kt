@@ -19,6 +19,10 @@ data class CycleMarker(
     val selected: Boolean
 )
 
+/** A light without any cycle yet. @property probable the map is not sure that there is one */
+data class PlainMarker(val lightId: String, val position: GeoPoint, val probable: Boolean, val selected: Boolean)
+
+private const val PLAIN_ZOOM = 16.5 // closer out, hundreds of grey dots would hide the map
 private const val DETAIL_ZOOM = 17.9 // closer out, the lights of one intersection would overlap
 private const val TAP_RADIUS_DP = 28f
 
@@ -30,10 +34,12 @@ private const val WHITE = android.graphics.Color.WHITE
 
 /**
  * Each light with its expected colour and countdown. Round is green and square is red, so that the
- * colours are not needed to tell them apart. The less reliable, the paler.
+ * colours are not needed to tell them apart. The less reliable, the paler. A small grey dot is a light to log,
+ * hollow if it is only probable.
  */
 class CycleOverlay(private val density: Float, private val onTap: (String) -> Unit) : Overlay() {
     var markers = emptyList<CycleMarker>()
+    var plain = emptyList<PlainMarker>()
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -45,12 +51,27 @@ class CycleOverlay(private val density: Float, private val onTap: (String) -> Un
 
     override fun draw(canvas: Canvas, projection: Projection) {
         val detailed = projection.zoomLevel >= DETAIL_ZOOM
+        if (projection.zoomLevel >= PLAIN_ZOOM) for (marker in plain) drawPlain(canvas, projection, marker)
         // The selected one last, so it is never hidden.
         for (marker in markers.sortedBy { it.selected }) {
             val centre = projection.toPixels(marker.position, null)
             val x = centre.x.toFloat()
             val y = centre.y.toFloat()
             if (detailed) drawDetailed(canvas, x, y, marker) else drawDot(canvas, x, y, marker)
+        }
+    }
+
+    private fun drawPlain(canvas: Canvas, projection: Projection, marker: PlainMarker) {
+        val centre = projection.toPixels(marker.position, null)
+        val x = centre.x.toFloat()
+        val y = centre.y.toFloat()
+        fill.color = if (marker.selected) INK else WHITE
+        canvas.drawCircle(x, y, (if (marker.selected) 8 else 6) * density, fill)
+        fill.color = UNKNOWN
+        canvas.drawCircle(x, y, 4.5f * density, fill)
+        if (marker.probable) {
+            fill.color = WHITE
+            canvas.drawCircle(x, y, 2.5f * density, fill)
         }
     }
 
@@ -121,12 +142,14 @@ class CycleOverlay(private val density: Float, private val onTap: (String) -> Un
     }
 
     override fun onSingleTapConfirmed(event: MotionEvent, mapView: MapView): Boolean {
-        val (marker, distance) = markers.map { marker ->
-            val centre = mapView.projection.toPixels(marker.position, null)
-            marker to hypot(centre.x - event.x, centre.y - event.y)
+        val visible = markers.map { it.lightId to it.position } +
+            if (mapView.projection.zoomLevel >= PLAIN_ZOOM) plain.map { it.lightId to it.position } else emptyList()
+        val (id, distance) = visible.map { (id, position) ->
+            val centre = mapView.projection.toPixels(position, null)
+            id to hypot(centre.x - event.x, centre.y - event.y)
         }.minByOrNull { it.second } ?: return false
         if (distance > TAP_RADIUS_DP * density) return false
-        onTap(marker.lightId)
+        onTap(id)
         return true
     }
 }

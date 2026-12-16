@@ -34,6 +34,13 @@ class MapLightsTest {
     }
 
     @Test
+    fun theOtherSignalsAreLeftToLog() {
+        val none = crossing("none", Vec(2.0, 30.0), Vec(18.0, 30.0), SignalStatus.NONE)
+        val crossings = listOf(mine, theirs, unseen, none)
+        assertEquals(listOf(mine, unseen), lightsToLog(crossings, mapLights(LightLog(), crossings, cycles("theirs"))))
+    }
+
+    @Test
     fun aSignalMissingFromTheMapIsShownUnlessTheUserSaidThereIsNone() {
         val none = theirs.copy(signal = SignalStatus.NONE)
         assertEquals(1, mapLights(LightLog(), listOf(none), cycles("theirs")).size)

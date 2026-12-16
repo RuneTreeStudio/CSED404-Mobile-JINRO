@@ -11,6 +11,18 @@ import kotlin.math.roundToInt
 const val CYCLE_WARNING = "Estimation : regardez le feu avant de traverser."
 const val NO_CYCLES = "Aucun cycle reçu du cloud : synchronisez-les dans les Réglages."
 
+/**
+ * What to say of a light without a cycle.
+ *
+ * @param logged the user logged it on this phone
+ * @param downloaded the phone has the cycles of the cloud
+ */
+fun lightToLogText(logged: Boolean, downloaded: Boolean): String = when {
+    !downloaded -> NO_CYCLES
+    logged -> "Relevé sur ce téléphone, mais pas encore dans les cycles du cloud. Envoyez vos logs : le calcul est fait chaque nuit."
+    else -> "Pas encore relevé. Traversez-le au vert ou notez ses couleurs, puis envoyez vos logs."
+}
+
 private const val PRECISE_MARGIN_S = 5.0
 
 /** How much to believe a countdown. */

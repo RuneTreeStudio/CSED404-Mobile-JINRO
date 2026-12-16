@@ -24,6 +24,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.mobilecomputing.manual_data_logger.cycle.Forecast
 import com.mobilecomputing.manual_data_logger.cycle.at
 import com.mobilecomputing.manual_data_logger.data.db.Crossing
+import com.mobilecomputing.manual_data_logger.data.db.SignalStatus
 import com.mobilecomputing.manual_data_logger.data.location.GpsClock
 import com.mobilecomputing.manual_data_logger.data.location.LocationService
 import com.mobilecomputing.manual_data_logger.sensing.Mode
@@ -101,8 +102,17 @@ fun TrafficLightMapScreen(
         cycles?.get(light.crossing.id)?.at(now) ?: Forecast.Unknown(null)
 
     val selected = lights.find { it.crossing.id == selectedId }
-    LaunchedEffect(selected?.crossing?.id) {
-        selected?.let { mapView.controller.animateTo(it.crossing.centre) }
+    val toLog = remember(crossings, lights) { lightsToLog(crossings, lights) }
+    val selectedToLog = toLog.find { it.id == selectedId }
+    LaunchedEffect(selected?.crossing?.id, selectedToLog?.id) {
+        (selected?.crossing ?: selectedToLog)?.let { mapView.controller.animateTo(it.centre) }
+    }
+
+    LaunchedEffect(toLog, selectedId) {
+        cycleLayer.plain = toLog.map {
+            PlainMarker(it.id, it.centre, probable = it.signal == SignalStatus.NEAR, selected = it.id == selectedId)
+        }
+        mapView.invalidate()
     }
 
     LaunchedEffect(lights, cycles, now, selectedId) {
@@ -192,6 +202,15 @@ fun TrafficLightMapScreen(
                     numbers = log.numbers,
                     onClose = { selectedId = null },
                     onOpenInList = { onOpenInList(selected.crossing.id) }
+                )
+            } else if (selectedToLog != null) {
+                LightToLogPanel(
+                    selectedToLog,
+                    lightToLogText(
+                        logged = log.lights.any { it.crossing.id == selectedToLog.id },
+                        downloaded = cycles != null
+                    ),
+                    onClose = { selectedId = null }
                 )
             }
         }

@@ -127,6 +127,7 @@ nothing in the walk shows it.
 
 The *Carte* tab shows what each light should be showing now, the seconds left and how reliable that is, for the lights
 logged by anyone. These are estimates, so the screen always reminds the user to look at the light.
+The lights nobody logged yet are small grey dots, seen when zoomed in, and hollow if the light is only probable.
 
 **A first estimate needs few logs.** Two or three crossings after a wait can be enough for the length of the cycle and
 when the green starts, above all if lights nearby were logged too. How long the green lasts first comes from the width

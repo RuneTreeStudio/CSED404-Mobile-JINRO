@@ -24,6 +24,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mobilecomputing.manual_data_logger.cycle.Forecast
 import com.mobilecomputing.manual_data_logger.cycle.LightCycle
+import com.mobilecomputing.manual_data_logger.data.db.Crossing
+import com.mobilecomputing.manual_data_logger.data.db.SignalStatus
 
 /**
  * The cycle a light follows now, drawn with the user's own logs, and a way to the rest in the list.
@@ -83,6 +85,27 @@ fun CyclePanel(
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
+        }
+    }
+}
+
+/** A light without a cycle yet, and how to get one. */
+@Composable
+fun LightToLogPanel(crossing: Crossing, text: String, onClose: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 8.dp) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+            Column(Modifier.weight(1f).padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    "Feu · ${crossing.axisLabel()}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                if (crossing.signal == SignalStatus.NEAR) {
+                    Text("Feu probable : la carte n'en est pas sûre.", style = MaterialTheme.typography.bodyMedium)
+                }
+                Text(text, style = MaterialTheme.typography.bodyMedium)
+            }
+            IconButton(onClose) { Icon(Icons.Rounded.Close, contentDescription = "Fermer") }
         }
     }
 }
