@@ -1,6 +1,11 @@
 package com.mobilecomputing.manual_data_logger.ui
 
+import com.mobilecomputing.manual_data_logger.cycle.CycleOption
+import com.mobilecomputing.manual_data_logger.cycle.CyclePattern
+import com.mobilecomputing.manual_data_logger.cycle.DayKind
+import com.mobilecomputing.manual_data_logger.cycle.Estimate
 import com.mobilecomputing.manual_data_logger.cycle.Observation
+import com.mobilecomputing.manual_data_logger.cycle.TimeWindow
 import com.mobilecomputing.manual_data_logger.data.db.CrossingDirection
 import com.mobilecomputing.manual_data_logger.data.db.InferredGreen
 import com.mobilecomputing.manual_data_logger.data.db.SignalStatus
@@ -122,5 +127,33 @@ class LightLogTest {
             logs.observations
         )
         assertEquals(16.0, logs.crossingLength, 0.5)
+    }
+
+    private fun pattern(vararg seconds: Int) = CyclePattern(
+        windows = listOf(TimeWindow(DayKind.WEEKDAY, 0, 0)), cycleSeconds = 120, confidence = 0.99,
+        options = listOf(CycleOption(120, 0.99)), greenStart = Estimate(0.0, 2.0), greenLength = Estimate(30.0, 5.0),
+        greenMeasured = false, sameStartEveryDay = 0.9, logs = seconds.size, days = 1, lastDay = 0,
+        lastLogMs = seconds.max() * 1000L, observations = seconds.map { Observation.Green(it * 1000L) },
+        nextGreen = null
+    )
+
+    @Test
+    fun entriesAreSplitByPattern_onlyWhenThereAreSeveral() {
+        val light = buildLightLog(
+            lights, listOf(north, east),
+            listOf(tap(100, true), tap(110, false), tap(5000, true), tap(5012, true)),
+            listOf(green(5005, waited = 0))
+        ).lights.single()
+        // The green crossed on red has no log of its own: it goes with the pattern of the logs around it.
+        assertTrue(light.entries.filterIsInstance<LightEntry.Inferred>().single().contradicted)
+
+        val morning = pattern(100, 110)
+        val evening = pattern(5000, 5012)
+        assertEquals(
+            listOf(evening to listOf(5012_000L, 5005_000L, 5000_000L), morning to listOf(110_000L, 100_000L)),
+            light.byPattern(listOf(morning, evening)).map { (p, entries) -> p to entries.map { it.datetime } }
+        )
+        assertEquals(listOf(morning to light.entries), light.byPattern(listOf(morning)))
+        assertEquals(listOf(null to light.entries), light.byPattern(emptyList()))
     }
 }

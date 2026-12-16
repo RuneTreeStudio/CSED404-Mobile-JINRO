@@ -141,7 +141,9 @@ object PatternFinder {
                 logs = light.observations.size,
                 days = light.observations.distinctBy { LightTime(it.atMs).day }.size,
                 lastDay = timing.day,
-                lastLogMs = light.observations.maxOf { it.atMs }
+                lastLogMs = light.observations.maxOf { it.atMs },
+                observations = light.observations,
+                nextGreen = timing.next
             )
         }
     }

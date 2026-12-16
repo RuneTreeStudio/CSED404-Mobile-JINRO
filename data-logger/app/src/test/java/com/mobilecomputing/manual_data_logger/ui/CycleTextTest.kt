@@ -5,9 +5,11 @@ import com.mobilecomputing.manual_data_logger.cycle.CyclePattern
 import com.mobilecomputing.manual_data_logger.cycle.DayKind
 import com.mobilecomputing.manual_data_logger.cycle.Estimate
 import com.mobilecomputing.manual_data_logger.cycle.Forecast
+import com.mobilecomputing.manual_data_logger.cycle.Observation
 import com.mobilecomputing.manual_data_logger.cycle.TimeWindow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CycleTextTest {
@@ -23,7 +25,9 @@ class CycleTextTest {
         logs = 3,
         days = 1,
         lastDay = 0,
-        lastLogMs = 0
+        lastLogMs = 0,
+        observations = emptyList(),
+        nextGreen = null
     )
     private val sure = Forecast.Known(pattern, isGreen = false, secondsLeft = 23, margin = 2.0, applies = 0.97, aligned = 1.0)
 
@@ -47,34 +51,32 @@ class CycleTextTest {
 
     @Test
     fun panel_explainsTheForecast() {
-        assertEquals("Rouge encore 23 s (± 2 s)", sure.headline().plain())
-        assertEquals(
-            listOf(
-                "Cycle de 120 s : sûr à 99 %", // never 100
-                "Supposé valable à toute heure et tous les jours, faute de relevé contraire",
-                "Le vert est supposé partir aux mêmes secondes chaque jour : vu un seul jour"
-            ),
-            sure.copy(assumed = true, aligned = 0.97).reasons().map { it.plain() }
-        )
-        assertEquals(
-            listOf(
-                "Relevé à un autre moment : 33 % de chances de valoir maintenant",
-                "Le vert part aux mêmes secondes chaque jour"
-            ),
-            sure.copy(pattern = pattern.copy(days = 2), applies = 0.33, aligned = 0.99).reasons().drop(1).map { it.plain() }
-        )
+        assertNull("the marker shows the countdown", sure.status())
+        assertEquals("Cycle encore inconnu", Forecast.Unknown(null).status())
         assertEquals("Cycle de 120 s, dont 43 s ± 14 de vert (estimé)", pattern.summary().plain())
         assertEquals("Dimanche 19:02–19:35 · 3 relevés", pattern.origin())
         assertEquals("Cycle probable : 120 s (79 %), 150 s (12 %)", pattern.copy(confidence = 0.79).summary().plain())
     }
 
     @Test
-    fun advice_asksForWhatIsMissing() {
-        assertEquals("Notez rouge quand le vert se termine pour mesurer sa durée.", sure.advice())
-        assertNull(sure.copy(pattern = pattern.copy(greenMeasured = true)).advice())
-        assertEquals(
-            "Pour le trouver, restez 2 ou 3 cycles et notez chaque changement de couleur.",
-            Forecast.Unknown(null).advice()
-        )
+    fun chart_saysWhatIsOnlyEstimated() {
+        val chart = cycleChart(pattern.copy(observations = listOf(Observation.Green(0))))
+        assertEquals("rouge ~77 s", chart.redLabel())
+        assertEquals("vert ~43 s", chart.greenLabel())
+        assertEquals("vert 43 s", cycleChart(pattern.copy(greenMeasured = true, observations = listOf(Observation.Green(0)))).greenLabel())
+        assertEquals("Cycle de 120 s : rouge environ 77 s, puis vert environ 43 s. 1 relevé sur 1 passage.", chart.description())
+        assertNull(chart.hiddenNote())
+    }
+
+    @Test
+    fun chart_explainsEachLog() {
+        fun ends(expected: String, observation: Observation) =
+            assertTrue(observation.detail(), observation.detail().endsWith(expected))
+        ends(" · Déduit · Parti après 42 s d'attente", Observation.SetOff(50_000, 8_000))
+        ends(" · Déduit · Traversée sans attendre", Observation.Green(0))
+        ends(" · Saisi · Rouge, compteur 23 s", Observation.Seen(0, isRed = true, countdown = 23))
+        ends(" · Saisi · Vert, juste après le rouge", Observation.Seen(0, isRed = false, changed = true))
+        ends(" · Saisi · Rouge", Observation.Seen(0, isRed = true))
+        assertEquals("Feu n° 3 passe au vert ici : celui-ci doit être rouge avant.", nextGreenDetail(listOf("Feu n° 3")).plain())
     }
 }

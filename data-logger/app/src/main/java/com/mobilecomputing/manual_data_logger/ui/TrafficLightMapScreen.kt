@@ -39,7 +39,8 @@ import org.osmdroid.views.overlay.Marker
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TrafficLightMapScreen(
-    viewModel: TrafficLightViewModel
+    viewModel: TrafficLightViewModel,
+    onOpenInList: (crossingId: String) -> Unit
 ) {
     val context = LocalContext.current
     val log by viewModel.lightLog.collectAsState()
@@ -185,7 +186,10 @@ fun TrafficLightMapScreen(
                     light = selected,
                     cycle = cycles?.get(selected.crossing.id),
                     forecast = forecast(selected),
-                    onClose = { selectedId = null }
+                    nowMs = now,
+                    numbers = log.numbers,
+                    onClose = { selectedId = null },
+                    onOpenInList = { onOpenInList(selected.crossing.id) }
                 )
             }
         }

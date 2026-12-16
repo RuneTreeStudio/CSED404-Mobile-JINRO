@@ -1,5 +1,6 @@
 package com.mobilecomputing.manual_data_logger.ui
 
+import com.mobilecomputing.manual_data_logger.cycle.CyclePattern
 import com.mobilecomputing.manual_data_logger.cycle.LightLogs
 import com.mobilecomputing.manual_data_logger.cycle.Observation
 import com.mobilecomputing.manual_data_logger.data.db.Crossing
@@ -11,6 +12,7 @@ import com.mobilecomputing.manual_data_logger.sensing.SensingConfig
 import com.mobilecomputing.manual_data_logger.sensing.directedFrom
 import com.mobilecomputing.manual_data_logger.sensing.distanceFrom
 import com.mobilecomputing.manual_data_logger.sensing.offsetMetres
+import kotlin.math.abs
 
 private const val ASSIGN_RADIUS_M = 60.0 // positions taken without a recent fix can be stale
 private const val MAX_ASSIGN_CHOICES = 6
@@ -98,6 +100,19 @@ private fun interpret(green: InferredGreen, taps: List<TrafficLightPoint>): Ligh
         turnedGreen = green.waitDurationMs in 1..SensingConfig.MAX_RED_WAIT_MS && !sawGreenEarlier,
         contradicted = taps.any { it.isRed && it.datetime > green.datetime && it.datetime <= green.endDatetime }
     )
+}
+
+/**
+ * The entries of this light under the pattern each belongs to, the group with the latest entry first. Only
+ * with several patterns: otherwise a single group, under the only pattern if there is one. An entry the
+ * estimation leaves out, a crossing on red, goes with the log nearest in time.
+ */
+fun LoggedLight.byPattern(patterns: List<CyclePattern>): List<Pair<CyclePattern?, List<LightEntry>>> {
+    val logs = patterns.flatMapIndexed { i, pattern -> pattern.observations.map { it.atMs to i } }
+    if (patterns.size < 2 || logs.isEmpty()) return listOf(patterns.singleOrNull() to entries)
+    return entries
+        .groupBy { entry -> logs.minBy { abs(it.first - entry.datetime) }.second }
+        .map { (i, entries) -> patterns[i] to entries }
 }
 
 /** The logs as the cycle estimation reads them. */

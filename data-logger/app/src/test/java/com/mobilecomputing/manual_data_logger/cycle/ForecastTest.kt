@@ -23,7 +23,9 @@ class ForecastTest {
         logs = 6,
         days = 1,
         lastDay = LightTime(at(6, 19)).day,
-        lastLogMs = at(6, 20)
+        lastLogMs = at(6, 20),
+        observations = emptyList(),
+        nextGreen = null
     )
 
     private fun known(ms: Long, vararg patterns: CyclePattern = arrayOf(sunday)) =
