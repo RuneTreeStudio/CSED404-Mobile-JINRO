@@ -18,8 +18,7 @@ import kotlinx.coroutines.withContext
  * maintenant" button of the settings. They share one lock, so two uploads never run together. A
  * failure costs nothing, because the next call sends everything still missing, in batches of 100.
  *
- * One way only for now (phone -> cloud): estimating the cycles from everyone's logs comes later,
- * behind the CycleSource interface of the cycle package.
+ * The other way, the cycles the cloud makes from everyone's logs, is [CycleDownload].
  */
 class CloudSync(
     private val db: AppDatabase,
