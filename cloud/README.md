@@ -15,8 +15,8 @@ It is fully serverless: no machine of ours runs anywhere. AWS starts the functio
 arrives or the hour comes, and there is nothing to patch or restart.
 
 Status: **the collection is deployed** (Seoul), and one real phone has sent events that reached the table.
-**The estimation is written and tested here, but not deployed yet**, and the app does not download the
-cycles yet: it still estimates them on the phone.
+**The estimation is deployed, and the app downloads the cycles.** For the lights the cloud does not know yet,
+the app still estimates them on the phone.
 
 ## What each part does
 
@@ -113,7 +113,8 @@ The upload code is in `data/cloud/` (`CloudApi`, `CloudEvents`, `CloudStore`, `C
 - whether the cloud is configured in this build (without `CLOUD_URL` and `CLOUD_API_KEY` the app works
   offline as before and the tab says so);
 - when the last attempt happened and how it ended (sent, refused for the clock, or network failure);
-- the number of events waiting, and **Envoyer maintenant**, which runs the same upload as the daily job;
+- the number of events waiting, and **Envoyer maintenant**, which runs the same upload as the daily job, then
+  downloads the cycles;
 - the device id (the handle for asking that this phone's data be erased, see Data protection);
 - **the rows not uploaded yet**, newest first, each with a delete button and a confirmation. Deleting
   removes the row from the phone, so the cloud never receives it. A tap not assigned to a crossing is
@@ -121,6 +122,14 @@ The upload code is in `data/cloud/` (`CloudApi`, `CloudEvents`, `CloudStore`, `C
 
 The worker and the button share one lock (`CloudSync`), so two uploads never run together. Rows
 already uploaded are not listed and cannot be deleted from the cloud from the app.
+
+### The cycles it downloads
+
+`CycleDownload` keeps the last answer of `GET /cycles` in a private file, so the countdown works offline. An
+answer it cannot read never replaces a good one. It downloads again if the last time was before 4:00 in Korea,
+after the daily upload and whenever the app comes to the screen: Android does not promise any exact hour.
+`CloudCycleSource` then gives the cloud's cycle of each light, or the phone's own for a light the cloud does
+not know.
 
 ## Why DynamoDB
 
@@ -275,13 +284,11 @@ stops the billing by itself, hence the budget alert.
 - The scheduled daily run (Android decides the time, roughly every 24 h) has not been observed over
   several days; the button is the way to check the upload itself. Upload and screens have been run on
   one phone only.
-- The upload is verified end to end on one phone, not at scale. The first version of the
-  template has been deployed once; the current one has only passed `sam validate --lint` and `sam build`.
+- The upload is verified end to end on one phone, not at scale. The estimation is
+  deployed and runs every hour. The download of the cycles has not been tried on a phone yet.
 
 ## What comes next
 
-1. Deploy the estimation, fill the `crossings` table and run the job once.
-2. A `ServerCycleSource` in the app that downloads the cycles, keeps the last ones for offline use, and replaces
-   `LocalCycleSource` behind the `CycleSource` interface.
-3. Once that works on a phone, remove the estimation from the app.
-4. Telling fixed-time lights from adaptive ones (a classifier, SVR for the irregular ones).
+1. Check the downloaded cycles on a phone, in front of a light.
+2. Once that works, remove the estimation from the app.
+3. Telling fixed-time lights from adaptive ones (a classifier, SVR for the irregular ones).
