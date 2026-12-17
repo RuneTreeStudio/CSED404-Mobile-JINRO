@@ -1,13 +1,13 @@
 package com.mobilecomputing.manual_data_logger.ui
 
 import com.mobilecomputing.manual_data_logger.data.db.Crossing
+import com.mobilecomputing.manual_data_logger.geo.directedFrom
+import com.mobilecomputing.manual_data_logger.geo.distanceFrom
 import com.mobilecomputing.manual_data_logger.sensing.Candidate
 import com.mobilecomputing.manual_data_logger.sensing.Match
 import com.mobilecomputing.manual_data_logger.sensing.Mode
 import com.mobilecomputing.manual_data_logger.sensing.SensingConfig
 import com.mobilecomputing.manual_data_logger.sensing.SensingState
-import com.mobilecomputing.manual_data_logger.sensing.directedFrom
-import com.mobilecomputing.manual_data_logger.sensing.distanceFrom
 
 enum class HighlightRole {
     CURRENT, // the crossing the user is at or heading to

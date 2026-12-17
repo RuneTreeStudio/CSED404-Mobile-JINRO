@@ -9,9 +9,9 @@ import com.mobilecomputing.manual_data_logger.data.db.CrossingDirection
 import com.mobilecomputing.manual_data_logger.data.db.InferredGreen
 import com.mobilecomputing.manual_data_logger.data.db.TrafficLight
 import com.mobilecomputing.manual_data_logger.data.db.TrafficLightPoint
+import com.mobilecomputing.manual_data_logger.geo.directedFrom
+import com.mobilecomputing.manual_data_logger.geo.distanceFrom
 import com.mobilecomputing.manual_data_logger.sensing.SensingConfig
-import com.mobilecomputing.manual_data_logger.sensing.directedFrom
-import com.mobilecomputing.manual_data_logger.sensing.distanceFrom
 
 private const val ASSIGN_RADIUS_M = 60.0 // positions taken without a recent fix can be stale
 private const val MAX_ASSIGN_CHOICES = 6

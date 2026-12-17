@@ -2,13 +2,13 @@ package com.mobilecomputing.manual_data_logger.ui
 
 import com.mobilecomputing.manual_data_logger.data.db.Crossing
 import com.mobilecomputing.manual_data_logger.data.db.CrossingDirection
+import com.mobilecomputing.manual_data_logger.geo.directedFrom
+import com.mobilecomputing.manual_data_logger.geo.offsetMetres
 import com.mobilecomputing.manual_data_logger.sensing.Candidate
 import com.mobilecomputing.manual_data_logger.sensing.Fix
 import com.mobilecomputing.manual_data_logger.sensing.Match
 import com.mobilecomputing.manual_data_logger.sensing.Mode
 import com.mobilecomputing.manual_data_logger.sensing.SensingState
-import com.mobilecomputing.manual_data_logger.sensing.directedFrom
-import com.mobilecomputing.manual_data_logger.sensing.offsetMetres
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt

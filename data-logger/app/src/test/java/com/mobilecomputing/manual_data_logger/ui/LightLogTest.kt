@@ -11,7 +11,7 @@ import com.mobilecomputing.manual_data_logger.data.db.InferredGreen
 import com.mobilecomputing.manual_data_logger.data.db.SignalStatus
 import com.mobilecomputing.manual_data_logger.data.db.TrafficLight
 import com.mobilecomputing.manual_data_logger.data.db.TrafficLightPoint
-import com.mobilecomputing.manual_data_logger.sensing.Vec
+import com.mobilecomputing.manual_data_logger.geo.Vec
 import com.mobilecomputing.manual_data_logger.sensing.crossing
 import com.mobilecomputing.manual_data_logger.sensing.latLon
 import org.junit.Assert.assertEquals

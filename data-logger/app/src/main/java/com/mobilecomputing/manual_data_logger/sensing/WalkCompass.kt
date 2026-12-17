@@ -1,5 +1,8 @@
 package com.mobilecomputing.manual_data_logger.sensing
 
+import com.mobilecomputing.manual_data_logger.geo.Vec
+import com.mobilecomputing.manual_data_logger.geo.angleBetween
+import com.mobilecomputing.manual_data_logger.geo.normalizeDegrees
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot

@@ -1,6 +1,10 @@
 package com.mobilecomputing.manual_data_logger.sensing
 
 import com.mobilecomputing.manual_data_logger.data.db.CrossingDirection
+import com.mobilecomputing.manual_data_logger.geo.Vec
+import com.mobilecomputing.manual_data_logger.geo.destination
+import com.mobilecomputing.manual_data_logger.geo.directedFrom
+import com.mobilecomputing.manual_data_logger.geo.normalizeDegrees
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

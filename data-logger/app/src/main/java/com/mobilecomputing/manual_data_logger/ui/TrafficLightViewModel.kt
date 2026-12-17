@@ -16,13 +16,13 @@ import com.mobilecomputing.manual_data_logger.data.db.TrafficLightPoint
 import com.mobilecomputing.manual_data_logger.data.location.GpsClock
 import com.mobilecomputing.manual_data_logger.data.location.LocationService
 import com.mobilecomputing.manual_data_logger.data.sensor.CompassService
+import com.mobilecomputing.manual_data_logger.geo.destination
 import com.mobilecomputing.manual_data_logger.sensing.Candidate
 import com.mobilecomputing.manual_data_logger.sensing.HeadingSource
 import com.mobilecomputing.manual_data_logger.sensing.Mode
 import com.mobilecomputing.manual_data_logger.sensing.SensingConfig
 import com.mobilecomputing.manual_data_logger.sensing.SensingSession
 import com.mobilecomputing.manual_data_logger.sensing.SensingState
-import com.mobilecomputing.manual_data_logger.sensing.destination
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted

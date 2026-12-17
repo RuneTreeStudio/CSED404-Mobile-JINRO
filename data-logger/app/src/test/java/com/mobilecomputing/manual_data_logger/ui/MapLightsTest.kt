@@ -4,7 +4,7 @@ import com.mobilecomputing.manual_data_logger.cycle.LightCycle
 import com.mobilecomputing.manual_data_logger.data.db.SignalStatus
 import com.mobilecomputing.manual_data_logger.data.db.TrafficLight
 import com.mobilecomputing.manual_data_logger.data.db.TrafficLightPoint
-import com.mobilecomputing.manual_data_logger.sensing.Vec
+import com.mobilecomputing.manual_data_logger.geo.Vec
 import com.mobilecomputing.manual_data_logger.sensing.crossing
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

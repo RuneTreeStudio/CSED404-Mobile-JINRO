@@ -1,5 +1,7 @@
 package com.mobilecomputing.manual_data_logger.sensing
 
+import com.mobilecomputing.manual_data_logger.geo.offsetMetres
+
 /** Chooses how hard to sample, from the distance to the nearest crossing with a signal. */
 class PollingPolicy {
     var tier = Tier.NEAR // until the first fix, when the distance is unknown

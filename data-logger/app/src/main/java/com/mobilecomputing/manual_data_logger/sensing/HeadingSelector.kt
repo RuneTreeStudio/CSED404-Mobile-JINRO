@@ -1,5 +1,7 @@
 package com.mobilecomputing.manual_data_logger.sensing
 
+import com.mobilecomputing.manual_data_logger.geo.normalizeDegrees
+
 /**
  * Picks the most trustworthy heading: GPS course when moving, compass when stopped with the phone
  * in hand, otherwise the direction the user arrived from. A pocketed phone's compass means nothing by

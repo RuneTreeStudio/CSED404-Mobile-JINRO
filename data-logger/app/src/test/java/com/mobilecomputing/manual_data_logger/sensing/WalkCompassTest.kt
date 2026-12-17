@@ -1,5 +1,7 @@
 package com.mobilecomputing.manual_data_logger.sensing
 
+import com.mobilecomputing.manual_data_logger.geo.angleBetween
+import com.mobilecomputing.manual_data_logger.geo.normalizeDegrees
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

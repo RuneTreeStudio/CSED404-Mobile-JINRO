@@ -2,6 +2,11 @@ package com.mobilecomputing.manual_data_logger.sensing
 
 import com.mobilecomputing.manual_data_logger.data.db.Crossing
 import com.mobilecomputing.manual_data_logger.data.db.CrossingDirection
+import com.mobilecomputing.manual_data_logger.geo.DirectedCrossing
+import com.mobilecomputing.manual_data_logger.geo.Vec
+import com.mobilecomputing.manual_data_logger.geo.angleBetween
+import com.mobilecomputing.manual_data_logger.geo.directedFrom
+import com.mobilecomputing.manual_data_logger.geo.offsetMetres
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max

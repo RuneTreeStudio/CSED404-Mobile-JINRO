@@ -5,7 +5,7 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import com.mobilecomputing.manual_data_logger.sensing.Vec
+import com.mobilecomputing.manual_data_logger.geo.Vec
 import com.mobilecomputing.manual_data_logger.sensing.isHeldToRead
 import com.mobilecomputing.manual_data_logger.sensing.phoneDirection
 import kotlinx.coroutines.flow.MutableStateFlow

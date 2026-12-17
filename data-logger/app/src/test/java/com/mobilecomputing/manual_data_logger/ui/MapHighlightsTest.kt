@@ -3,12 +3,12 @@ package com.mobilecomputing.manual_data_logger.ui
 import com.mobilecomputing.manual_data_logger.data.db.Crossing
 import com.mobilecomputing.manual_data_logger.data.db.CrossingDirection
 import com.mobilecomputing.manual_data_logger.data.db.SignalStatus
+import com.mobilecomputing.manual_data_logger.geo.Vec
 import com.mobilecomputing.manual_data_logger.sensing.Candidate
 import com.mobilecomputing.manual_data_logger.sensing.Match
 import com.mobilecomputing.manual_data_logger.sensing.Mode
 import com.mobilecomputing.manual_data_logger.sensing.Nearest
 import com.mobilecomputing.manual_data_logger.sensing.SensingState
-import com.mobilecomputing.manual_data_logger.sensing.Vec
 import com.mobilecomputing.manual_data_logger.sensing.Walker
 import com.mobilecomputing.manual_data_logger.sensing.crossing
 import com.mobilecomputing.manual_data_logger.sensing.fix

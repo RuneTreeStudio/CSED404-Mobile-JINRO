@@ -1,6 +1,8 @@
 package com.mobilecomputing.manual_data_logger.sensing
 
 import com.mobilecomputing.manual_data_logger.data.db.Crossing
+import com.mobilecomputing.manual_data_logger.geo.angleBetween
+import com.mobilecomputing.manual_data_logger.geo.directedFrom
 
 /** Switches between observing the crossing the user is at and looking ahead to the next one. */
 class ModeController {

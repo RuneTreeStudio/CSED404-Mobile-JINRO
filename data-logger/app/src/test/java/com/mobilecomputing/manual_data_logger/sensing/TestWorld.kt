@@ -3,6 +3,9 @@ package com.mobilecomputing.manual_data_logger.sensing
 import com.mobilecomputing.manual_data_logger.data.db.Crossing
 import com.mobilecomputing.manual_data_logger.data.db.CrossingGeometry
 import com.mobilecomputing.manual_data_logger.data.db.SignalStatus
+import com.mobilecomputing.manual_data_logger.geo.Vec
+import com.mobilecomputing.manual_data_logger.geo.destination
+import com.mobilecomputing.manual_data_logger.geo.normalizeDegrees
 import java.io.File
 import java.util.Random
 import kotlin.math.PI

@@ -1,4 +1,4 @@
-package com.mobilecomputing.manual_data_logger.sensing
+package com.mobilecomputing.manual_data_logger.geo
 
 import com.mobilecomputing.manual_data_logger.data.db.Crossing
 import com.mobilecomputing.manual_data_logger.data.db.CrossingDirection
