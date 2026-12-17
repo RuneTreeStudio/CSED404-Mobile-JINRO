@@ -1,6 +1,6 @@
 # Cycle estimation: where it comes from and how well it works
 
-The [README](../README.md#6-estimate-the-cycle-and-show-it) explains what the estimation does. This page keeps the
+The [README](../README.md#part-2-estimate-the-cycle-of-a-light) explains what the estimation does. This page keeps the
 reasons: what comes from the SignalGuru paper, where each number comes from, what was measured, and what was tried
 and left out.
 

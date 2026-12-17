@@ -5,7 +5,8 @@
 
 An Android app that records when pedestrian lights are red or green. The user can tap what they see,
 but the phone also works it out alone: it senses which crossing the user is at, whether they wait, and
-when they walk across.
+when they walk across. From these logs, it estimates when each light turns green. The next step is to plan running
+routes that wait as little as possible at the lights.
 
 - [`data-logger/`](data-logger): the app described here (Kotlin, Jetpack Compose, French UI).
 - [`cloud/`](cloud): the AWS side, which estimates the cycles from everyone's logs.
@@ -19,6 +20,30 @@ The main decisions and their reasons are in [Design choices](docs/design-choices
 | Next crossing and arrival time | Crossing identified, ready to log | Tap the banner: countdown, then red or green | Tapped (*Saisi*) and inferred (*Déduit*) states by day, under the light's cycle | One marker per light, before it showed the estimated cycle |
 
 ## How it works
+
+The project has three parts. Each one only knows what the previous one gives it, so each can be tested and judged alone.
+
+```mermaid
+flowchart LR
+    A["1. Detect<br/>on the phone"] -->|"a log: which light, when, which colour"| B["2. Estimate<br/>in the cloud"]
+    B -->|"a cycle, and how sure it is"| C["3. Plan<br/>on the phone, not built yet"]
+    C -->|"a route, and the expected waits"| D["Runner"]
+```
+
+| | [1. Detect](#part-1-detect-a-crossing) | [2. Estimate](#part-2-estimate-the-cycle-of-a-light) | [3. Plan](#part-3-plan-a-running-route) |
+| --- | --- | --- | --- |
+| **Question** | Which light did I cross, and when? | What will this light show at a given time? | Where should I run to wait the least? |
+| **Uses** | GPS, motion sensors, crossing map | Everyone's logs, length of the crossings, signal plans of other cities | Cycles, map of the streets, pace |
+| **Gives** | A log: light, direction, time, colour | A cycle, and how sure it is | A route, and the expected waits |
+| **Judged on** | Crossings found, error on the departure | Cycles that are right, error on the start of the green | Waiting time saved, extra distance |
+| **Status** | Works | Works, not yet compared with a real light | Not built yet |
+
+The user starts and stops a session in the *Suivi* tab. It runs in a foreground service, so it continues
+with the screen off while a notification shows that location is in use. Crossings are
+detected on the phone and work offline. The logs are sent to the cloud about once a day, without any position, and the
+cycles estimated from everyone's logs come back (see [cloud/README.md](cloud/README.md)).
+
+## Part 1: detect a crossing
 
 ```mermaid
 flowchart LR
@@ -35,12 +60,7 @@ flowchart LR
     C -.->|distance sets the sampling rate| S
 ```
 
-The user starts and stops a session in the *Suivi* tab. It runs in a foreground service, so it continues
-with the screen off while a notification shows that location is in use. Crossings are
-detected on the phone and work offline. The logs are sent to the cloud about once a day, without any position, and the
-cycles estimated from everyone's logs come back (see [cloud/README.md](cloud/README.md)).
-
-### 1. Sample only as much as needed
+### 1.1 Sample only as much as needed
 
 The distance to the nearest crossing with a light sets the sampling rate, to save battery.
 
@@ -58,7 +78,7 @@ The distance to the nearest crossing with a light sets the sampling rate, to sav
 - The app measures these distances itself. Android geofences can react minutes late and need a radius of
   about 100 m, too coarse to tell crossings apart.
 
-### 2. Understand the user
+### 1.2 Understand the user
 
 - **Motion** (waiting, walking, running) comes from the accelerometer first. Steps have a steady rhythm, which
   handling the phone does not. GPS speed settles the rest: alone, it notices a departure 2 to 20 s late. A
@@ -72,7 +92,7 @@ The distance to the nearest crossing with a light sets the sampling rate, to sav
     until it is taken out. The app learns this angle on straight stretches, by comparing with GPS. It does the
     same in the hand if the compass cannot be believed, with the gyroscope alone.
 
-### 3. Identify the crossing
+### 1.3 Identify the crossing
 
 Crossings come from OpenStreetMap, as segments between two kerbs. Those with a light within 30 m are
 scored on the distance to their near kerb, given the GPS accuracy, and on how well they line up with the
@@ -84,7 +104,7 @@ heading.
 - **Walking towards one:** it is announced up to 300 m ahead, with the arrival time at the current pace.
 - **Stopped 8 s where no light is known:** the user can report one, which adds it to the map.
 
-### 4. Infer the light from the walk
+### 1.4 Infer the light from the walk
 
 | Behaviour | Recorded |
 | --- | --- |
@@ -113,7 +133,7 @@ a crossing late, the departure still comes from the steps. If two crossings fit,
 These are estimates: people react late and sometimes cross on red. Green → red is never inferred, because
 nothing in the walk shows it.
 
-### 5. Build one history per light
+### 1.5 Build one history per light
 
 - **One crossing is one light**, with a permanent number. Both directions share it, as their signals
   normally change together.
@@ -126,11 +146,13 @@ nothing in the walk shows it.
 - **Probable lights:** of the 505 crossings with a light, 349 are only assumed to have one because a traffic
   signal is within 35 m. Walking across does not prove it, so the app asks the user to confirm or reject it.
 
-### 6. Estimate the cycle and show it
+## Part 2: estimate the cycle of a light
 
-The *Carte* tab shows what each light should be showing now, the seconds left and how reliable that is, for the lights
-logged by anyone. These are estimates, so the screen always reminds the user to look at the light.
-The lights nobody logged yet are small grey dots, seen when zoomed in, and hollow if the light is only probable.
+It answers one question: what will this light show at a given time, and how sure is it? The cloud finds the cycle
+(2.1), and the phone turns it into a state and a countdown (2.2). Part 3 asks the same question, for the moment the runner will
+arrive.
+
+### 2.1 Find the cycle
 
 **A first estimate needs few logs.** Two or three crossings after a wait can be enough for the length of the cycle and
 when the green starts, above all if lights nearby were logged too. How long the green lasts first comes from the width
@@ -148,19 +170,8 @@ logs of two phones, 6 lights out of 12 had a cycle sure enough to show: four wit
 - **A light is assumed to run one pattern at all hours, every day**, until logs show otherwise. Visits that
   contradict it start a second pattern and leave the first untouched. From then on, the one seen at the
   closest hours and days applies; for the same hours, the newer one.
-- **Below 90% confidence in the cycle, the light shows "?"** with the likeliest values, not a countdown.
-- **Tapping a light draws its cycle**: the logs of this phone folded onto one cycle, a row per visit, where the light
-  is now, and hatching where a change is uncertain, such as the end of a green nobody saw. Tapping a log explains
-  it. Other people's logs are not shown: the cloud does not send them.
 - **All times come from GPS**, not from the phone's clock. Nothing corrects that clock without a network: it was
   2.7 s fast after two walks.
-- **Reliability** multiplies how sure the cycle is, how likely the pattern is to apply now, and how likely
-  greens are to start at the same seconds as on the day they were logged. The last two are assumed (97%)
-  while nothing contradicts them.
-
-The cloud estimates the cycles from everyone's logs, and the phone downloads them. It estimates none
-itself: a light just logged appears once its logs were sent, used and the cycles downloaded again. The phone turns the
-patterns into countdowns, which keeps them smooth, and keeps the last download for when it is offline. A crossing that someone else added by hand is not shown: its position never leaves their phone.
 
 Pohang publishes no signal timings, so two rules come from elsewhere. How common each cycle is comes from the
 [signal plans of Incheon](https://www.data.go.kr/data/15095520/fileData.do), where 98% of evening cycles are
@@ -174,6 +185,40 @@ Several of these ideas come from [SignalGuru](https://dspace.mit.edu/handle/1721
 the other, pooled observations. It foresaw the changes of fixed-time lights to 0.66 s on average. Here, from how people
 walk, departures were foreseen to about 1 s once the cycle was known, on seven of them so far.
 [Cycle estimation](docs/cycle-estimation.md) says where each number comes from, how it was tested and what was left out.
+
+### 2.2 Show it on the map
+
+The *Carte* tab shows what each light should be showing now, the seconds left and how reliable that is, for the lights
+logged by anyone. These are estimates, so the screen always reminds the user to look at the light.
+The lights nobody logged yet are small grey dots, seen when zoomed in, and hollow if the light is only probable.
+
+- **Below 90% confidence in the cycle, the light shows "?"** with the likeliest values, not a countdown.
+- **Tapping a light draws its cycle**: the logs of this phone folded onto one cycle, a row per visit, where the light
+  is now, and hatching where a change is uncertain, such as the end of a green nobody saw. Tapping a log explains
+  it. Other people's logs are not shown: the cloud does not send them.
+- **Reliability** multiplies how sure the cycle is, how likely the pattern is to apply now, and how likely
+  greens are to start at the same seconds as on the day they were logged. The last two are assumed (97%)
+  while nothing contradicts them.
+
+The cloud estimates the cycles from everyone's logs, and the phone downloads them. It estimates none
+itself: a light just logged appears once its logs were sent, used and the cycles downloaded again. The phone turns the
+patterns into countdowns, which keeps them smooth, and keeps the last download for when it is offline. A crossing that someone else added by hand is not shown: its position never leaves their phone.
+
+## Part 3: plan a running route
+
+**Not built yet.** This is what is planned. The reasons are in [Design choices](docs/design-choices.md#3-planning-a-running-route).
+
+It estimates nothing itself. For every light of a route, it asks part 2 what the light will show when the runner gets
+there: the departure time, plus the distance divided by the pace.
+
+| Step | When | What it does |
+| --- | --- | --- |
+| **3.1 Plan** | Before the run | Finds the route that waits the least, for a pace and a departure time, without a long detour. It prefers paths and quiet streets to main roads |
+| **3.2 Adapt** | During the run | Compares the runner with the plan. If they would reach a red light, it suggests slowing down a little, or another way if that clearly saves time |
+| **3.3 Guide** | During the run | Tells the runner with a short sound or vibration, only when there is something to do |
+
+A light without a settled cycle counts as an average wait, so known lights are preferred. The app never says that it is
+safe to cross: the runner always looks at the light.
 
 ## Limits
 
@@ -193,19 +238,19 @@ walk, departures were foreseen to about 1 s once the cycle was known, on seven o
 
 All paths are in `data-logger/app/src/main/java/com/mobilecomputing/manual_data_logger/`.
 
-| Part | Where |
-| --- | --- |
-| Sampling, session and notification | `sensing/SensingService.kt`, `PollingPolicy.kt` |
-| Motion, heading, matching, prediction | `sensing/Gait.kt`, `MotionClassifier.kt`, `HeadingSelector.kt`, `CrossingMatcher.kt`, `ModeController.kt` |
-| Inference from the walk | `sensing/CrossingDetector.kt` (GPS), `SetOffDetector.kt` and `WalkCompass.kt` (steps) |
-| All thresholds | `sensing/SensingConfig.kt` |
-| Grouping states by light | `ui/LightLog.kt` |
-| Storage (Room) | `data/db/` |
-| Countdown from a cycle | `cycle/Forecast.kt` |
-| Cycles downloaded from the cloud, and the lights of the map | `data/cloud/CycleDownload.kt`, `ui/MapLights.kt` |
-| The time, from GPS | `data/location/GpsClock.kt` |
-| The estimation of the cycles (Python, run by the cloud) | `cloud/src/estimator/`, explained in [docs/cycle-estimation.md](docs/cycle-estimation.md) |
-| An older version of it for a copy of the database, with predictions (Python) | `data-logger/tools/estimate_cycles.py` |
+| Part | What | Where |
+| --- | --- | --- |
+| 1 | Sampling, session and notification | `sensing/SensingService.kt`, `PollingPolicy.kt` |
+| 1 | Motion, heading, matching, prediction | `sensing/Gait.kt`, `MotionClassifier.kt`, `HeadingSelector.kt`, `CrossingMatcher.kt`, `ModeController.kt` |
+| 1 | Inference from the walk | `sensing/CrossingDetector.kt` (GPS), `SetOffDetector.kt` and `WalkCompass.kt` (steps) |
+| 1 | All thresholds | `sensing/SensingConfig.kt` |
+| 1 | Grouping states by light | `ui/LightLog.kt` |
+| 2 | The estimation of the cycles (Python, run by the cloud) | `cloud/src/estimator/`, explained in [docs/cycle-estimation.md](docs/cycle-estimation.md) |
+| 2 | An older version of it for a copy of the database, with predictions (Python) | `data-logger/tools/estimate_cycles.py` |
+| 2 | Countdown from a cycle | `cycle/Forecast.kt` |
+| 2 | Cycles downloaded from the cloud, and the lights of the map | `data/cloud/CycleDownload.kt`, `ui/MapLights.kt` |
+| All | Storage (Room) | `data/db/` |
+| All | The time, from GPS | `data/location/GpsClock.kt` |
 
 The sensing and cycle logic does not depend on Android, so unit tests can replay simulated walks through it.
 
