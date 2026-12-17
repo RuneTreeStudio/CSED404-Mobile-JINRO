@@ -1,10 +1,5 @@
 package com.mobilecomputing.manual_data_logger.routing
 
-import com.mobilecomputing.manual_data_logger.geo.Vec
-import com.mobilecomputing.manual_data_logger.geo.offsetMetres
-
-data class GeoPoint(val lat: Double, val lon: Double)
-
 /** A street between two junctions, as written by tools/fetch_streets.py. [line] includes both. */
 class Street(
     val from: Int,
@@ -37,6 +32,10 @@ class StreetGraph(val junctions: List<GeoPoint>, val streets: List<Street>) {
     private val junctionOf: IntArray
     private val arcs: Array<MutableList<Arc>>
 
+    // By end of a street (0 for its start), then by street: the corners on either side of it.
+    private val after = arrayOf(IntArray(streets.size), IntArray(streets.size))
+    private val before = arrayOf(IntArray(streets.size), IntArray(streets.size))
+
     val cornerCount: Int get() = junctionOf.size
 
     init {
@@ -54,8 +53,6 @@ class StreetGraph(val junctions: List<GeoPoint>, val streets: List<Street>) {
         arcs = Array(junctionOf.size) { ArrayList(4) }
 
         // Corner i of a junction is just after its street i, clockwise. The one before is on the other side of it.
-        val after = arrayOf(IntArray(streets.size), IntArray(streets.size))
-        val before = arrayOf(IntArray(streets.size), IntArray(streets.size))
         for (j in junctions.indices) {
             val around = ends[j]
             around.forEachIndexed { i, end ->
@@ -91,6 +88,12 @@ class StreetGraph(val junctions: List<GeoPoint>, val streets: List<Street>) {
     fun junctionOf(corner: Int): Int = junctionOf[corner]
 
     fun cornersOf(junction: Int): IntRange = firstCorner[junction] until firstCorner[junction + 1]
+
+    /** The corners that someone on a street, on either side, gets to at one of its ends. */
+    fun cornersBeside(street: Int, atStart: Boolean): Set<Int> {
+        val end = if (atStart) 0 else 1
+        return setOf(before[end][street], after[end][street])
+    }
 
     fun position(corner: Int): GeoPoint = junctions[junctionOf[corner]]
 
@@ -129,12 +132,6 @@ class StreetGraph(val junctions: List<GeoPoint>, val streets: List<Street>) {
         }
     }
 }
-
-fun metresBetween(a: GeoPoint, b: GeoPoint): Double = offset(a, b).length
-
-private fun offset(a: GeoPoint, b: GeoPoint): Vec = offsetMetres(a.lat, a.lon, b.lat, b.lon)
-
-private fun List<GeoPoint>.metres(): Double = zipWithNext(::metresBetween).sum()
 
 /** The direction in which a street leaves its first point. */
 private fun List<GeoPoint>.bearingAway(): Double = offset(this[0], this[1]).bearing
