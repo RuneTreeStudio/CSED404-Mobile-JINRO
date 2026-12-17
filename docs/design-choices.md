@@ -96,6 +96,14 @@ Following the route:
 | **Start from the street where the runner is, and avoid turning them round** for less than 20 s | The nearest junction, maybe behind them | Nobody likes to turn back for a few seconds | These values are guesses, to be tuned on real runs |
 | **Update the waits, but keep the route**, while the runner follows it | A new route at each position | A route that keeps changing cannot be followed | A better one that appears on the way is not proposed yet |
 
+The map of the *Suivi* tab can also turn, so that what is ahead is at the top:
+
+| Choice | Instead of | Why | Limit |
+| --- | --- | --- | --- |
+| **GPS while moving, the compass when stopped** | Only one of them | GPS does not know where someone standing still is facing; a compass can be wrong near metal or cars | While walking, the map follows the walk, not where the phone points |
+| **The compass of the screen**, read 30 times a second | The one that detects crossings, read once a second and only near lights | The direction is there before setting off, wherever the user is, and the detection does not change | Used for the map only |
+| **A button, with the north up at first** | Always turning | Names are part of the images of the map, so they turn with it | Names can be upside down |
+
 ### What the simulation shows
 
 200 runs of about 4 km at 3 m/s, through the real streets of Pohang, with made-up lights: cycles as common as in Incheon, the
@@ -159,12 +167,8 @@ and runners may already avoid lights rather than take the shortest route.
 
   Real lights would need more. The estimation would hardly change. The work is in the map: adding the crossings of the
   city, from OpenStreetMap, to the app and to the cloud. Lights that adapt to traffic would never settle.
-- **A better direction while looking at the map**, above all before setting off, when one does not know which way to go. GPS
-  already runs every second while the map is visible, and cannot tell where a person standing still is facing: the compass
-  can. But it is off beyond about 150 m of a light and after 2 minutes without moving, and only read once a second. It would be
-  on whenever the map is visible, and read 5 to 10 times a second, then go back to saving battery once the phone is put
-  away. The visible map is enough to know that someone is looking, without the accelerometer. A compass can be wrong near metal
-  or cars, so the map would still show a wide cone, and GPS would take over once the user moves.
+- **An inclined map**, seen from behind the runner. The map library (osmdroid) only shows flat images. It takes another one, such as
+  MapLibre, where street names also stay upright when the map turns, but both maps of the app would have to be rewritten.
 - **Counting slopes in the routes**, to avoid climbs, or to look for some when training. They also change the time of arrival at the
   lights: a climb that slows the runner down by 10% makes them 11 s late at a light 300 m away. Free elevation models (SRTM or
   Copernicus) would give one height per junction, prepared beforehand on a computer, under 0.1 MB in the app. Each street would

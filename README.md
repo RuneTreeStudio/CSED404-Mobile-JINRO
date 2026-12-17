@@ -263,6 +263,7 @@ All paths are in `data-logger/app/src/main/java/com/mobilecomputing/manual_data_
 | 3 | A whole run through chosen points | `routing/RunPlanner.kt` |
 | 3 | Where the runner is on the route, and whether they left it | `routing/RouteFollower.kt` |
 | 3 | Choosing the route in *Suivi*, and drawing it | `ui/RouteViewModel.kt`, `RoutePanel.kt`, `RouteOverlays.kt`, `RouteText.kt` |
+| 3 | Turning the map to where the user is facing | `ui/MapHeading.kt`, `SensingMap.kt` |
 | 3 | Simulated runs with made-up lights (a test, not in the app) | `routing/RouteSimulation.kt`, under `app/src/test/` |
 | All | Distances and directions | `geo/Geo.kt` |
 | All | Storage (Room) | `data/db/` |
