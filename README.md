@@ -8,7 +8,10 @@ but the phone also works it out alone: it senses which crossing the user is at, 
 when they walk across.
 
 - [`data-logger/`](data-logger): the app described here (Kotlin, Jetpack Compose, French UI).
+- [`cloud/`](cloud): the AWS side, which estimates the cycles from everyone's logs.
 - [`prototype/`](prototype): an earlier prototype, kept for reference only.
+
+The main decisions and their reasons are in [Design choices](docs/design-choices.md).
 
 | On the way | At the crossing | Manual entry | Light history | Light map |
 | --- | --- | --- | --- | --- |
@@ -201,8 +204,8 @@ All paths are in `data-logger/app/src/main/java/com/mobilecomputing/manual_data_
 | Countdown from a cycle | `cycle/Forecast.kt` |
 | Cycles downloaded from the cloud, and the lights of the map | `data/cloud/CycleDownload.kt`, `ui/MapLights.kt` |
 | The time, from GPS | `data/location/GpsClock.kt` |
-| An older version of it for a copy of the database, with predictions (Python) | `data-logger/tools/estimate_cycles.py` |
 | The estimation of the cycles (Python, run by the cloud) | `cloud/src/estimator/`, explained in [docs/cycle-estimation.md](docs/cycle-estimation.md) |
+| An older version of it for a copy of the database, with predictions (Python) | `data-logger/tools/estimate_cycles.py` |
 
 The sensing and cycle logic does not depend on Android, so unit tests can replay simulated walks through it.
 
