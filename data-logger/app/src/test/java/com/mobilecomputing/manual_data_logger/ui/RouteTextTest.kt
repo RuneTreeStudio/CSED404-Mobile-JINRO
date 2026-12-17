@@ -1,5 +1,6 @@
 package com.mobilecomputing.manual_data_logger.ui
 
+import com.mobilecomputing.manual_data_logger.routing.Ahead
 import com.mobilecomputing.manual_data_logger.routing.LightStop
 import com.mobilecomputing.manual_data_logger.routing.Route
 import org.junit.Assert.assertEquals
@@ -24,6 +25,22 @@ class RouteTextTest {
         assertEquals("1 feu de cycle inconnu : attente moyenne comptée", route(unknown).lightsDetail())
         assertEquals("1 feu de cycle connu", route(stop(5.0)).lightsDetail())
         assertEquals("Aucun feu sur le parcours", route().lightsDetail())
+    }
+
+    @Test
+    fun progress_isAboutTheNextLight() {
+        fun state(vararg ahead: LightStop, off: Boolean = false, arrived: Boolean = false) = RouteState(
+            progress = RouteProgress(metres = 40.0, ahead = Ahead(2_300.0, 900.0, ahead.toList()), isOff = off, hasArrived = arrived)
+        )
+        assertEquals("Feu dans 60 m · attente prévue 20 s", state(stop(20.0)).progressTitle())
+        assertEquals("Feu dans 60 m · pas d'attente prévue", state(stop(0.0)).progressTitle())
+        assertEquals("Feu dans 60 m · cycle inconnu", state(stop(55.0, known = false)).progressTitle())
+        assertEquals("Plus de feu sur le parcours", state().progressTitle())
+        assertEquals("Hors du parcours, nouveau calcul…", state(stop(20.0), off = true).progressTitle())
+        assertEquals("Parcours terminé", state(arrived = true).progressTitle())
+        assertEquals("Reste 2,3 km, environ 15 min", state().progressDetail())
+        assertEquals("Parcours recalculé · Reste 2,3 km, environ 15 min", state().copy(replanned = true).progressDetail())
+        assertEquals("before leaving", null, RouteState().progressTitle())
     }
 
     @Test

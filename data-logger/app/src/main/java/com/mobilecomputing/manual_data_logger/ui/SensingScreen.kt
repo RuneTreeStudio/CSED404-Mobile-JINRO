@@ -204,7 +204,10 @@ private fun SessionScreen(state: SensingState, viewModel: TrafficLightViewModel,
             }
         }
         if (route.choosing) RoutePanel(route, routeViewModel)
-        else EntryPanel(state, viewModel, asked, onCancelAsked = { askedId = null })
+        else {
+            RouteProgressBar(route, onClose = routeViewModel::clear)
+            EntryPanel(state, viewModel, asked, onCancelAsked = { askedId = null })
+        }
     }
 }
 

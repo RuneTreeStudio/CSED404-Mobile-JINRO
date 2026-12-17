@@ -33,7 +33,8 @@ private const val PACE_STEP_S = 15
 /** Under the map while the user chooses a route, in place of the panel to record lights. */
 @Composable
 fun RoutePanel(state: RouteState, viewModel: RouteViewModel) {
-    BackHandler(onBack = viewModel::clear)
+    // Changing one's mind about a run under way must not lose it.
+    BackHandler { if (state.running && state.route != null) viewModel.leaveNow() else viewModel.clear() }
 
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 8.dp) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -66,6 +67,32 @@ fun RoutePanel(state: RouteState, viewModel: RouteViewModel) {
                 Spacer(Modifier.weight(1f))
                 Button(onClick = viewModel::leaveNow, enabled = state.route != null && !state.busy) { Text("Partir") }
             }
+        }
+    }
+}
+
+/** Above the panel to record lights, while the user runs along a route. */
+@Composable
+fun RouteProgressBar(state: RouteState, onClose: () -> Unit) {
+    val title = state.progressTitle() ?: return
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                state.progressDetail()?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            if (state.progress?.hasArrived == true) TextButton(onClick = onClose) { Text("Terminer") }
         }
     }
 }

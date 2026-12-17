@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.mobilecomputing.manual_data_logger.data.db.Crossing
 import com.mobilecomputing.manual_data_logger.data.db.SignalStatus
+import com.mobilecomputing.manual_data_logger.routing.cutAt
 import com.mobilecomputing.manual_data_logger.sensing.Fix
 import com.mobilecomputing.manual_data_logger.sensing.Heading
 import com.mobilecomputing.manual_data_logger.sensing.SensingConfig
@@ -158,9 +159,12 @@ fun SensingMap(
     }
 
     LaunchedEffect(route, crossings) {
-        routeLine.line = route.route?.line.orEmpty()
+        val (done, left) = route.route?.line.orEmpty().cutAt(route.progress?.metres ?: 0.0)
+        routeLine.done = done
+        routeLine.left = left
         routeMarks.points = route.points
-        routeMarks.waits = route.route?.waitMarks(crossings).orEmpty()
+        routeMarks.passed = route.passed
+        routeMarks.waits = (route.progress?.ahead?.lights ?: route.route?.lights.orEmpty()).waitMarks(crossings)
         mapView.invalidate()
     }
 

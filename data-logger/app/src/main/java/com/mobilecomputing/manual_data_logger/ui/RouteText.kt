@@ -6,7 +6,7 @@ import kotlin.math.roundToInt
 
 /** e.g. "4,2 km · 25 min, dont 1 min 10 s d'attente" */
 fun Route.summary(): String =
-    "${formatDistance(metres)} · ${(seconds / 60).roundToInt().coerceAtLeast(1)} min, " +
+    "${formatDistance(metres)} · ${minutes(seconds)}, " +
         if (waitSeconds < 1) "sans attente" else "dont ${formatEta(waitSeconds)} d'attente"
 
 /** The line under [summary]: how much of the wait is really foreseen. */
@@ -19,6 +19,34 @@ fun Route.lightsDetail(): String {
         else -> "$count, dont $unknown de cycle inconnu : attente moyenne comptée"
     }
 }
+
+/** The next light, or what happened to the route. */
+fun RouteState.progressTitle(): String? {
+    val progress = progress ?: return null
+    val light = progress.ahead.lights.firstOrNull()
+    return when {
+        progress.hasArrived -> "Parcours terminé"
+        progress.isOff -> "Hors du parcours, nouveau calcul…"
+        light == null -> "Plus de feu sur le parcours"
+        else -> "Feu dans ${formatDistance(light.metres - progress.metres)} · ${light.waitText()}"
+    }
+}
+
+/** The line under [progressTitle]. */
+fun RouteState.progressDetail(): String? {
+    val progress = progress?.takeIf { !it.hasArrived } ?: return null
+    val left = "Reste ${formatDistance(progress.ahead.metres)}, environ ${minutes(progress.ahead.seconds)}"
+    return if (replanned) "Parcours recalculé · $left" else left
+}
+
+/** Never "go": this is an estimate, and the runner has to look at the light. */
+private fun LightStop.waitText(): String = when {
+    !known -> "cycle inconnu"
+    waitSeconds < 1 -> "pas d'attente prévue"
+    else -> "attente prévue ${formatEta(waitSeconds)}"
+}
+
+private fun minutes(seconds: Double) = "${(seconds / 60).roundToInt().coerceAtLeast(1)} min"
 
 /** On the map. An average must not look like a forecast. */
 fun LightStop.markerText(): String = if (known) "${waitSeconds.roundToInt()} s" else "?"

@@ -9,21 +9,22 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.mobilecomputing.manual_data_logger.data.db.Crossing
 import com.mobilecomputing.manual_data_logger.routing.GeoPoint
-import com.mobilecomputing.manual_data_logger.routing.Route
+import com.mobilecomputing.manual_data_logger.routing.LightStop
 import org.osmdroid.views.Projection
 import org.osmdroid.views.overlay.Overlay
 import org.osmdroid.util.GeoPoint as MapPoint
 import kotlin.math.abs
 
 val ROUTE_COLOR = Color(0xFFD81B60)
+private val DONE_COLOR = Color(0xFFBDA7AF)
 
 /** What to write at a light of the route. */
 class WaitMark(val place: GeoPoint, val text: String)
 
 /** In the order of the route, which may come back to the same light. */
-fun Route.waitMarks(crossings: List<Crossing>): List<WaitMark> {
+fun List<LightStop>.waitMarks(crossings: List<Crossing>): List<WaitMark> {
     val byId = crossings.associateBy { it.id }
-    return lights.mapNotNull { stop ->
+    return mapNotNull { stop ->
         byId[stop.lightId]?.let {
             WaitMark(GeoPoint((it.latA + it.latB) / 2, (it.lonA + it.lonB) / 2), stop.markerText())
         }
@@ -32,7 +33,8 @@ fun Route.waitMarks(crossings: List<Crossing>): List<WaitMark> {
 
 /** Goes under the crossings, so that they stay readable. */
 class RouteLineOverlay(private val density: Float) : Overlay() {
-    var line = emptyList<GeoPoint>()
+    var done = emptyList<GeoPoint>()
+    var left = emptyList<GeoPoint>()
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -41,13 +43,19 @@ class RouteLineOverlay(private val density: Float) : Overlay() {
     }
 
     override fun draw(canvas: Canvas, projection: Projection) {
-        if (line.isEmpty()) return
+        // What is left goes on top, where the route comes back on itself.
+        drawLine(canvas, projection, done, DONE_COLOR)
+        drawLine(canvas, projection, left, ROUTE_COLOR)
+    }
+
+    private fun drawLine(canvas: Canvas, projection: Projection, line: List<GeoPoint>, lineColor: Color) {
+        if (line.size < 2) return
         val path = Path()
         line.forEachIndexed { i, point ->
             val at = projection.toPixels(MapPoint(point.lat, point.lon), null)
             if (i == 0) path.moveTo(at.x.toFloat(), at.y.toFloat()) else path.lineTo(at.x.toFloat(), at.y.toFloat())
         }
-        for ((color, width) in listOf(Color.White to 9f, ROUTE_COLOR to 5f)) {
+        for ((color, width) in listOf(Color.White to 9f, lineColor to 5f)) {
             paint.color = color.toArgb()
             paint.strokeWidth = width * density
             canvas.drawPath(path, paint)
@@ -58,6 +66,7 @@ class RouteLineOverlay(private val density: Float) : Overlay() {
 /** The chosen points, numbered, and the wait at each light. */
 class RouteMarksOverlay(private val density: Float) : Overlay() {
     var points = emptyList<GeoPoint>()
+    var passed = 0
     var waits = emptyList<WaitMark>()
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -82,6 +91,7 @@ class RouteMarksOverlay(private val density: Float) : Overlay() {
             label(canvas, at.x.toFloat(), at.y - 20 * density, texts.joinToString(" · "), Color.White, ROUTE_COLOR)
         }
         points.forEachIndexed { i, point ->
+            if (i < passed) return@forEachIndexed
             val at = projection.at(point)
             label(canvas, at.x.toFloat(), at.y.toFloat(), "${i + 1}", ROUTE_COLOR, Color.White)
         }
