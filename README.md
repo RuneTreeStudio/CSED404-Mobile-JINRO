@@ -26,7 +26,7 @@ The project has three parts. Each one only knows what the previous one gives it,
 ```mermaid
 flowchart LR
     A["1. Detect<br/>on the phone"] -->|"a log: which light, when, which colour"| B["2. Estimate<br/>in the cloud"]
-    B -->|"a cycle, and how sure it is"| C["3. Plan<br/>on the phone, not built yet"]
+    B -->|"a cycle, and how sure it is"| C["3. Plan<br/>on the phone, not in the app yet"]
     C -->|"a route, and the expected waits"| D["Runner"]
 ```
 
@@ -36,7 +36,7 @@ flowchart LR
 | **Uses** | GPS, motion sensors, crossing map | Everyone's logs, length of the crossings, signal plans of other cities | Cycles, map of the streets, pace |
 | **Gives** | A log: light, direction, time, colour | A cycle, and how sure it is | A route, and the expected waits |
 | **Judged on** | Crossings found, error on the departure | Cycles that are right, error on the start of the green | Waiting time saved, extra distance |
-| **Status** | Works | Works, not yet compared with a real light | Not built yet |
+| **Status** | Works | Works, not yet compared with a real light | 3.1 works in simulation, not in the app yet |
 
 The user starts and stops a session in the *Suivi* tab. It runs in a foreground service, so it continues
 with the screen off while a notification shows that location is in use. Crossings are
@@ -206,7 +206,7 @@ patterns into countdowns, which keeps them smooth, and keeps the last download f
 
 ## Part 3: plan a running route
 
-**Not built yet.** This is what is planned. The reasons are in [Design choices](docs/design-choices.md#3-planning-a-running-route).
+**Only 3.1 is built, and only tested in simulation:** no screen of the app uses it yet. The choices and the results are in [Design choices](docs/design-choices.md#3-planning-a-running-route).
 
 It estimates nothing itself. For every light of a route, it asks part 2 what the light will show when the runner gets
 there: the departure time, plus the distance divided by the pace.
@@ -219,6 +219,12 @@ there: the departure time, plus the distance divided by the pace.
 
 A light without a settled cycle counts as an average wait, so known lights are preferred. The app never says that it is
 safe to cross: the runner always looks at the light.
+
+**How 3.1 works.** The streets come from OpenStreetMap. A runner follows one side of a street, so changing side, or going
+straight over a road, means crossing it: at its light, or not at all on a large road without any crossing there. The
+route is found with Dijkstra's algorithm, sped up by the distance left (A*). The cost of a street is the time to run it,
+times a weight for its kind. The cost of a light is the wait at the moment the runner gets there.
+[Route planning](docs/route-planning.md) has the formulas, the classes, the comparison with the papers and the full results.
 
 ## Limits
 
@@ -249,10 +255,14 @@ All paths are in `data-logger/app/src/main/java/com/mobilecomputing/manual_data_
 | 2 | An older version of it for a copy of the database, with predictions (Python) | `data-logger/tools/estimate_cycles.py` |
 | 2 | Countdown from a cycle | `cycle/Forecast.kt` |
 | 2 | Cycles downloaded from the cloud, and the lights of the map | `data/cloud/CycleDownload.kt`, `ui/MapLights.kt` |
+| 3 | Streets and crossings as a pedestrian sees them | `routing/StreetGraph.kt` |
+| 3 | Finding the route, its weights, and the waits from the cycles | `routing/RoutePlanner.kt`, `RoutingConfig.kt`, `LightWaits.kt` |
+| 3 | Simulated runs with made-up lights (a test, not in the app) | `routing/RouteSimulation.kt`, under `app/src/test/` |
+| All | Distances and directions | `geo/Geo.kt` |
 | All | Storage (Room) | `data/db/` |
 | All | The time, from GPS | `data/location/GpsClock.kt` |
 
-The sensing and cycle logic does not depend on Android, so unit tests can replay simulated walks through it.
+The sensing, cycle and routing logic does not depend on Android, so unit tests can replay simulated walks through it.
 
 ## Build
 
@@ -268,4 +278,4 @@ python3 tools/estimate_cycles.py copy-of-database.sqlite    # --help for the opt
 
 Crossings and map tiles are © [OpenStreetMap](https://www.openstreetmap.org/copyright)
 contributors, available under the ODbL. To refresh the crossing list, run
-`python3 tools/fetch_crossings.py` from `data-logger/`.
+`python3 tools/fetch_crossings.py` from `data-logger/`, then `python3 tools/fetch_streets.py` for the streets.

@@ -30,7 +30,8 @@ that link them, on [the cloud](#between-the-phone-and-the-cloud) and [privacy](#
 
 ## 3. Planning a running route
 
-Not built yet: these are the choices planned so far.
+Only 3.1 is built, and only tested in simulation. The rest is planned. [Route planning](route-planning.md) explains it in
+detail, with the formulas.
 
 ### What it has to do
 
@@ -62,7 +63,7 @@ Not built yet: these are the choices planned so far.
 [3] compared ways to guide runners: voice and maps both disturb the run. Vibrations and music, given when the runner looks
 towards a path, were preferred to a voice, with as many errors.
 
-### Planned choices
+### Choices
 
 | Choice | Instead of | Why | What it costs |
 | --- | --- | --- | --- |
@@ -72,7 +73,30 @@ towards a path, were preferred to a voice, with as many errors.
 | **Slow down first, then a detour**, and only if it clearly saves time | Changing the route as soon as another one is better | Constant changes would spoil the run, and unfamiliar routes are a struggle [1] | Some waits are accepted |
 | **Computed on the phone** | In the cloud | The position stays on the phone, and it works offline | The map of the streets has to fit in the app |
 | **Short sounds or vibrations, only when needed** | A voice at every turn | Voice and maps disturb the run [3] | They are easier to miss |
+| **One side of the street at a time**: changing side means crossing | Following the middle of the streets | Otherwise a route could go straight over a large road without meeting its light | Three times more places to look at, still 6 ms a route on a computer |
 | **Test in simulation first**, on the real streets of Pohang with made-up lights | Waiting for enough measured lights | The true waits are known, so the gain can be measured | Does not prove anything about real lights |
+
+### What the simulation shows
+
+200 runs of about 4 km at 3 m/s, through the real streets of Pohang, with made-up lights: cycles as common as in Incheon, the
+green length of part 2, and lights within 60 m sharing a cycle. `RouteSimulation.kt` writes every figure to
+`data-logger/app/build/reports/route-simulation.md`.
+
+| Route | Wait | Length |
+| --- | --- | --- |
+| Shortest | 420 s | 3.92 km |
+| Lights avoided, without knowing their cycles | 152 s | 4.21 km |
+| Planned with the cycles | 94 s | 4.20 km |
+
+- **Most of the gain comes from avoiding lights.** Knowing the cycles saves a further 38% of the wait, for the same length.
+- **Cycles have to be right to a few seconds.** With starts of green shifted by about 3 s, the wait is 120 s. At about 10 s,
+  knowing them is of no use (155 s). At about 30 s, it is worse than not knowing them (227 s).
+- **The pace matters, and planning again helps.** With a pace 5% off, the wait is 147 s if the plan is kept, 120 s if it is
+  made again after each light.
+- **Every known light helps:** 153 s with a quarter of them, 138 s with half, 108 s with all, planning again each time.
+
+The gain is probably optimistic. Crossing a street without a light costs nothing here, real lights may follow other plans,
+and runners may already avoid lights rather than take the shortest route.
 
 ## Between the phone and the cloud
 
@@ -115,6 +139,19 @@ towards a path, were preferred to a voice, with as many errors.
 
   Real lights would need more. The estimation would hardly change. The work is in the map: adding the crossings of the
   city, from OpenStreetMap, to the app and to the cloud. Lights that adapt to traffic would never settle.
+- **A better direction while looking at the map**, above all before setting off, when one does not know which way to go. GPS
+  already runs every second while the map is visible, and cannot tell where a person standing still is facing: the compass
+  can. But it is off beyond about 150 m of a light and after 2 minutes without moving, and only read once a second. It would be
+  on whenever the map is visible, and read 5 to 10 times a second, then go back to saving battery once the phone is put
+  away. The visible map is enough to know that someone is looking, without the accelerometer. A compass can be wrong near metal
+  or cars, so the map would still show a wide cone, and GPS would take over once the user moves.
+- **Counting slopes in the routes**, to avoid climbs, or to look for some when training. They also change the time of arrival at the
+  lights: a climb that slows the runner down by 10% makes them 11 s late at a light 300 m away. Free elevation models (SRTM or
+  Copernicus) would give one height per junction, prepared beforehand on a computer, under 0.1 MB in the app. Each street would
+  then cost more uphill than downhill: by a common rule (ACSM), running up a slope of 1% takes about 4.5% more effort. The difficulty is
+  precision. These models have a point about every 30 m, are often a few metres off and may measure roofs: on a street
+  of 50 m, 3 m of error make a false slope of 6%. Heights would have to be smoothed, and small slopes ignored. Mostly
+  useful in the hills around Pohang.
 - **Opinions of other runners** on a path, to prefer those they like. It needs many runners in the same places, and sending
   which paths someone took, so more than the app sends today.
 

@@ -1,0 +1,26 @@
+package com.mobilecomputing.manual_data_logger.routing
+
+import com.mobilecomputing.manual_data_logger.cycle.Forecast
+import com.mobilecomputing.manual_data_logger.cycle.LightCycle
+import com.mobilecomputing.manual_data_logger.cycle.at
+
+/** All that planning needs to know about the lights. */
+fun interface LightWaits {
+    /** Seconds to wait before crossing, for someone who gets there at [epochMs]. Null if the cycle is not known. */
+    fun secondsAt(lightId: String, epochMs: Long): Double?
+}
+
+/** The waits that the estimated cycles foresee. */
+class CycleWaits(cycles: List<LightCycle>) : LightWaits {
+    private val byLight = cycles.associateBy { it.lightId }
+
+    override fun secondsAt(lightId: String, epochMs: Long): Double? {
+        val forecast = byLight[lightId]?.at(epochMs) as? Forecast.Known ?: return null
+        val left = forecast.secondsLeft.toDouble()
+        return when {
+            !forecast.isGreen -> left
+            left >= RoutingConfig.MIN_GREEN_LEFT_S -> 0.0
+            else -> left + forecast.pattern.cycleSeconds - forecast.pattern.greenLength.seconds
+        }
+    }
+}

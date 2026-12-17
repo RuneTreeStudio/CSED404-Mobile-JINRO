@@ -1,0 +1,422 @@
+# Route planning: how it works and why
+
+This page explains part 3 of the project in detail: the model, the formulas, the classes, what was taken from the papers and
+what was not. The [README](../README.md#part-3-plan-a-running-route) gives the short version, and
+[Design choices](design-choices.md#3-planning-a-running-route) the main decisions.
+
+**What exists today:** step 3.1, which finds a route from A to B before the run. It was tested in simulation only, and no screen
+of the app uses it yet. Steps 3.2 (adapt) and 3.3 (guide) are not built.
+
+1. [In short](#1-in-short)
+2. [What counts in a route, and what does not](#2-what-counts-in-a-route-and-what-does-not)
+3. [The map: streets, sides and crossings](#3-the-map-streets-sides-and-crossings)
+4. [The formulas](#4-the-formulas)
+5. [The search](#5-the-search)
+6. [The classes](#6-the-classes)
+7. [Compared with the papers](#7-compared-with-the-papers)
+8. [The simulation](#8-the-simulation)
+9. [Limits, and what comes next](#9-limits-and-what-comes-next)
+
+## 1. In short
+
+The planner receives a start, a destination, a departure time, a pace, and the cycles of the lights. It looks for the route with
+the lowest cost, in seconds:
+
+> **cost = time to run each street × how unpleasant the street is + 2 × time to wait at the lights**
+
+```mermaid
+flowchart LR
+    O["OpenStreetMap"] -->|"fetch_streets.py, once"| G["Streets and crossings"]
+    P["Part 2: cycles of the lights"] --> W["Wait at a light, at a given time"]
+    U["Start, destination,<br/>departure time, pace"] --> S["Search for the cheapest route"]
+    G --> S
+    S <-->|"if I get there at 19:04:10?"| W
+    S --> D{"At most 15% longer<br/>than the shortest?"}
+    D -->|no: distance counts more| S
+    D -->|yes| R["Route, and the expected waits"]
+```
+
+The wait is not an average: it is the one foreseen **at the moment the runner gets to that light**. The route may be at
+most 15% longer than the shortest one.
+
+## 2. What counts in a route, and what does not
+
+| | In the cost? | How |
+| --- | --- | --- |
+| Distance and pace | Yes | Time to run each street |
+| Waiting at lights | Yes | From the cycle of each light, at the time of arrival |
+| Lights with an unknown cycle | Yes | An average wait of 55 s |
+| Noise and traffic | **Partly** | Only through the type of street. Neither is measured |
+| Large roads without a crossing | Yes | They cannot be crossed there |
+| Steps | Yes | Weight of 2 |
+| Greenery, parks, riverside | **No** | A path in a park and a pavement along a large road, if drawn as a path, weigh the same |
+| Beauty, smells, sounds, social places | **No** | |
+| Surface, slope, street lighting | **No** | Not filled in well enough in OpenStreetMap, or not in it (slope) |
+| Safety, crime | **No** | |
+| Opinions of other runners | **No** | See [Considered, not done](design-choices.md#considered-not-done) |
+
+So the streets are ranked by type, and that is all. This is the weight $w_k$ of the formulas below:
+
+| Kind in the code | Streets in OpenStreetMap | Weight $w_k$ | In Pohang |
+| --- | --- | --- | --- |
+| `PATH` | footway, path, cycleway, pedestrian, track | 1.0 | 703 km |
+| `QUIET` | residential, living street, unclassified, service | 1.1 | 1,196 km |
+| `MEDIUM` | tertiary | 1.2 | 193 km |
+| `MAIN` | secondary, primary, trunk | 1.4 | 354 km |
+| `STEPS` | steps | 2.0 | 2 km |
+
+**The order follows the papers, the values are ours.** Both papers of [section 7](#7-compared-with-the-papers) prefer streets with
+less traffic, and judge it from the same tags. But 1.1, 1.2, 1.4 and 2.0 are starting values: no runner was
+asked. A weight of 1.4 means that 100 m along a main road cost as much as 140 m on a path.
+
+Motorways, roads reserved for cars, private ways, driveways and the aisles of car parks are left out.
+
+## 3. The map: streets, sides and crossings
+
+`tools/fetch_streets.py` turns OpenStreetMap into 19,963 junctions and 28,709 streets between them.
+
+**A place is a corner, not a junction.** OpenStreetMap mostly draws the middle of the streets. Following it, a runner could go
+straight over a large road without meeting its light. So the planner follows **one side** of each street. Around a junction
+of four streets, there are four corners, called a to d here:
+
+![On the left, a route along the middle of the streets goes straight through a junction without meeting a light. On the right, a route along one side goes from corner c to corner b by crossing the south street, while a right turn at c needs no crossing.](figures/corners.svg)
+
+- **Along a street**, one goes from a corner to the matching corner of the next junction, on the same side.
+- **From c to b**, one crosses the street going south. From a to b, the one going east.
+- **Turning right on the same pavement** needs no crossing. Going straight on from west to east means crossing either the north
+  or the south street, depending on the side.
+
+This gives 57,418 corners: as many around a junction as there are streets.
+
+**Which light is it?** For each end of a street, the script looks for a crossing drawn over it, within 45 m of the junction. It
+uses the same list as the rest of the app (`pohang_crossings.tsv`), so the ids of the lights match those of the cycles.
+
+| What is found near the junction | How the street is crossed (`CrossingRule`) |
+| --- | --- |
+| A crossing with a light | `AtLight`: the runner waits as long as the cycle says |
+| A crossing without a light | `Free`: no cost |
+| Nothing, on a `MAIN` street | `Impossible` |
+| Nothing, on another street | `Free`: no cost |
+
+487 of the 505 lights of Pohang are used this way. The two halves of a wide road have the same light, so it is only waited for
+once if met again within 60 m.
+
+## 4. The formulas
+
+| Symbol | Meaning | Value |
+| --- | --- | --- |
+| $v$ | Pace of the runner | 3 m/s in the simulation |
+| $\ell_s$ | Length of street $s$ | from the map |
+| $w_{k(s)}$ | Weight of its kind | 1.0 to 2.0 |
+| $\alpha$ | How much worse waiting is than running (`WAIT_WEIGHT`) | 2 |
+| $C, G, g$ | Of a light: length of the cycle, length of the green, start of a green | from part 2 |
+| $m$ | Green that has to be left to start crossing (`MIN_GREEN_LEFT_S`) | 5 s |
+| $\lambda$ | Extra price of distance, to shorten the route | 0 to 8 |
+| $D$ | Longest detour (`MAX_DETOUR`) | 1.15 |
+
+### 4.1 The wait at a light
+
+Someone who arrives at time $t$ is at this point of the cycle:
+
+```math
+\varphi(t) = (t - g) \bmod C
+```
+
+The green lasts while $\varphi < G$. They cross at once if enough of it is left, and otherwise wait for the next one:
+
+```math
+W(t) =
+\begin{cases}
+0 & \text{if } \varphi(t) \le G - m \\
+C - \varphi(t) & \text{otherwise}
+\end{cases}
+```
+
+**Example.** A cycle of 150 s with 20 s of green. Arriving 10 s after the green starts: no wait. Arriving 17 s after: only 3 s are
+left, so 133 s of wait. Arriving 100 s after: 50 s.
+
+![The wait falls from 135 s to 0 as the arrival gets closer to the next green, and is 0 during the first 15 s of the green.](figures/wait.svg)
+
+**When the cycle is not known**, or is less than 90% sure, the planner takes the average wait of someone arriving at any moment:
+
+```math
+\overline{W} = \frac{(C - G)^2}{2C}
+```
+
+With 20 s of green, this is 42 s for a cycle of 120 s, 56 s for 150 s and 71 s for 180 s. `UNKNOWN_WAIT_S` is 55 s. (This
+formula leaves out the 5 s of $m$, which would add about 4 s.)
+
+### 4.2 The time of arrival
+
+Each wait shifts everything that follows, so the time is carried along the route. From $t_0$, the departure:
+
+```math
+t_{i+1} = t_i +
+\begin{cases}
+\ell_s / v & \text{along a street } s \\
+W_l(t_i) & \text{at a light } l
+\end{cases}
+```
+
+This is why the same route can be good at 19:00:00 and bad at 19:00:40.
+
+### 4.3 The cost of a route
+
+```math
+\text{cost}_\lambda = \sum_{\text{streets } s} \frac{\ell_s}{v}\,\bigl(w_{k(s)} + \lambda\bigr) \;+\; \alpha \sum_{\text{lights } l} W_l(t_l)
+```
+
+Everything is in seconds, so a detour and a wait can be compared directly. With $\alpha = 2$, avoiding a wait of 20 s is worth up
+to 40 s of running, that is 120 m of path at 3 m/s.
+
+### 4.4 The longest detour
+
+The route must satisfy:
+
+```math
+\text{length} \le D \times \text{length of the shortest route}
+```
+
+The planner first tries $\lambda = 0$. If the route is too long, it tries $\lambda = 0.5, 1, 2, 4$ then $8$, and keeps the first
+one that fits. The larger $\lambda$, the more distance counts next to pleasantness and waits. If none fits, it takes the shortest.
+
+The shortest route itself is found with $\lambda = 50$ and $\alpha = 1$. Distance then decides almost alone: a light with
+an unknown cycle weighs as much as 3 m. This is only enough to avoid crossing at a light for nothing.
+
+## 5. The search
+
+The route is found with **A\***, that is Dijkstra's algorithm helped by how far the destination still is. Corners are explored by
+increasing value of:
+
+```math
+f(n) = \underbrace{\text{cost}_\lambda(n)}_{\text{from the start}} + \underbrace{\frac{d(n, \text{goal})}{v}\,(1 + \lambda)}_{\text{at least this much is left}}
+```
+
+where $d$ is the distance in a straight line. No street is shorter than a straight line, none weighs less than 1 and no wait is
+negative, so the second term never exceeds what is really left. It makes the search faster without changing its result.
+
+**Why a time-dependent search works here.** For a light, arriving earlier never means leaving later:
+
+```math
+t_1 \le t_2 \;\Rightarrow\; t_1 + W(t_1) \le t_2 + W(t_2)
+```
+
+Either both cross in the same green, in the order they arrived, or the first one leaves in an earlier green. So it never pays to
+arrive late on purpose, and keeping the earliest way to each corner is enough.
+
+**Where it is only an approximation.** This reasoning holds if only time counts. Here, the weights of the streets and $\alpha = 2$
+make the cost differ from the time. For each corner the planner keeps the cheapest way, though a dearer but faster one might have
+caught a green further on. Keeping several ways per corner would fix it, at the price of a longer search. How much it would
+save was not measured.
+
+One route takes about 6 ms on a computer, several values of $\lambda$ included. This was not measured on a phone.
+
+## 6. The classes
+
+```mermaid
+classDiagram
+    class StreetGraph {
+        junctions, streets
+        arcsFrom(corner)
+        nearestJunction(point)
+        parseTsv(lines)$
+    }
+    class Street {
+        kind
+        crossingFrom, crossingTo
+        line
+    }
+    class CrossingRule {
+        <<interface>>
+        Free
+        Impossible
+        AtLight(lightId)
+    }
+    class RoutePlanner {
+        plan(from, to, departure, speed, waits)
+        shortest(...)
+    }
+    class LightWaits {
+        <<interface>>
+        secondsAt(lightId, time) seconds or unknown
+    }
+    class CycleWaits
+    class SimulatedWaits
+    class LightCycle
+    class Route {
+        line, metres, seconds
+        lights
+    }
+    class LightStop {
+        lightId, metres
+        waitSeconds, known
+    }
+    StreetGraph --> Street
+    Street --> CrossingRule
+    Street --> StreetKind
+    RoutePlanner --> StreetGraph : explores
+    RoutePlanner --> LightWaits : asks for each wait
+    RoutePlanner --> Route : returns
+    Route --> LightStop
+    LightWaits <|.. CycleWaits : in the app
+    LightWaits <|.. SimulatedWaits : in the simulation
+    CycleWaits --> LightCycle : reads, from part 2
+```
+
+| File | What it does |
+| --- | --- |
+| [`fetch_streets.py`](../data-logger/tools/fetch_streets.py) | Run by hand on a computer. Writes `pohang_streets.tsv`, which is shipped with the app |
+| [`StreetGraph.kt`](../data-logger/app/src/main/java/com/mobilecomputing/manual_data_logger/routing/StreetGraph.kt) | Reads that file and builds the corners |
+| [`RoutingConfig.kt`](../data-logger/app/src/main/java/com/mobilecomputing/manual_data_logger/routing/RoutingConfig.kt) | Every value of this page: weights, longest detour, unknown wait |
+| [`LightWaits.kt`](../data-logger/app/src/main/java/com/mobilecomputing/manual_data_logger/routing/LightWaits.kt) | The only link with part 2: how long is the wait at this light, at this time? |
+| [`RoutePlanner.kt`](../data-logger/app/src/main/java/com/mobilecomputing/manual_data_logger/routing/RoutePlanner.kt) | The search |
+| [`RouteSimulation.kt`](../data-logger/app/src/test/java/com/mobilecomputing/manual_data_logger/routing/RouteSimulation.kt), [`SimulatedLights.kt`](../data-logger/app/src/test/java/com/mobilecomputing/manual_data_logger/routing/SimulatedLights.kt) | Tests, not in the app |
+
+**Why `LightWaits` matters.** The planner does not know where the waits come from. The simulation answers with made-up lights, the app
+will answer with the estimated cycles, and the planner is the very same code in both. Nothing in `routing/` depends on the
+sensors, the cloud, the database or the screens.
+
+## 7. Compared with the papers
+
+### "The Experience of Running" [1]
+
+They interviewed 7 runners, surveyed 387, and gave each street of London this weight, the lower the better:
+
+```math
+\text{weight}(j) = \frac{1}{\sum_i \alpha_i \cdot \text{dimension}_i(j)}
+```
+
+The dimensions are scores between 0 and 1, and $\alpha_i$ is how much the runners of the survey care about each, for a scenic or
+an urban run:
+
+| Dimension | Scenic | Urban | Where their data comes from | Here |
+| --- | --- | --- | --- | --- |
+| Little traffic | 1.70 | 0.48 | Type of road (OpenStreetMap) | Yes, same idea, other values |
+| Safety | 1.70 | 0.58 | Police data | No |
+| Ground | 1.60 | 0.74 | Surface (OpenStreetMap) | No |
+| Few obstacles | 1.60 | 0.39 | Number of lights and stop signs | **Replaced by the real wait** |
+| Scenery | 1.50 | 0.42 | Flickr photos | No |
+| Smells | 1.50 | 0.40 | Flickr tags | No |
+| Sounds | 1.20 | −0.06 | Flickr tags | No |
+
+**We did not use their formula.** Three reasons:
+- **It has no unit.** A wait in seconds cannot be added to a score.
+- **It counts the lights, whatever they show.** A light that is green on arrival costs as much as a red one. Our project knows the
+  difference, which is its whole point.
+- **Most of its data does not exist for us**: Flickr tags and crimes for each street of Pohang.
+
+**What we kept from it:** traffic judged from the type of road, large roads treated as worse, lights seen as a nuisance (5 of their 7
+runners complained about obstacles such as lights), and A\* for the search. Their tool also makes loops, which ours does not yet.
+
+### "Customized Pleasant Pedestrian Routes" [2]
+
+```math
+W_i = w_l\,\hat{l}_i + w_s\,\hat{s}_i + w_g\,\hat{g}_i + w_q\,\hat{q}_i
+```
+
+Length, social places, greenery and quiet, each divided by its highest value and multiplied by a weight from 0 to 10 that the user
+sets. Their quiet is the length divided by 2 on tertiary and residential streets, and by 1 on secondary, primary and trunk roads and
+motorways. So a street is either noisy or not.
+
+**What we kept from it:** the type of street as a stand-in for noise, which they compared with noise measured in Heidelberg, and
+the idea that detours must stay small. We use more levels, and a multiplication instead of a sum, so that the result stays a time.
+
+### What ours adds
+
+| | [1] | [2] | Ours |
+| --- | --- | --- | --- |
+| Unit of the cost | None | None | Seconds |
+| Lights | Counted | Ignored | Waits foreseen at the time of arrival |
+| Depends on the departure time and the pace | No | No | Yes |
+| Pleasantness | Rich: 7 dimensions | 3 factors | **Poor: the type of street** |
+| Weights from a survey | Yes | Set by the user | **No, our own guesses** |
+
+In short, ours is better informed about lights, and much less about what makes a street pleasant.
+
+## 8. The simulation
+
+**Setup.** 200 runs through the real streets of Pohang, between places 2 to 4 km apart in a straight line, at 3 m/s. The lights are
+made up:
+- cycles of 100 to 200 s, as common as in Incheon in the evening
+- $G = 12 + 0.6 \times$ length of the crossing in metres, at most half the cycle, as in part 2
+- lights within 60 m share a cycle, and those of perpendicular streets are half a cycle apart
+
+The route is planned with what the runner believes, then followed with the true lights.
+
+**When the runner keeps the pace:**
+
+| Route | Wait | Stops | Lights met | Length | Along main roads |
+| --- | --- | --- | --- | --- | --- |
+| Shortest | 420 s | 6.1 | 6.9 | 3.92 km | 41% |
+| Lights avoided, cycles unknown | 152 s | 2.3 | 2.6 | 4.21 km | 14% |
+| **Planned with the cycles** | **94 s** | 2.3 | 3.9 | 4.20 km | 15% |
+| Same with $\alpha = 1$ | 108 s | 2.5 | 4.1 | 4.17 km | 14% |
+| Same with $\alpha = 4$ | 92 s | 2.1 | 3.7 | 4.22 km | 18% |
+
+The second and third rows are the comparison that matters. Knowing the cycles, the runner meets **more** lights (3.9 instead of
+2.6) and waits **less** (94 s instead of 152 s): counting lights, as in [1], misses this. It is also why $\alpha = 2$ was kept: 4 saves
+only 2 s more.
+
+**An example**, among the runs of another draw of made-up lights. The planned route is 150 m longer. It leaves the main road where the
+shortest one meets four lights in a row, and waits 176 s instead of 562 s:
+
+![Map of downtown Pohang: the shortest route follows the main road, the planned one goes through the small streets to its west, then joins it.](figures/example-route.svg)
+
+**When things are not perfect**, planning again after each light:
+
+| | Wait |
+| --- | --- |
+| Everything right | 108 s |
+| Pace off by 5% | 120 s (147 s if the first plan is kept) |
+| Pace off by 10% | 128 s (165 s if the first plan is kept) |
+| Half of the lights known | 138 s |
+| A quarter of the lights known | 153 s |
+| Cycles shifted by about 3 s | 120 s |
+| Cycles shifted by about 10 s | 155 s |
+| Cycles shifted by about 30 s | 227 s |
+
+![Average wait: 108 s with the right cycles, 120 s off by about 3 s, 155 s by about 10 s, 227 s by about 30 s, against 152 s without knowing the cycles.](figures/cycle-error.svg)
+
+- **At about 10 s of error, knowing the cycles is of no use.** At 30 s, it does harm. Part 2 has to be right to a few seconds.
+- With everything right, planning again does slightly worse than keeping the first plan (108 s instead of 94 s). The likely reason is
+  that the 15% of detour then only apply to what is left of the route, so there is less choice.
+
+To run it, from `data-logger/`:
+
+```
+./gradlew testDebugUnitTest --tests '*RouteSimulation*'
+```
+
+Every figure is then in `app/build/reports/route-simulation.md`.
+
+## 9. Limits, and what comes next
+
+**The model**
+- Crossing a street without a light costs nothing. In reality one slows down and looks, so avoiding lights looks better here than it is.
+- The weights of the streets are guesses. Asking a few runners would give better ones.
+- Parks and riversides are not favoured, only paths in general.
+- The cycles are taken as exact: the planner does not yet count how uncertain the start of a green is.
+- Steps and slopes do not slow the runner down in the time of arrival. Neither does setting off again after a red light.
+
+**The results**
+- Made-up lights prove nothing about real ones. No countdown has been compared with a real light yet.
+- The app only knows the lights that someone logged: 12 so far, of which 6 are sure enough.
+
+**Next**
+- **Loops:** going through chosen points, one after the other.
+- **3.2 Adapt:** the same planner, run again from the corner where the runner is, with their real pace. `plan` already accepts it. The
+  missing part is deciding when a change is worth it, and suggesting to slow down.
+  - **A countdown to set off**, at the start of the run and after each red light. The waits are foreseen for a precise departure
+    time, so leaving 10 s late can be enough to miss the greens. At the start, the app could count down to the best departure in the
+    next minute or so. If the runner leaves at another time, the route is planned again from then.
+  - **The delay to get going.** Nobody leaves at the very second of the green: they react, look, then pick up speed. Part 2
+    already uses a typical delay of about 2 s between the green and the departure of people who walk (`DELAY_MIDDLE_S`). The
+    planner and the simulation count none yet. It would be added after each wait, then corrected with the runner's own departures.
+- **3.3 Guide:** short sounds or vibrations. The countdown belongs here too, for how it is heard or felt. At a light it says "get
+  ready", never "go": it is an estimate, so the runner looks at the light before crossing.
+
+## References
+
+[1] Hänsel, K., Aiello, L. M., Quercia, D., Schifanella, R., Varga, K. Z., Dietz, L. W., & Constantinides, M. (2025). The experience of running: Recommending routes using sensory mapping in urban environments. International Journal of Human-Computer Studies, 201, 103512. Formula 1 and table 4.
+
+[2] Novack, T., Wang, Z., & Zipf, A. (2018). A system for generating customized pleasant pedestrian routes based on OpenStreetMap data. Sensors, 18(11), 3794. Formula 2 and table 3.
