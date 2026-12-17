@@ -1,0 +1,107 @@
+package com.mobilecomputing.manual_data_logger.ui
+
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Point
+import android.graphics.Typeface
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import com.mobilecomputing.manual_data_logger.data.db.Crossing
+import com.mobilecomputing.manual_data_logger.routing.GeoPoint
+import com.mobilecomputing.manual_data_logger.routing.Route
+import org.osmdroid.views.Projection
+import org.osmdroid.views.overlay.Overlay
+import org.osmdroid.util.GeoPoint as MapPoint
+import kotlin.math.abs
+
+val ROUTE_COLOR = Color(0xFFD81B60)
+
+/** What to write at a light of the route. */
+class WaitMark(val place: GeoPoint, val text: String)
+
+/** In the order of the route, which may come back to the same light. */
+fun Route.waitMarks(crossings: List<Crossing>): List<WaitMark> {
+    val byId = crossings.associateBy { it.id }
+    return lights.mapNotNull { stop ->
+        byId[stop.lightId]?.let {
+            WaitMark(GeoPoint((it.latA + it.latB) / 2, (it.lonA + it.lonB) / 2), stop.markerText())
+        }
+    }
+}
+
+/** Goes under the crossings, so that they stay readable. */
+class RouteLineOverlay(private val density: Float) : Overlay() {
+    var line = emptyList<GeoPoint>()
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    override fun draw(canvas: Canvas, projection: Projection) {
+        if (line.isEmpty()) return
+        val path = Path()
+        line.forEachIndexed { i, point ->
+            val at = projection.toPixels(MapPoint(point.lat, point.lon), null)
+            if (i == 0) path.moveTo(at.x.toFloat(), at.y.toFloat()) else path.lineTo(at.x.toFloat(), at.y.toFloat())
+        }
+        for ((color, width) in listOf(Color.White to 9f, ROUTE_COLOR to 5f)) {
+            paint.color = color.toArgb()
+            paint.strokeWidth = width * density
+            canvas.drawPath(path, paint)
+        }
+    }
+}
+
+/** The chosen points, numbered, and the wait at each light. */
+class RouteMarksOverlay(private val density: Float) : Overlay() {
+    var points = emptyList<GeoPoint>()
+    var waits = emptyList<WaitMark>()
+
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        textSize = 13 * density
+        typeface = Typeface.DEFAULT_BOLD
+    }
+
+    override fun draw(canvas: Canvas, projection: Projection) {
+        // Lights too close to each other at this zoom share a label, so that none hides another.
+        val groups = mutableListOf<Pair<Point, MutableList<String>>>()
+        for (wait in waits) {
+            val at = projection.at(wait.place)
+            val near = groups.find { (first, _) ->
+                abs(first.x - at.x) < 52 * density && abs(first.y - at.y) < 28 * density
+            }
+            if (near != null) near.second += wait.text else groups += at to mutableListOf(wait.text)
+        }
+        // Above the light, which must stay visible.
+        for ((at, texts) in groups) {
+            label(canvas, at.x.toFloat(), at.y - 20 * density, texts.joinToString(" · "), Color.White, ROUTE_COLOR)
+        }
+        points.forEachIndexed { i, point ->
+            val at = projection.at(point)
+            label(canvas, at.x.toFloat(), at.y.toFloat(), "${i + 1}", ROUTE_COLOR, Color.White)
+        }
+    }
+
+    private fun Projection.at(place: GeoPoint): Point = toPixels(MapPoint(place.lat, place.lon), null)
+
+    private fun label(canvas: Canvas, x: Float, y: Float, label: String, back: Color, ink: Color) {
+        val height = 11 * density
+        val width = maxOf(height, text.measureText(label) / 2 + 6 * density)
+        fun pill(color: Color, margin: Float) {
+            fill.color = color.toArgb()
+            canvas.drawRoundRect(
+                x - width - margin, y - height - margin, x + width + margin, y + height + margin,
+                height + margin, height + margin, fill
+            )
+        }
+        pill(ink, 2 * density)
+        pill(back, 0f)
+        text.color = ink.toArgb()
+        canvas.drawText(label, x, y - (text.ascent() + text.descent()) / 2, text)
+    }
+}

@@ -74,12 +74,14 @@ private val STALE_COLOR = Color(0xFF757575)
 
 val POHANG = GeoPoint(36.019, 129.343)
 private const val MOVE_MS = 400L // shorter than the time between two fixes
+private const val CHOOSING_ZOOM = 15.0
 private const val TAP_TOLERANCE_DP = 28f
 
 /**
  * The user's live position among the crossings, with the one(s) the session is about highlighted.
  *
  * @param asked the crossing without a signal that the user is being asked about after tapping it
+ * @param onPlace gets the latitude and longitude of every tap while a route is being chosen, instead of [onTap]
  */
 @Composable
 fun SensingMap(
@@ -87,6 +89,8 @@ fun SensingMap(
     crossings: List<Crossing>,
     asked: Crossing?,
     onTap: (MapTap) -> Unit,
+    route: RouteState,
+    onPlace: (Double, Double) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -97,11 +101,18 @@ fun SensingMap(
     val touching = remember { AtomicBoolean() }
 
     val handleTap by rememberUpdatedState { latitude: Double, longitude: Double, tolerance: Double ->
-        val tap = state.tapAt(latitude, longitude, tolerance, crossings)
-        tap?.let(onTap)
-        tap != null
+        if (route.choosing) {
+            onPlace(latitude, longitude)
+            true
+        } else {
+            val tap = state.tapAt(latitude, longitude, tolerance, crossings)
+            tap?.let(onTap)
+            tap != null
+        }
     }
     val crossingLayer = remember { FolderOverlay() }
+    val routeLine = remember { RouteLineOverlay(context.resources.displayMetrics.density) }
+    val routeMarks = remember { RouteMarksOverlay(context.resources.displayMetrics.density) }
     val live = remember {
         LiveOverlay(context.resources.displayMetrics.density) { lat, lon, m -> handleTap(lat, lon, m) }
     }
@@ -112,7 +123,7 @@ fun SensingMap(
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
             controller.setZoom(13.0)
             controller.setCenter(POHANG)
-            overlays.addAll(listOf(crossingLayer, live, CopyrightOverlay(context)))
+            overlays.addAll(listOf(routeLine, crossingLayer, live, routeMarks, CopyrightOverlay(context)))
             onTouch(touching) { following = false }
         }
     }
@@ -146,9 +157,25 @@ fun SensingMap(
         mapView.invalidate()
     }
 
+    LaunchedEffect(route, crossings) {
+        routeLine.line = route.route?.line.orEmpty()
+        routeMarks.points = route.points
+        routeMarks.waits = route.route?.waitMarks(crossings).orEmpty()
+        mapView.invalidate()
+    }
+
     // Zooms only when the tier changes, so the user's own zoom is kept in between.
     val zoom = state.tier.zoom
     var appliedZoom by remember { mutableStateOf<Double?>(null) }
+    LaunchedEffect(route.choosing) {
+        // A wide view to choose where to go, which must not move under the finger.
+        if (route.choosing && fix != null) {
+            mapView.controller.setZoom(CHOOSING_ZOOM)
+            mapView.controller.setCenter(GeoPoint(fix.latitude, fix.longitude))
+        }
+        appliedZoom = null
+        following = !route.choosing
+    }
     LaunchedEffect(fix, zoom, following) {
         if (fix == null || !following || touching.get()) return@LaunchedEffect
         val position = GeoPoint(fix.latitude, fix.longitude)
@@ -165,6 +192,7 @@ fun SensingMap(
         AndroidView(modifier = Modifier.fillMaxSize(), factory = { mapView })
         Legend(
             open = legendOpen,
+            withRoute = route.route != null,
             onToggle = { legendOpen = !legendOpen },
             modifier = Modifier
                 .align(Alignment.TopStart)
@@ -209,7 +237,7 @@ fun isStale(fix: Fix?): Boolean {
 }
 
 @Composable
-private fun Legend(open: Boolean, onToggle: () -> Unit, modifier: Modifier) {
+private fun Legend(open: Boolean, withRoute: Boolean, onToggle: () -> Unit, modifier: Modifier) {
     Surface(
         onClick = onToggle,
         modifier = modifier,
@@ -223,6 +251,7 @@ private fun Legend(open: Boolean, onToggle: () -> Unit, modifier: Modifier) {
                 LegendRow(CROSSING_COLOR, "Avec feu")
                 LegendRow(CROSSING_COLOR, "Feu probable", dashed = true)
                 LegendRow(NO_SIGNAL_COLOR, "Sans feu connu", thickness = 2.dp)
+                if (withRoute) LegendRow(ROUTE_COLOR, "Parcours, et attente aux feux")
             }
         } else {
             Icon(Icons.Rounded.Info, contentDescription = "Légende", modifier = Modifier.padding(8.dp))

@@ -14,6 +14,8 @@ object RoutingConfig {
 
     /** Both halves of a wide road have the same light: it is waited for once. */
     const val SAME_CROSSING_M = 60.0
+
+    const val MAX_TO_STREET_M = 300.0 // a place further than this from any junction is not on the map
 }
 
 /** What a street is like to run along. [weight] multiplies the time spent on it; 1 is the best. */

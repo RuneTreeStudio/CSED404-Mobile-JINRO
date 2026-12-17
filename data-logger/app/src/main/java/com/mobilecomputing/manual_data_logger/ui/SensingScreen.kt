@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberMultiplePermissionsState
@@ -69,9 +70,9 @@ private val SESSION_PERMISSIONS = buildList {
 }
 
 @Composable
-fun SensingScreen(viewModel: TrafficLightViewModel) {
+fun SensingScreen(viewModel: TrafficLightViewModel, routeViewModel: RouteViewModel = viewModel()) {
     val state by viewModel.sensing.collectAsState()
-    if (state.running) SessionScreen(state, viewModel) else StartScreen(viewModel)
+    if (state.running) SessionScreen(state, viewModel, routeViewModel) else StartScreen(viewModel)
 }
 
 @OptIn(ExperimentalPermissionsApi::class, ExperimentalMaterial3Api::class)
@@ -160,7 +161,8 @@ private fun BatteryExemption() {
 }
 
 @Composable
-private fun SessionScreen(state: SensingState, viewModel: TrafficLightViewModel) {
+private fun SessionScreen(state: SensingState, viewModel: TrafficLightViewModel, routeViewModel: RouteViewModel) {
+    val route by routeViewModel.state.collectAsState()
     val crossings by viewModel.crossings.collectAsState()
     var askedId by remember { mutableStateOf<String?>(null) }
     val asked = crossings.find { it.id == askedId && !it.hasSignal && state.isWithinReach(it) }
@@ -187,16 +189,22 @@ private fun SessionScreen(state: SensingState, viewModel: TrafficLightViewModel)
                         }
                     }
                 },
+                route = route,
+                onPlace = routeViewModel::addPoint,
                 modifier = Modifier.fillMaxSize()
             )
-            FilledTonalButton(
-                onClick = viewModel::stopSensing,
+            Column(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(8.dp)
-            ) { Text("Arrêter") }
+                    .padding(8.dp),
+                horizontalAlignment = Alignment.End
+            ) {
+                FilledTonalButton(onClick = viewModel::stopSensing) { Text("Arrêter") }
+                if (!route.choosing) FilledTonalButton(onClick = routeViewModel::choose) { Text("Parcours") }
+            }
         }
-        EntryPanel(state, viewModel, asked, onCancelAsked = { askedId = null })
+        if (route.choosing) RoutePanel(route, routeViewModel)
+        else EntryPanel(state, viewModel, asked, onCancelAsked = { askedId = null })
     }
 }
 

@@ -30,7 +30,7 @@ that link them, on [the cloud](#between-the-phone-and-the-cloud) and [privacy](#
 
 ## 3. Planning a running route
 
-Only 3.1 is built, and only tested in simulation. The rest is planned. [Route planning](route-planning.md) explains it in
+Only 3.1 is built. It is in the app, but its gains were only measured in simulation. The rest is planned. [Route planning](route-planning.md) explains it in
 detail, with the formulas.
 
 ### What it has to do
@@ -75,6 +75,16 @@ towards a path, were preferred to a voice, with as many errors.
 | **Short sounds or vibrations, only when needed** | A voice at every turn | Voice and maps disturb the run [3] | They are easier to miss |
 | **One side of the street at a time**: changing side means crossing | Following the middle of the streets | Otherwise a route could go straight over a large road without meeting its light | Three times more places to look at, still 6 ms a route on a computer |
 | **Test in simulation first**, on the real streets of Pohang with made-up lights | Waiting for enough measured lights | The true waits are known, so the gain can be measured | Does not prove anything about real lights |
+
+The screen, in the *Suivi* tab:
+
+| Choice | Instead of | Why | Limit |
+| --- | --- | --- | --- |
+| **Tap the map** to place the arrival and the points to go through | Searching places by name | Works offline, sends nothing, and suits loops | One has to find the place on the map |
+| **In the tracking tab** | A tab of its own | The map and the position are already there, and lights are still recorded during the run | Two uses on one screen: while choosing, taps place points instead of picking crossings |
+| **Plan again when leaving** | Keeping the route that was shown | The waits hold for one departure time only | The route can change when one leaves |
+| **Show "?"** at a light whose cycle is not known | The average wait that is counted | An average must not look like a forecast | |
+| **Plan a loop one part after the other** | The best loop as a whole | Simple and fast | A part does not know what comes next |
 
 ### What the simulation shows
 
