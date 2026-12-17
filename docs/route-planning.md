@@ -5,7 +5,8 @@ what was not. The [README](../README.md#part-3-plan-a-running-route) gives the s
 [Design choices](design-choices.md#3-planning-a-running-route) the main decisions.
 
 **What exists today:** step 3.1, which finds a route before the run, through points chosen on the map. It is in the *Suivi* tab of the
-app. Its gains were measured in simulation only, not on real runs. Steps 3.2 (adapt) and 3.3 (guide) are not built.
+app. Its gains were measured in simulation only, not on real runs. Step 3.2 (adapt) is started: the app follows
+the runner along the route and plans again if they leave it. Step 3.3 (guide) is not built.
 
 1. [In short](#1-in-short)
 2. [What counts in a route, and what does not](#2-what-counts-in-a-route-and-what-does-not)
@@ -256,6 +257,8 @@ classDiagram
     Street --> StreetKind
     RouteViewModel --> RunPlanner : points, pace, departure
     RouteViewModel --> CycleWaits : gives the cycles of the cloud
+    RouteViewModel --> RouteFollower : each position
+    RouteFollower --> Route : where on it, and the waits ahead
     RunPlanner --> RoutePlanner : one part after the other
     RoutePlanner --> StreetGraph : explores
     RoutePlanner --> LightWaits : asks for each wait
@@ -274,6 +277,7 @@ classDiagram
 | [`LightWaits.kt`](../data-logger/app/src/main/java/com/mobilecomputing/manual_data_logger/routing/LightWaits.kt) | The only link with part 2: how long is the wait at this light, at this time? |
 | [`RoutePlanner.kt`](../data-logger/app/src/main/java/com/mobilecomputing/manual_data_logger/routing/RoutePlanner.kt) | The search |
 | [`RunPlanner.kt`](../data-logger/app/src/main/java/com/mobilecomputing/manual_data_logger/routing/RunPlanner.kt) | A whole run: each part starts where and when the one before ends |
+| [`RouteFollower.kt`](../data-logger/app/src/main/java/com/mobilecomputing/manual_data_logger/routing/RouteFollower.kt) | During the run: how far along the route, the waits expected from now on, and whether the runner left it |
 | [`RouteViewModel.kt`](../data-logger/app/src/main/java/com/mobilecomputing/manual_data_logger/ui/RouteViewModel.kt) | What the user chose on the screen, in `ui/` |
 | [`RouteSimulation.kt`](../data-logger/app/src/test/java/com/mobilecomputing/manual_data_logger/routing/RouteSimulation.kt), [`SimulatedLights.kt`](../data-logger/app/src/test/java/com/mobilecomputing/manual_data_logger/routing/SimulatedLights.kt) | Tests, not in the app |
 
@@ -409,8 +413,9 @@ Every figure is then in `app/build/reports/route-simulation.md`.
 
 **Next**
 - **Loops proposed by the app**, for a given distance. Today the runner chooses the points. With a single one, the way back is often the same street.
-- **3.2 Adapt:** the same planner, run again from the corner where the runner is, with their real pace. `plan` already accepts it. The
-  missing part is deciding when a change is worth it, and suggesting to slow down.
+- **3.2 Adapt:** following the route and planning again after leaving it are done. Missing: using the real pace of the runner instead
+  of the one they chose, proposing a better route on the way, and suggesting to slow down. The last two need cycles that are right
+  to a few seconds, so they wait for the comparison with real lights.
   - **A countdown to set off**, at the start of the run and after each red light. The waits are foreseen for a precise departure
     time, so leaving 10 s late can be enough to miss the greens. At the start, the app could count down to the best departure in the
     next minute or so. If the runner leaves at another time, the route is planned again from then.

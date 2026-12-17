@@ -30,7 +30,8 @@ that link them, on [the cloud](#between-the-phone-and-the-cloud) and [privacy](#
 
 ## 3. Planning a running route
 
-Only 3.1 is built. It is in the app, but its gains were only measured in simulation. The rest is planned. [Route planning](route-planning.md) explains it in
+3.1 is built, and the start of 3.2: following the route, and planning again when the runner leaves it. Both are in the app, but the
+gains were only measured in simulation. The rest is planned. [Route planning](route-planning.md) explains it in
 detail, with the formulas.
 
 ### What it has to do
@@ -85,6 +86,15 @@ The screen, in the *Suivi* tab:
 | **Plan again when leaving** | Keeping the route that was shown | The waits hold for one departure time only | The route can change when one leaves |
 | **Show "?"** at a light whose cycle is not known | The average wait that is counted | An average must not look like a forecast | |
 | **Plan a loop one part after the other** | The best loop as a whole | Simple and fast | A part does not know what comes next |
+
+Following the route:
+
+| Choice | Instead of | Why | Limit |
+| --- | --- | --- | --- |
+| **Look for the runner near their last place on the route** | The closest point of the whole route | A loop can use the same street twice | A shortcut to much later on the route is seen as leaving it |
+| **Plan again after 8 s at more than 35 m**, plus the accuracy of GPS | At the first position away from the route | Streets are drawn by their middle, and GPS jumps between buildings | A wrong turn is noticed 8 s late or more |
+| **Start from the street where the runner is, and avoid turning them round** for less than 20 s | The nearest junction, maybe behind them | Nobody likes to turn back for a few seconds | These values are guesses, to be tuned on real runs |
+| **Update the waits, but keep the route**, while the runner follows it | A new route at each position | A route that keeps changing cannot be followed | A better one that appears on the way is not proposed yet |
 
 ### What the simulation shows
 
