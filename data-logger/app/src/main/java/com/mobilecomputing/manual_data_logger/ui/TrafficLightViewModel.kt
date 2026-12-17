@@ -15,6 +15,7 @@ import com.mobilecomputing.manual_data_logger.data.db.SignalStatus
 import com.mobilecomputing.manual_data_logger.data.db.TrafficLightPoint
 import com.mobilecomputing.manual_data_logger.data.location.GpsClock
 import com.mobilecomputing.manual_data_logger.data.location.LocationService
+import com.mobilecomputing.manual_data_logger.data.sensor.CompassReading
 import com.mobilecomputing.manual_data_logger.data.sensor.CompassService
 import com.mobilecomputing.manual_data_logger.geo.destination
 import com.mobilecomputing.manual_data_logger.sensing.Candidate
@@ -48,6 +49,8 @@ class TrafficLightViewModel(application: Application) : AndroidViewModel(applica
     private var typingStartDatetime: Long? = null
 
     val heading: StateFlow<Float> = compassService.heading
+
+    val compass: StateFlow<CompassReading?> = compassService.reading
 
     val sensing: StateFlow<SensingState> = SensingSession.state
 

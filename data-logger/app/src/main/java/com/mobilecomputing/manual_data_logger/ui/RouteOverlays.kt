@@ -31,6 +31,19 @@ fun List<LightStop>.waitMarks(crossings: List<Crossing>): List<WaitMark> {
     }
 }
 
+/** Draws as if the map was not turned, so that texts stay readable. Places then come from [onScreen]. */
+fun Canvas.upright(projection: Projection, draw: () -> Unit) {
+    save()
+    concat(projection.invertedScaleRotateCanvasMatrix)
+    draw()
+    restore()
+}
+
+fun Projection.onScreen(place: MapPoint): Point {
+    val turned = toPixels(place, null)
+    return rotateAndScalePoint(turned.x, turned.y, null)
+}
+
 /** Goes under the crossings, so that they stay readable. */
 class RouteLineOverlay(private val density: Float) : Overlay() {
     var done = emptyList<GeoPoint>()
@@ -76,7 +89,7 @@ class RouteMarksOverlay(private val density: Float) : Overlay() {
         typeface = Typeface.DEFAULT_BOLD
     }
 
-    override fun draw(canvas: Canvas, projection: Projection) {
+    override fun draw(canvas: Canvas, projection: Projection) = canvas.upright(projection) {
         // Lights too close to each other at this zoom share a label, so that none hides another.
         val groups = mutableListOf<Pair<Point, MutableList<String>>>()
         for (wait in waits) {
@@ -97,7 +110,7 @@ class RouteMarksOverlay(private val density: Float) : Overlay() {
         }
     }
 
-    private fun Projection.at(place: GeoPoint): Point = toPixels(MapPoint(place.lat, place.lon), null)
+    private fun Projection.at(place: GeoPoint): Point = onScreen(MapPoint(place.lat, place.lon))
 
     private fun label(canvas: Canvas, x: Float, y: Float, label: String, back: Color, ink: Color) {
         val height = 11 * density

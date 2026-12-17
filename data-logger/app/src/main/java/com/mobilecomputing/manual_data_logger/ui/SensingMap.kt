@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.Point
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.hardware.GeomagneticField
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.ViewConfiguration
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material3.Icon
@@ -34,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +49,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.mobilecomputing.manual_data_logger.data.db.Crossing
 import com.mobilecomputing.manual_data_logger.data.db.SignalStatus
+import com.mobilecomputing.manual_data_logger.data.sensor.CompassReading
+import com.mobilecomputing.manual_data_logger.geo.angleBetween
+import com.mobilecomputing.manual_data_logger.geo.normalizeDegrees
 import com.mobilecomputing.manual_data_logger.routing.cutAt
 import com.mobilecomputing.manual_data_logger.sensing.Fix
 import com.mobilecomputing.manual_data_logger.sensing.Heading
@@ -53,6 +59,7 @@ import com.mobilecomputing.manual_data_logger.sensing.SensingConfig
 import com.mobilecomputing.manual_data_logger.sensing.SensingState
 import com.mobilecomputing.manual_data_logger.sensing.Tier
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
@@ -74,6 +81,7 @@ private val USER_COLOR = Color(0xFF00838F)
 private val STALE_COLOR = Color(0xFF757575)
 
 val POHANG = GeoPoint(36.019, 129.343)
+private const val TURN_STEP_MS = 33L
 private const val MOVE_MS = 400L // shorter than the time between two fixes
 private const val CHOOSING_ZOOM = 15.0
 private const val TAP_TOLERANCE_DP = 28f
@@ -81,12 +89,14 @@ private const val TAP_TOLERANCE_DP = 28f
 /**
  * The user's live position among the crossings, with the one(s) the session is about highlighted.
  *
+ * @param compass of the screen, only to draw where the user is facing
  * @param asked the crossing without a signal that the user is being asked about after tapping it
  * @param onPlace gets the latitude and longitude of every tap while a route is being chosen, instead of [onTap]
  */
 @Composable
 fun SensingMap(
     state: SensingState,
+    compass: StateFlow<CompassReading?>,
     crossings: List<Crossing>,
     asked: Crossing?,
     onTap: (MapTap) -> Unit,
@@ -98,6 +108,7 @@ fun SensingMap(
     val fix = state.fix
     val stale = isStale(fix)
     var following by remember { mutableStateOf(true) }
+    var headingUp by rememberSaveable { mutableStateOf(false) }
     var legendOpen by remember { mutableStateOf(false) }
     val touching = remember { AtomicBoolean() }
 
@@ -150,12 +161,36 @@ fun SensingMap(
     }
 
     val highlights = state.highlights(asked)
-    LaunchedEffect(fix, state.heading, stale, highlights) {
+    LaunchedEffect(fix, stale, highlights) {
         live.fix = fix
-        live.heading = state.heading
         live.stale = stale
         live.highlights = highlights
         mapView.invalidate()
+    }
+
+    // The compass changes many times a second, so it goes straight to the map rather than through a recomposition.
+    val sensed by rememberUpdatedState(state.heading)
+    val declination by rememberUpdatedState(
+        remember(fix?.latitude?.toInt(), fix?.longitude?.toInt()) { fix?.declination() ?: 0f }
+    )
+    // Choosing a route is easier with the north up, and the map must not turn while the user looks around.
+    val turning by rememberUpdatedState(headingUp && !route.choosing)
+    val held by rememberUpdatedState(!following && headingUp && !route.choosing)
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(TURN_STEP_MS)
+            val heading = shownHeading(sensed, compass.value, declination)
+            val before = live.heading
+            val moved = heading?.source != before?.source ||
+                heading != null && before != null && angleBetween(heading.degrees, before.degrees) >= 1
+            if (moved) live.heading = heading
+
+            val shown = normalizeDegrees(-mapView.mapOrientation.toDouble())
+            val target = if (turning) live.heading?.degrees ?: shown else 0.0
+            val turn = !held && !touching.get() && angleBetween(shown, target) >= 0.5
+            if (turn) mapView.setMapOrientation(-turnTowards(shown, target, TURN_STEP_MS).toFloat(), false)
+            if (moved || turn) mapView.invalidate()
+        }
     }
 
     LaunchedEffect(route, crossings) {
@@ -202,16 +237,32 @@ fun SensingMap(
                 .align(Alignment.TopStart)
                 .padding(8.dp)
         )
-        if (!following) {
-            SmallFloatingActionButton(
-                onClick = {
-                    appliedZoom = null
-                    following = true
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(8.dp)
-            ) { Icon(Icons.Rounded.MyLocation, contentDescription = "Recentrer sur ma position") }
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(8.dp)
+        ) {
+            if (!route.choosing) {
+                SmallFloatingActionButton(
+                    onClick = { headingUp = !headingUp },
+                    containerColor = if (headingUp) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Icon(
+                        Icons.Rounded.Explore,
+                        contentDescription = if (headingUp) "Remettre le nord en haut"
+                        else "Tourner la carte selon ma direction"
+                    )
+                }
+            }
+            if (!following) {
+                SmallFloatingActionButton(
+                    onClick = {
+                        appliedZoom = null
+                        following = true
+                    }
+                ) { Icon(Icons.Rounded.MyLocation, contentDescription = "Recentrer sur ma position") }
+            }
         }
     }
 }
@@ -223,6 +274,9 @@ private val Tier.zoom: Double
         Tier.NEAR, Tier.STATIONARY -> 17.0
         Tier.FAR -> 16.0
     }
+
+private fun Fix.declination(): Float =
+    GeomagneticField(latitude.toFloat(), longitude.toFloat(), 0f, System.currentTimeMillis()).declination
 
 /** True once [fix] is too old to be where the user is now. */
 @Composable
@@ -303,7 +357,7 @@ private class LiveOverlay(
         highlights.forEach { drawHighlight(canvas, projection, it) }
         fix?.let { drawUser(canvas, projection, it) }
         // Last, so the user's dot never hides a number they have to read.
-        highlights.forEach { drawLabel(canvas, projection, it) }
+        canvas.upright(projection) { highlights.forEach { drawLabel(canvas, projection, it) } }
     }
 
     private fun drawHighlight(canvas: Canvas, projection: Projection, highlight: Highlight) {
@@ -320,7 +374,8 @@ private class LiveOverlay(
 
     private fun drawLabel(canvas: Canvas, projection: Projection, highlight: Highlight) {
         val label = highlight.label ?: return
-        val (a, b) = projection.ends(highlight.crossing)
+        val a = projection.onScreen(GeoPoint(highlight.crossing.latA, highlight.crossing.lonA))
+        val b = projection.onScreen(GeoPoint(highlight.crossing.latB, highlight.crossing.lonB))
         val x = (a.x + b.x) / 2f
         val y = (a.y + b.y) / 2f
         disc(canvas, x, y, 11 * density, highlight.color)

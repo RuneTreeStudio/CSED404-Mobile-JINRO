@@ -178,6 +178,7 @@ private fun SessionScreen(state: SensingState, viewModel: TrafficLightViewModel,
         Box(Modifier.weight(1f)) {
             SensingMap(
                 state = state,
+                compass = viewModel.compass,
                 crossings = crossings,
                 asked = asked,
                 onTap = { tap ->

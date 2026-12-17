@@ -1,0 +1,29 @@
+package com.mobilecomputing.manual_data_logger.ui
+
+import com.mobilecomputing.manual_data_logger.data.sensor.CompassReading
+import com.mobilecomputing.manual_data_logger.sensing.Heading
+import com.mobilecomputing.manual_data_logger.sensing.HeadingSource
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class MapHeadingTest {
+    private val flat = CompassReading(magneticHeading = 5f, tilt = 20f)
+
+    @Test
+    fun shownHeading_followsTheCompass_unlessGpsKnowsBetter() {
+        val course = Heading(90.0, 20.0, HeadingSource.COURSE)
+        val approach = Heading(90.0, 60.0, HeadingSource.APPROACH)
+        assertEquals(course, shownHeading(course, flat, -9f))
+        assertEquals(356.0, shownHeading(approach, flat, -9f)!!.degrees, 0.01)
+        assertEquals(356.0, shownHeading(null, flat, -9f)!!.degrees, 0.01)
+        assertEquals("held upright", approach, shownHeading(approach, flat.copy(tilt = 80f), -9f))
+        assertEquals(null, shownHeading(null, null, -9f))
+    }
+
+    @Test
+    fun turnTowards_takesTheShorterSide() {
+        assertEquals(10.0, turnTowards(350.0, 30.0, 173), 0.1) // half of the turn
+        assertEquals(10.0, turnTowards(30.0, 350.0, 173), 0.1)
+        assertEquals(10.0, turnTowards(350.0, 10.0, 5_000), 0.1)
+    }
+}
