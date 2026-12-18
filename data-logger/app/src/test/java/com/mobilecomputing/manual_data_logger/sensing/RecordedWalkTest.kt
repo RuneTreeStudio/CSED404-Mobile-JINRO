@@ -15,7 +15,7 @@ import java.time.ZoneId
  * Recordings are location traces, so they stay out of the repo: set `JINRO_SESSION` to the path of
  * a session CSV. Skipped without it. Pass `--rerun` too, since Gradle does not notice it changing.
  * Crossings whose signal was confirmed in the app are not marked in the map data; list their ids in
- * `JINRO_CONFIRMED`, separated by commas.
+ * `JINRO_CONFIRMED`, separated by commas. Set `JINRO_MODES` to also print each change of what the session is about.
  *
  * Recordings without `screen` rows are older than the pocket detection, and replayed as in the hand.
  * Those without the gyroscope only have GPS to follow the user when the phone is in the hand.
@@ -38,6 +38,8 @@ class RecordedWalkTest {
         val crossings = pohangCrossings().map {
             if (it.id in confirmed) it.copy(signal = SignalStatus.CONFIRMED) else it
         }
+        val printModes = !System.getenv("JINRO_MODES").isNullOrBlank()
+        var lastMode = ""
         val crossed = mutableListOf<Crossed>()
         val engine = SensingEngine { crossed += it }.apply {
             setCrossings(crossings)
@@ -68,7 +70,22 @@ class RecordedWalkTest {
                         courseAccuracy = row[8].toFloatOrNull()
                     ),
                     nowMs = row[2].toLong() - wallOffset
-                )
+                ).let { state ->
+                    val mode = when (val m = state.mode) {
+                        is Mode.Detecting -> when (val match = m.match) {
+                            is Match.Matched -> "at ${match.candidate.crossing.id}"
+                            is Match.Ambiguous -> "ambiguous"
+                            Match.None -> "near"
+                        }
+                        is Mode.Predicting -> "heading to ${m.crossing.id}"
+                        else -> m::class.simpleName.orEmpty()
+                    }
+                    if (printModes && mode != lastMode) {
+                        val at = Instant.ofEpochMilli(row[2].toLong() - phoneFast).atZone(ZoneId.of("Asia/Seoul"))
+                        println("REPLAY MODE %tT %s".format(at, mode))
+                    }
+                    lastMode = mode
+                }
             }
         }
 

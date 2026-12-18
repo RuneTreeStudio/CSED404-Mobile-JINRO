@@ -2,7 +2,9 @@ package com.mobilecomputing.manual_data_logger.sensing
 
 import com.mobilecomputing.manual_data_logger.data.db.Crossing
 import com.mobilecomputing.manual_data_logger.data.db.CrossingDirection
+import com.mobilecomputing.manual_data_logger.geo.Vec
 import com.mobilecomputing.manual_data_logger.geo.angleBetween
+import com.mobilecomputing.manual_data_logger.geo.directedFrom
 import com.mobilecomputing.manual_data_logger.geo.axis
 import com.mobilecomputing.manual_data_logger.geo.distanceFrom
 import com.mobilecomputing.manual_data_logger.geo.offsetMetres
@@ -29,6 +31,7 @@ class SensingEngine(private val onCrossed: (Crossed) -> Unit) {
     private var signalled = emptyList<Crossing>()
     private var unsignalled = emptyList<Crossing>()
     private var pin: Pin? = null
+    private var walked: Candidate? = null // the crossing last matched, kept while the user walks across it
     private var lastFix: Fix? = null
     private var inferredGreens = 0
     private var lastMs = 0L
@@ -99,7 +102,8 @@ class SensingEngine(private val onCrossed: (Crossed) -> Unit) {
             .minByOrNull { it.distanceMetres }
         val tier = polling.update(nowMs, fix, nearest?.distanceMetres, currentMotion, motion.sinceMs)
 
-        val match = pinnedMatch(fix) ?: CrossingMatcher.match(fix, heading, signalled)
+        val match = pinnedMatch(fix) ?: walkedMatch(fix) ?: CrossingMatcher.match(fix, heading, signalled)
+        walked = (match as? Match.Matched)?.candidate ?: walked?.takeIf { isOn(it, fix) }
         val riding = vehicle.inVehicle(fix.elapsedMs)
         val modeOnFoot = modes.update(
             nowMs, fix, heading, currentMotion, motion.sinceMs,
@@ -165,6 +169,30 @@ class SensingEngine(private val onCrossed: (Crossed) -> Unit) {
             inferredGreens++
             onCrossed(crossed)
         }
+    }
+
+    /**
+     * The crossing the user is walking across. The matcher only knows a crossing from its kerb, so halfway across a
+     * wide road it loses it, and the session would look ahead to the next one while the user is still on this one.
+     */
+    private fun walkedMatch(fix: Fix): Match? {
+        val candidate = walked?.takeIf { isOn(it, fix) } ?: return null
+        return Match.Matched(candidate)
+    }
+
+    /** Past the first steps from the near kerb, and not yet past the far one. */
+    private fun isOn(candidate: Candidate, fix: Fix): Boolean {
+        if (signalled.none { it.id == candidate.crossing.id }) return false
+        val axis = candidate.crossing.axis(candidate.direction)
+        val nearKerb = candidate.crossing.directedFrom(fix.latitude, fix.longitude)
+            .first { it.direction == candidate.direction }.near
+        val fromKerb = Vec(-nearKerb.x, -nearKerb.y)
+        val length = axis.length
+        if (length == 0.0) return false
+        val along = (fromKerb dot axis) / length
+        val aside = abs(fromKerb.x * axis.y - fromKerb.y * axis.x) / length
+        return along in SensingConfig.ON_CROSSING_FROM_M..length + SensingConfig.ON_CROSSING_FROM_M &&
+            aside <= maxOf(SensingConfig.ON_CROSSING_ASIDE_M, fix.accuracy.toDouble())
     }
 
     private fun pinnedMatch(fix: Fix): Match? {

@@ -145,6 +145,8 @@ nothing in the walk shows it.
 - **Tapped and inferred states are stored separately** and labelled, so estimates never pass for
   observations. Taps win: green tapped during the wait cancels the inferred red → green change, and red
   tapped while crossing marks the inferred green as contradicted.
+- **The crossing being walked stays selected** until the far kerb, even across a wide road where its near kerb is
+  soon too far to be matched.
 - **Nothing is inferred in a vehicle.** A bus stopping at a red light then setting off looks like someone who
   waited, so a wait is ignored when GPS saw more than 7 m/s from a minute before it to 20 s after, or more than 2.5 m/s without
   steps as it ended. Above 7 m/s the app shows "En véhicule".
