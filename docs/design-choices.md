@@ -36,7 +36,7 @@ that link them, on [the cloud](#between-the-phone-and-the-cloud) and [privacy](#
 
 ## 3. Planning a running route
 
-3.1 is built, and the start of 3.2: following the route, and planning again when the runner leaves it. Both are in the app, but the
+3.1 is built, and the start of 3.2: following the route, planning again when the runner leaves it, and using their real pace. Both are in the app, but the
 gains were only measured in simulation. The rest is planned. [Route planning](route-planning.md) explains it in
 detail, with the formulas.
 
@@ -100,6 +100,8 @@ Following the route:
 | **Look for the runner near their last place on the route** | The closest point of the whole route | A loop can use the same street twice | A shortcut to much later on the route is seen as leaving it |
 | **Plan again after 8 s at more than 35 m**, plus the accuracy of GPS | At the first position away from the route | Streets are drawn by their middle, and GPS jumps between buildings | A wrong turn is noticed 8 s late or more |
 | **Start from the street where the runner is, and avoid turning them round** for less than 20 s | The nearest junction, maybe behind them | Nobody likes to turn back for a few seconds | These values are guesses, to be tuned on real runs |
+| **Measure the real pace from GPS speeds while moving**: the median over 2 min, without the stops | The chosen pace, or the distance over the time | The waits depend on when each light is reached. Stops at lights would make the pace look slow, and the planner counts them apart | Needs 8 fixes on the move first, so the chosen pace is used for the first minute or so |
+| **Plan again when the pace is more than 10% off** the one planned with, at most once a minute | Never, or at each change | 5% off already costs 27 s of waiting in the simulation, but a route must not change all the time | A runner who keeps changing speed gets a new route each minute |
 | **Update the waits, but keep the route**, while the runner follows it | A new route at each position | A route that keeps changing cannot be followed | A better one that appears on the way is not proposed yet |
 
 The map of the *Suivi* tab can also turn, so that what is ahead is at the top:
