@@ -15,6 +15,9 @@ object SensingConfig {
 
     // Matching
     const val MATCH_RADIUS_M = 30.0
+    // On the crossing itself, past what the kerb match covers, it is kept until the far kerb.
+    const val ON_CROSSING_FROM_M = 3.0
+    const val ON_CROSSING_ASIDE_M = 5.0 // or the fix's accuracy, if worse
     const val KERB_OFFSET_SIGMA_M = 3.0 // standing back from the kerb, plus map error
     const val COURSE_SIGMA_DEG = 20.0
     const val COMPASS_SIGMA_DEG = 25.0

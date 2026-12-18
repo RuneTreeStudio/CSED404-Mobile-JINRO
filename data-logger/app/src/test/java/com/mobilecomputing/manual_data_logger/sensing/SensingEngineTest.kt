@@ -39,6 +39,25 @@ class SensingEngineTest {
 
     /** Seen on a real walk: GPS kept the user at the kerb as they set off, then caught up. */
     @Test
+    fun acrossAWideRoad_theCrossingIsKeptUntilTheFarKerb() {
+        // 31 m across, as on the video of 18 December, with the next crossing ahead after it.
+        val wide = crossing("wide", Vec(0.0, 0.0), Vec(0.0, 31.0))
+        val next = crossing("next", Vec(0.0, 75.0), Vec(0.0, 90.0))
+        val kept = seeds.count { seed ->
+            val walker = Walker(listOf(wide, next), Vec(0.0, -40.0), seed, noiseMetres = 1.0)
+            walker.walkTo(Vec(0.0, -2.0))
+            walker.wait(30)
+            walker.walkTo(Vec(0.0, 8.0))
+            val onIt = walker.modes.size
+            walker.walkTo(Vec(0.0, 28.0))
+            val modes = walker.modes.drop(onIt)
+            val onWide = modes.count { ((it as? Mode.Detecting)?.match as? Match.Matched)?.candidate?.crossing?.id == "wide" }
+            onWide >= modes.size * 0.9
+        }
+        assertTrue("kept $kept", kept >= seeds.count() * 0.9)
+    }
+
+    @Test
     fun gpsLaggingAtTheSetOff_stillInfersTheCrossing() {
         val road = crossing("road", Vec(0.0, 0.0), Vec(0.0, 22.0))
         val found = seeds.count { seed ->
