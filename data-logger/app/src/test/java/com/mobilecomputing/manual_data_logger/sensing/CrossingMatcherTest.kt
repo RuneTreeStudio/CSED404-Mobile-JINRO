@@ -1,6 +1,7 @@
 package com.mobilecomputing.manual_data_logger.sensing
 
 import com.mobilecomputing.manual_data_logger.data.db.CrossingDirection
+import com.mobilecomputing.manual_data_logger.data.db.SignalStatus
 import com.mobilecomputing.manual_data_logger.geo.Vec
 import com.mobilecomputing.manual_data_logger.geo.destination
 import com.mobilecomputing.manual_data_logger.geo.directedFrom
@@ -45,6 +46,17 @@ class CrossingMatcherTest {
             CrossingDirection.B_TO_A,
             matched(CrossingMatcher.match(fix(0.0, 18.0), compass(180.0), listOf(north))).direction
         )
+    }
+
+    @Test
+    fun probableLight_losesToASureOneAsCloseButIsMatchedAlone() {
+        // Two parallel crossings at the same distance: only one is known to have a light.
+        val probable = crossing("probable", Vec(5.0, 2.0), Vec(5.0, 16.0), SignalStatus.NEAR)
+        assertEquals(
+            "north",
+            matched(CrossingMatcher.match(fix(2.5, 0.0), compass(0.0), listOf(north, probable))).crossing.id
+        )
+        assertEquals("probable", matched(CrossingMatcher.match(fix(5.0, 0.0), compass(0.0), listOf(probable))).crossing.id)
     }
 
     @Test

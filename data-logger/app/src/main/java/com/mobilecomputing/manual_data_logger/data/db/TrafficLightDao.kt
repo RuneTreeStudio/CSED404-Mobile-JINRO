@@ -42,6 +42,9 @@ interface TrafficLightDao {
     @Insert
     suspend fun insertLight(light: TrafficLight): Long
 
+    @Query("SELECT COUNT(*) FROM traffic_light_points WHERE crossingId = :crossingId")
+    suspend fun countPointsAt(crossingId: String): Int
+
     @Query("SELECT id FROM traffic_lights WHERE crossingId = :crossingId")
     suspend fun getLightNumber(crossingId: String): Long?
 

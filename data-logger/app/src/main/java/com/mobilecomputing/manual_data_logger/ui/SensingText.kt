@@ -52,7 +52,7 @@ fun SensingState.detail(lightNumbers: Map<String, Long>): String? {
     }
 }
 
-private fun formatEta(seconds: Double): String {
+fun formatEta(seconds: Double): String {
     val total = seconds.roundToInt()
     return if (total < 60) "$total s" else "${total / 60} min ${total % 60} s"
 }

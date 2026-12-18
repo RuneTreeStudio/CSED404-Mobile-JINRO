@@ -1,0 +1,137 @@
+package com.mobilecomputing.manual_data_logger.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private const val PACE_STEP_S = 15
+
+/** Under the map while the user chooses a route, in place of the panel to record lights. */
+@Composable
+fun RoutePanel(state: RouteState, viewModel: RouteViewModel) {
+    // Changing one's mind about a run under way must not lose it.
+    BackHandler { if (state.running && state.route != null) viewModel.leaveNow() else viewModel.clear() }
+
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 8.dp) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Summary(state)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FilterChip(
+                    selected = state.loop,
+                    onClick = { viewModel.setLoop(!state.loop) },
+                    label = { Text("Revenir au départ") }
+                )
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = { viewModel.changePace(-PACE_STEP_S) }) {
+                    Icon(Icons.Rounded.Remove, contentDescription = "Plus vite")
+                }
+                Text(formatPace(state.secondsPerKm))
+                IconButton(onClick = { viewModel.changePace(PACE_STEP_S) }) {
+                    Icon(Icons.Rounded.Add, contentDescription = "Moins vite")
+                }
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = viewModel::clear) {
+                    Text(if (state.points.isEmpty()) "Annuler" else "Effacer")
+                }
+                TextButton(onClick = viewModel::removeLastPoint, enabled = state.points.isNotEmpty()) {
+                    Text("Retirer le point")
+                }
+                Spacer(Modifier.weight(1f))
+                Button(onClick = viewModel::leaveNow, enabled = state.route != null && !state.busy) { Text("Partir") }
+            }
+        }
+    }
+}
+
+/** Above the panel to record lights, while the user runs along a route. */
+@Composable
+fun RouteProgressBar(state: RouteState, onClose: () -> Unit) {
+    val title = state.progressTitle() ?: return
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                state.progressDetail()?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            if (state.progress?.hasArrived == true) TextButton(onClick = onClose) { Text("Terminer") }
+        }
+    }
+}
+
+/** Always three lines high, so the map above does not move under the finger. */
+@Composable
+private fun Summary(state: RouteState) {
+    val route = state.route
+    val (title, detail, note) = when {
+        state.problem != null -> Triple("Pas de parcours", state.problem, "")
+        route != null -> Triple(
+            route.summary(),
+            route.lightsDetail(),
+            "Pour un départ à ${clock(state.departureMs)}, recalculé quand vous partez"
+        )
+        state.busy -> Triple("Calcul du parcours…", "", "")
+        else -> Triple(
+            "Où voulez-vous courir ?",
+            "Touchez la carte pour placer l'arrivée.",
+            "Touchez encore pour passer par d'autres points."
+        )
+    }
+    Text(
+        title,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
+    for (line in listOf(detail, note)) {
+        Text(
+            line,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (state.problem != null) MaterialTheme.colorScheme.error
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+private fun clock(epochMs: Long) = SimpleDateFormat("HH:mm", Locale.FRANCE).format(Date(epochMs))

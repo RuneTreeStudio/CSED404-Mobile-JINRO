@@ -1,0 +1,227 @@
+package com.mobilecomputing.manual_data_logger.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.mobilecomputing.manual_data_logger.data.cloud.CycleDownload
+import com.mobilecomputing.manual_data_logger.data.location.GpsClock
+import com.mobilecomputing.manual_data_logger.routing.Ahead
+import com.mobilecomputing.manual_data_logger.routing.CycleWaits
+import com.mobilecomputing.manual_data_logger.routing.GeoPoint
+import com.mobilecomputing.manual_data_logger.routing.LightWaits
+import com.mobilecomputing.manual_data_logger.routing.Route
+import com.mobilecomputing.manual_data_logger.routing.RouteFollower
+import com.mobilecomputing.manual_data_logger.routing.RunPlan
+import com.mobilecomputing.manual_data_logger.routing.RunPlanner
+import com.mobilecomputing.manual_data_logger.routing.RunRequest
+import com.mobilecomputing.manual_data_logger.routing.StreetGraph
+import com.mobilecomputing.manual_data_logger.sensing.Fix
+import com.mobilecomputing.manual_data_logger.sensing.SensingSession
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * @property choosing true while the user places points on the map
+ * @property running true from the departure, until the route is erased
+ * @property points to go through, in order
+ * @property passed how many of them the runner went through
+ * @property route for a departure at [departureMs]. Null until it is worked out, or if it cannot be.
+ * @property progress null before the departure
+ * @property replanned true for a moment after the runner left the route and got another one
+ * @property problem why there is no route
+ */
+data class RouteState(
+    val choosing: Boolean = false,
+    val running: Boolean = false,
+    val points: List<GeoPoint> = emptyList(),
+    val passed: Int = 0,
+    val loop: Boolean = false,
+    val secondsPerKm: Int = 360,
+    val route: Route? = null,
+    val departureMs: Long = 0,
+    val progress: RouteProgress? = null,
+    val replanned: Boolean = false,
+    val busy: Boolean = false,
+    val problem: String? = null
+) {
+    val speed: Double get() = 1000.0 / secondsPerKm
+}
+
+/** @property metres from the start of the route */
+class RouteProgress(val metres: Double, val ahead: Ahead, val isOff: Boolean, val hasArrived: Boolean)
+
+/** The route that the user is choosing, or following. Everything is worked out on the phone. */
+class RouteViewModel(application: Application) : AndroidViewModel(application) {
+    private val _state = MutableStateFlow(RouteState())
+    val state: StateFlow<RouteState> = _state.asStateFlow()
+
+    private var planner: Deferred<RunPlanner>? = null
+    private var planning: Job? = null
+    private var notice: Job? = null
+
+    private var waits: LightWaits = CycleWaits(emptyList())
+    private var follower: RouteFollower? = null
+    private var reached = emptyList<Double>() // how far along the route each point still to reach is
+    private var home: GeoPoint? = null // where a loop ends
+
+    init {
+        viewModelScope.launch {
+            SensingSession.state.map { it.fix }.distinctUntilChanged().collect { fix -> fix?.let(::follow) }
+        }
+    }
+
+    /** To choose a first route, or to change the one being followed. The points already reached are dropped. */
+    fun choose() {
+        if (_state.value.progress?.hasArrived == true) clear()
+        follower = null
+        change {
+            it.copy(choosing = true, points = it.points.drop(it.passed), passed = 0, progress = null, replanned = false)
+        }
+    }
+
+    fun addPoint(latitude: Double, longitude: Double) =
+        change { it.copy(points = it.points + GeoPoint(latitude, longitude)) }
+
+    fun removeLastPoint() = change { it.copy(points = it.points.dropLast(1)) }
+
+    fun setLoop(loop: Boolean) = change { it.copy(loop = loop) }
+
+    fun changePace(bySeconds: Int) =
+        change { it.copy(secondsPerKm = (it.secondsPerKm + bySeconds).coerceIn(PACES)) }
+
+    /** Plans again, since the waits depend on the moment of the departure, and the user may have moved. */
+    fun leaveNow() = change { it.copy(choosing = false) }
+
+    /** Forgets the route, but not the pace. */
+    fun clear() {
+        planning?.cancel()
+        follower = null
+        home = null
+        _state.update { RouteState(secondsPerKm = it.secondsPerKm) }
+    }
+
+    private fun change(edit: (RouteState) -> RouteState) {
+        planning?.cancel()
+        _state.update { edit(it).copy(busy = false, problem = null) }
+        val asked = _state.value
+        val goingHome = asked.running && asked.loop // even with no other point left
+        if (asked.points.isEmpty() && !goingHome) {
+            _state.update { it.copy(route = null) }
+            return
+        }
+        val fix = SensingSession.state.value.fix ?: return fail("Votre position n'est pas encore connue.")
+        if (!asked.running) home = fix.place // a loop changed on the way still ends where it started
+        plan(RunRequest(fix.place, stops(asked)), asked) { plan, departureMs ->
+            when (plan) {
+                is RunPlan.Found -> {
+                    show(plan, departureMs)
+                    if (!asked.choosing) {
+                        _state.update { it.copy(running = true) }
+                        startFollowing(plan)
+                    }
+                }
+                RunPlan.OffTheMap -> fail("Un des points, ou vous, êtes trop loin des rues connues.")
+                RunPlan.NoWay -> fail("Aucun chemin trouvé jusqu'à ce point.")
+            }
+        }
+    }
+
+    /** The places still to go through. */
+    private fun stops(state: RouteState): List<GeoPoint> =
+        state.points.drop(state.passed) + if (state.loop) listOfNotNull(home) else emptyList()
+
+    private fun plan(request: RunRequest, asked: RouteState, onDone: (RunPlan, Long) -> Unit) {
+        _state.update { it.copy(busy = true) }
+        planning = viewModelScope.launch {
+            val planner = planner()
+            waits = CycleWaits(CycleDownload.get(getApplication()).cycles.first().orEmpty().values.toList())
+            val departureMs = GpsClock.nowMs()
+            val plan = withContext(Dispatchers.Default) { planner.plan(request, departureMs, asked.speed, waits) }
+            _state.update { it.copy(busy = false) }
+            onDone(plan, departureMs)
+        }
+    }
+
+    private fun show(plan: RunPlan.Found, departureMs: Long) =
+        _state.update { it.copy(route = plan.route, departureMs = departureMs) }
+
+    /** Back to choosing, where the problem is shown. */
+    private fun fail(problem: String) =
+        _state.update { it.copy(choosing = true, route = null, busy = false, problem = problem) }
+
+    private fun startFollowing(plan: RunPlan.Found) {
+        follower = RouteFollower(plan.route)
+        reached = plan.reached
+        SensingSession.state.value.fix?.let(::follow)
+    }
+
+    private fun follow(fix: Fix) {
+        val follower = follower ?: return
+        if (_state.value.progress?.hasArrived == true) return
+        val before = follower.metres
+        follower.onPosition(fix.elapsedMs, fix.place, fix.accuracy.toDouble())
+        val justReached = reached.count { it > before && it <= follower.metres }
+        _state.update {
+            it.copy(
+                passed = (it.passed + justReached).coerceAtMost(it.points.size),
+                progress = RouteProgress(
+                    metres = follower.metres,
+                    ahead = follower.ahead(GpsClock.nowMs(), it.speed, waits),
+                    isOff = follower.isOff,
+                    hasArrived = follower.hasArrived
+                )
+            )
+        }
+        if (follower.isOff && !_state.value.busy) replan(fix, follower)
+    }
+
+    /** From where the runner is now, through the points still to reach. Until it works, the old route stays. */
+    private fun replan(fix: Fix, old: RouteFollower) {
+        val state = _state.value
+        val request = RunRequest(
+            start = fix.place,
+            points = stops(state).ifEmpty { listOf(old.route.line.last()) },
+            course = fix.course?.toDouble()?.takeIf { (fix.speed ?: 0f) >= MIN_SPEED_FOR_COURSE }
+        )
+        plan(request, state) { plan, departureMs ->
+            if (plan !is RunPlan.Found) return@plan // tried again at the next position
+            show(plan, departureMs)
+            startFollowing(plan)
+            notice?.cancel()
+            notice = viewModelScope.launch {
+                _state.update { it.copy(replanned = true) }
+                delay(NOTICE_MS)
+                _state.update { it.copy(replanned = false) }
+            }
+        }
+    }
+
+    private val Fix.place get() = GeoPoint(latitude, longitude)
+
+    /** The streets take a moment to read, so only once, and only if the user wants a route. */
+    private suspend fun planner(): RunPlanner {
+        val loading = planner ?: viewModelScope.async(Dispatchers.Default) {
+            getApplication<Application>().assets.open("pohang_streets.tsv").bufferedReader()
+                .useLines { RunPlanner(StreetGraph.parseTsv(it)) }
+        }.also { planner = it }
+        return loading.await()
+    }
+
+    private companion object {
+        val PACES = 180..900 // seconds per km, from a fast runner to a slow walker
+        const val MIN_SPEED_FOR_COURSE = 1f // m/s: slower, GPS does not know the direction
+        const val NOTICE_MS = 8_000L
+    }
+}

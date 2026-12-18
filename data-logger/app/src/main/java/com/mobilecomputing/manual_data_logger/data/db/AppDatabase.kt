@@ -18,9 +18,10 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun crossingDao(): CrossingDao
 
     /** Saves or updates an observation. Returns the number of its light, if it has one. */
-    suspend fun savePoint(point: TrafficLightPoint): Long? = withTransaction {
-        trafficLightDao().insertPoint(point)
-        point.crossingId?.let {
+    /** Returns its id, and the number of its light if it has a crossing. */
+    suspend fun savePoint(point: TrafficLightPoint): Pair<Long, Long?> = withTransaction {
+        val id = trafficLightDao().insertPoint(point)
+        id to point.crossingId?.let {
             crossingDao().setSignal(it, SignalStatus.CONFIRMED)
             lightNumber(it)
         }

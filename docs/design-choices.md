@@ -17,6 +17,10 @@ that link them, on [the cloud](#between-the-phone-and-the-cloud) and [privacy](#
 | **Sample according to the distance** to the nearest light: GPS every 1 s to 30 s | GPS every second all the time | Saves battery away from crossings. The saving itself was not measured | More states to handle |
 | **GPS only** for positions | Android's low-power positioning and geofences | These need internet access, or react too late and within about 100 m, too coarse to tell crossings apart | Less accurate between tall buildings, where the steps take over |
 | **Ask when several crossings fit** | Picking the likeliest | A log at the wrong light would corrupt its cycle | Interrupts the user now and then |
+| **One screen: the map, with a sheet for each tab** of the bottom bar | Separate tabs for tracking, the list and the map | Every light, state and route is about a place, so it is shown on the map with its details under it. The map shrinks above the sheet rather than going under it | The list has half the screen unless pulled up |
+| **A probable light counts for a quarter** of a sure one when matching | Treating it like a sure one | Around a junction the small crossings often have no light, yet a signal stands within 35 m. Alone, a probable crossing is still matched | A probable one that does have a light loses to a sure one as close. The user can still tap it |
+| **Show where a tap went, blinking, and let the user change it** after the tap | Making them choose before Red or Green | The moment of the colour change matters more: it is kept, and only its crossing changes | A wrong crossing stays if the user does not look within 10 s. The log can still fix it |
+| **Let the user draw a missing crossing** from their position and heading, then drag its ends | Only the 14 m straight ahead guessed so far | The compass can be 20° off and crossings vary in length | One more screen to learn |
 | **Date everything with GPS time** | The phone's clock | That clock was 2.7 s fast on two walks, and the logs of several phones need one common time | Without any GPS fix, the phone's clock is used. The cloud refuses logs more than 30 s off |
 
 ## 2. Estimating the cycle of a light
@@ -30,7 +34,8 @@ that link them, on [the cloud](#between-the-phone-and-the-cloud) and [privacy](#
 
 ## 3. Planning a running route
 
-Only 3.1 is built, and only tested in simulation. The rest is planned. [Route planning](route-planning.md) explains it in
+3.1 is built, and the start of 3.2: following the route, and planning again when the runner leaves it. Both are in the app, but the
+gains were only measured in simulation. The rest is planned. [Route planning](route-planning.md) explains it in
 detail, with the formulas.
 
 ### What it has to do
@@ -75,6 +80,33 @@ towards a path, were preferred to a voice, with as many errors.
 | **Short sounds or vibrations, only when needed** | A voice at every turn | Voice and maps disturb the run [3] | They are easier to miss |
 | **One side of the street at a time**: changing side means crossing | Following the middle of the streets | Otherwise a route could go straight over a large road without meeting its light | Three times more places to look at, still 6 ms a route on a computer |
 | **Test in simulation first**, on the real streets of Pohang with made-up lights | Waiting for enough measured lights | The true waits are known, so the gain can be measured | Does not prove anything about real lights |
+
+The screen, in the *Suivi* tab:
+
+| Choice | Instead of | Why | Limit |
+| --- | --- | --- | --- |
+| **Tap the map** to place the arrival and the points to go through | Searching places by name | Works offline, sends nothing, and suits loops | One has to find the place on the map |
+| **In the tracking tab** | A tab of its own | The map and the position are already there, and lights are still recorded during the run | Two uses on one screen: while choosing, taps place points instead of picking crossings |
+| **Plan again when leaving** | Keeping the route that was shown | The waits hold for one departure time only | The route can change when one leaves |
+| **Show "?"** at a light whose cycle is not known | The average wait that is counted | An average must not look like a forecast | |
+| **Plan a loop one part after the other** | The best loop as a whole | Simple and fast | A part does not know what comes next |
+
+Following the route:
+
+| Choice | Instead of | Why | Limit |
+| --- | --- | --- | --- |
+| **Look for the runner near their last place on the route** | The closest point of the whole route | A loop can use the same street twice | A shortcut to much later on the route is seen as leaving it |
+| **Plan again after 8 s at more than 35 m**, plus the accuracy of GPS | At the first position away from the route | Streets are drawn by their middle, and GPS jumps between buildings | A wrong turn is noticed 8 s late or more |
+| **Start from the street where the runner is, and avoid turning them round** for less than 20 s | The nearest junction, maybe behind them | Nobody likes to turn back for a few seconds | These values are guesses, to be tuned on real runs |
+| **Update the waits, but keep the route**, while the runner follows it | A new route at each position | A route that keeps changing cannot be followed | A better one that appears on the way is not proposed yet |
+
+The map of the *Suivi* tab can also turn, so that what is ahead is at the top:
+
+| Choice | Instead of | Why | Limit |
+| --- | --- | --- | --- |
+| **GPS while moving, the compass when stopped** | Only one of them | GPS does not know where someone standing still is facing; a compass can be wrong near metal or cars | While walking, the map follows the walk, not where the phone points |
+| **The compass of the screen**, read 30 times a second | The one that detects crossings, read once a second and only near lights | The direction is there before setting off, wherever the user is, and the detection does not change | Used for the map only |
+| **A button, with the north up at first** | Always turning | Names are part of the images of the map, so they turn with it | Names can be upside down |
 
 ### What the simulation shows
 
@@ -139,12 +171,8 @@ and runners may already avoid lights rather than take the shortest route.
 
   Real lights would need more. The estimation would hardly change. The work is in the map: adding the crossings of the
   city, from OpenStreetMap, to the app and to the cloud. Lights that adapt to traffic would never settle.
-- **A better direction while looking at the map**, above all before setting off, when one does not know which way to go. GPS
-  already runs every second while the map is visible, and cannot tell where a person standing still is facing: the compass
-  can. But it is off beyond about 150 m of a light and after 2 minutes without moving, and only read once a second. It would be
-  on whenever the map is visible, and read 5 to 10 times a second, then go back to saving battery once the phone is put
-  away. The visible map is enough to know that someone is looking, without the accelerometer. A compass can be wrong near metal
-  or cars, so the map would still show a wide cone, and GPS would take over once the user moves.
+- **An inclined map**, seen from behind the runner. The map library (osmdroid) only shows flat images. It takes another one, such as
+  MapLibre, where street names also stay upright when the map turns, but both maps of the app would have to be rewritten.
 - **Counting slopes in the routes**, to avoid climbs, or to look for some when training. They also change the time of arrival at the
   lights: a climb that slows the runner down by 10% makes them 11 s late at a light 300 m away. Free elevation models (SRTM or
   Copernicus) would give one height per junction, prepared beforehand on a computer, under 0.1 MB in the app. Each street would

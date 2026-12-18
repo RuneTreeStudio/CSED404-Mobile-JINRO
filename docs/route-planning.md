@@ -4,8 +4,9 @@ This page explains part 3 of the project in detail: the model, the formulas, the
 what was not. The [README](../README.md#part-3-plan-a-running-route) gives the short version, and
 [Design choices](design-choices.md#3-planning-a-running-route) the main decisions.
 
-**What exists today:** step 3.1, which finds a route from A to B before the run. It was tested in simulation only, and no screen
-of the app uses it yet. Steps 3.2 (adapt) and 3.3 (guide) are not built.
+**What exists today:** step 3.1, which finds a route before the run, through points chosen on the map. It is in the *Suivi* tab of the
+app. Its gains were measured in simulation only, not on real runs. Step 3.2 (adapt) is started: the app follows
+the runner along the route and plans again if they leave it. Step 3.3 (guide) is not built.
 
 1. [In short](#1-in-short)
 2. [What counts in a route, and what does not](#2-what-counts-in-a-route-and-what-does-not)
@@ -254,6 +255,11 @@ classDiagram
     StreetGraph --> Street
     Street --> CrossingRule
     Street --> StreetKind
+    RouteViewModel --> RunPlanner : points, pace, departure
+    RouteViewModel --> CycleWaits : gives the cycles of the cloud
+    RouteViewModel --> RouteFollower : each position
+    RouteFollower --> Route : where on it, and the waits ahead
+    RunPlanner --> RoutePlanner : one part after the other
     RoutePlanner --> StreetGraph : explores
     RoutePlanner --> LightWaits : asks for each wait
     RoutePlanner --> Route : returns
@@ -270,10 +276,13 @@ classDiagram
 | [`RoutingConfig.kt`](../data-logger/app/src/main/java/com/mobilecomputing/manual_data_logger/routing/RoutingConfig.kt) | Every value of this page: weights, longest detour, unknown wait |
 | [`LightWaits.kt`](../data-logger/app/src/main/java/com/mobilecomputing/manual_data_logger/routing/LightWaits.kt) | The only link with part 2: how long is the wait at this light, at this time? |
 | [`RoutePlanner.kt`](../data-logger/app/src/main/java/com/mobilecomputing/manual_data_logger/routing/RoutePlanner.kt) | The search |
+| [`RunPlanner.kt`](../data-logger/app/src/main/java/com/mobilecomputing/manual_data_logger/routing/RunPlanner.kt) | A whole run: each part starts where and when the one before ends |
+| [`RouteFollower.kt`](../data-logger/app/src/main/java/com/mobilecomputing/manual_data_logger/routing/RouteFollower.kt) | During the run: how far along the route, the waits expected from now on, and whether the runner left it |
+| [`RouteViewModel.kt`](../data-logger/app/src/main/java/com/mobilecomputing/manual_data_logger/ui/RouteViewModel.kt) | What the user chose on the screen, in `ui/` |
 | [`RouteSimulation.kt`](../data-logger/app/src/test/java/com/mobilecomputing/manual_data_logger/routing/RouteSimulation.kt), [`SimulatedLights.kt`](../data-logger/app/src/test/java/com/mobilecomputing/manual_data_logger/routing/SimulatedLights.kt) | Tests, not in the app |
 
 **Why `LightWaits` matters.** The planner does not know where the waits come from. The simulation answers with made-up lights, the app
-will answer with the estimated cycles, and the planner is the very same code in both. Nothing in `routing/` depends on the
+answers with the estimated cycles, and the planner is the very same code in both. Nothing in `routing/` depends on the
 sensors, the cloud, the database or the screens.
 
 ## 7. Compared with the papers
@@ -306,7 +315,7 @@ an urban run:
 - **Most of its data does not exist for us**: Flickr tags and crimes for each street of Pohang.
 
 **What we kept from it:** traffic judged from the type of road, large roads treated as worse, lights seen as a nuisance (5 of their 7
-runners complained about obstacles such as lights), and A\* for the search. Their tool also makes loops, which ours does not yet.
+runners complained about obstacles such as lights), and A\* for the search. Their tool also makes loops. Ours does too, through points that the runner chooses: it does not propose a loop by itself.
 
 ### "Customized Pleasant Pedestrian Routes" [2]
 
@@ -403,9 +412,10 @@ Every figure is then in `app/build/reports/route-simulation.md`.
 - The app only knows the lights that someone logged: 12 so far, of which 6 are sure enough.
 
 **Next**
-- **Loops:** going through chosen points, one after the other.
-- **3.2 Adapt:** the same planner, run again from the corner where the runner is, with their real pace. `plan` already accepts it. The
-  missing part is deciding when a change is worth it, and suggesting to slow down.
+- **Loops proposed by the app**, for a given distance. Today the runner chooses the points. With a single one, the way back is often the same street.
+- **3.2 Adapt:** following the route and planning again after leaving it are done. Missing: using the real pace of the runner instead
+  of the one they chose, proposing a better route on the way, and suggesting to slow down. The last two need cycles that are right
+  to a few seconds, so they wait for the comparison with real lights.
   - **A countdown to set off**, at the start of the run and after each red light. The waits are foreseen for a precise departure
     time, so leaving 10 s late can be enough to miss the greens. At the start, the app could count down to the best departure in the
     next minute or so. If the runner leaves at another time, the route is planned again from then.

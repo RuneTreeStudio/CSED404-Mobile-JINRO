@@ -1,0 +1,37 @@
+package com.mobilecomputing.manual_data_logger.ui
+
+import android.hardware.GeomagneticField
+import com.mobilecomputing.manual_data_logger.data.sensor.CompassReading
+import com.mobilecomputing.manual_data_logger.geo.normalizeDegrees
+import com.mobilecomputing.manual_data_logger.sensing.Heading
+import com.mobilecomputing.manual_data_logger.sensing.HeadingSource
+import com.mobilecomputing.manual_data_logger.sensing.SensingConfig
+import kotlin.math.exp
+
+private const val TURN_MS = 250.0 // the map covers two thirds of a turn in this time
+
+/**
+ * The direction to show on the map. Like [sensed], the one lights are matched with, but while GPS gives none it follows
+ * the compass of the screen: that one is on wherever the user is, and several times a second.
+ *
+ * @param declination of magnetic north, in degrees east of true north
+ */
+fun shownHeading(sensed: Heading?, compass: CompassReading?, declination: Float): Heading? = when {
+    sensed?.source == HeadingSource.COURSE -> sensed
+    compass != null && compass.tilt <= SensingConfig.COMPASS_MAX_TILT_DEG -> Heading(
+        normalizeDegrees(compass.magneticHeading.toDouble() + declination),
+        SensingConfig.COMPASS_SIGMA_DEG,
+        HeadingSource.COMPASS
+    )
+    else -> sensed
+}
+
+/** Of magnetic north, in degrees east of true north. */
+fun declinationAt(latitude: Double, longitude: Double): Float =
+    GeomagneticField(latitude.toFloat(), longitude.toFloat(), 0f, System.currentTimeMillis()).declination
+
+/** Where an angle turning smoothly to [target] is after [elapsedMs], by the shorter side. */
+fun turnTowards(current: Double, target: Double, elapsedMs: Long): Double {
+    val left = normalizeDegrees(target - current + 180) - 180
+    return normalizeDegrees(current + left * (1 - exp(-elapsedMs / TURN_MS)))
+}

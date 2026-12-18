@@ -36,9 +36,14 @@ flowchart LR
 | **Uses** | GPS, motion sensors, crossing map | Everyone's logs, length of the crossings, signal plans of other cities | Cycles, map of the streets, pace |
 | **Gives** | A log: light, direction, time, colour | A cycle, and how sure it is | A route, and the expected waits |
 | **Judged on** | Crossings found, error on the departure | Cycles that are right, error on the start of the green | Waiting time saved, extra distance |
-| **Status** | Works | Works, not yet compared with a real light | 3.1 works in simulation, not in the app yet |
+| **Status** | Works | Works, not yet compared with a real light | 3.1 and a first part of 3.2 are in the app, not yet tried on a real run |
 
-The user starts and stops a session in the *Suivi* tab. It runs in a foreground service, so it continues
+The app has a single screen: a map of the user and the lights, with a sheet under it for each button of the bottom
+bar. *Suivi* starts a session, records the lights and plans a route. *Feux* lists the lights logged: touching one, or
+one of its states, shows it on the map with its details in the sheet, which can be pulled up to see more. *Réglages*
+holds the exchanges with the cloud.
+
+The user starts and stops a session from *Suivi*. It runs in a foreground service, so it continues
 with the screen off while a notification shows that location is in use. Crossings are
 detected on the phone and work offline. The logs are sent to the cloud about once a day, without any position, and the
 cycles estimated from everyone's logs come back (see [cloud/README.md](cloud/README.md)).
@@ -142,9 +147,15 @@ nothing in the walk shows it.
   tapped while crossing marks the inferred green as contradicted.
 - **A tap describes the moment it was made.** Its time is the first countdown digit typed, or the button press
   if there is none.
+- **Each tap shows its crossing** with a blue halo that blinks for 10 s. "Changer" lets the user tap another
+  crossing within 60 m. Without a crossing, the user can tap one or draw one from their position and heading,
+  then drag its ends from kerb to kerb.
+- **A crossing the user picks on the map** takes the next taps as long as they stay within about 10 m. Tapping it
+  again opens its light in *Feux*.
 - **Taps without an identified crossing** are kept apart until the user picks their light.
 - **Probable lights:** of the 505 crossings with a light, 349 are only assumed to have one because a traffic
-  signal is within 35 m. Walking across does not prove it, so the app asks the user to confirm or reject it.
+  signal is within 35 m. Walking across does not prove it. Matching gives them less weight than sure lights,
+  and the user can mark one "Pas de feu à ce passage".
 
 ## Part 2: estimate the cycle of a light
 
@@ -188,8 +199,8 @@ walk, departures were foreseen to about 1 s once the cycle was known, on seven o
 
 ### 2.2 Show it on the map
 
-The *Carte* tab shows what each light should be showing now, the seconds left and how reliable that is, for the lights
-logged by anyone. These are estimates, so the screen always reminds the user to look at the light.
+The map shows what each light should be showing now, the seconds left and how reliable that is, for the lights
+logged by anyone. These are estimates, so the *Feux* sheet always reminds the user to look at the light. Touching a light opens its cycle.
 The lights nobody logged yet are small grey dots, seen when zoomed in, and hollow if the light is only probable.
 
 - **Below 90% confidence in the cycle, the light shows "?"** with the likeliest values, not a countdown.
@@ -206,7 +217,10 @@ patterns into countdowns, which keeps them smooth, and keeps the last download f
 
 ## Part 3: plan a running route
 
-**Only 3.1 is built, and only tested in simulation:** no screen of the app uses it yet. The choices and the results are in [Design choices](docs/design-choices.md#3-planning-a-running-route).
+**3.1 is built, and the start of 3.2.** In *Suivi*, **Parcours** lets the user tap the map to place the arrival and any points to go
+through, come back to the start, and set a pace. The route then shows the wait expected at each light, or "?" if its cycle is not known.
+**Partir** plans again from there and then. During the run, the app shows the next light with the wait expected, updated at each
+position, and finds another route if the runner leaves the first one. It was tested in simulation and in an emulator, not yet on a real run. The choices and the results are in [Design choices](docs/design-choices.md#3-planning-a-running-route).
 
 It estimates nothing itself. For every light of a route, it asks part 2 what the light will show when the runner gets
 there: the departure time, plus the distance divided by the pace.
@@ -257,6 +271,10 @@ All paths are in `data-logger/app/src/main/java/com/mobilecomputing/manual_data_
 | 2 | Cycles downloaded from the cloud, and the lights of the map | `data/cloud/CycleDownload.kt`, `ui/MapLights.kt` |
 | 3 | Streets and crossings as a pedestrian sees them | `routing/StreetGraph.kt` |
 | 3 | Finding the route, its weights, and the waits from the cycles | `routing/RoutePlanner.kt`, `RoutingConfig.kt`, `LightWaits.kt` |
+| 3 | A whole run through chosen points | `routing/RunPlanner.kt` |
+| 3 | Where the runner is on the route, and whether they left it | `routing/RouteFollower.kt` |
+| 3 | Choosing the route in *Suivi*, and drawing it | `ui/RouteViewModel.kt`, `RoutePanel.kt`, `RouteOverlays.kt`, `RouteText.kt` |
+| 3 | Turning the map to where the user is facing | `ui/MapHeading.kt`, `SensingMap.kt` |
 | 3 | Simulated runs with made-up lights (a test, not in the app) | `routing/RouteSimulation.kt`, under `app/src/test/` |
 | All | Distances and directions | `geo/Geo.kt` |
 | All | Storage (Room) | `data/db/` |

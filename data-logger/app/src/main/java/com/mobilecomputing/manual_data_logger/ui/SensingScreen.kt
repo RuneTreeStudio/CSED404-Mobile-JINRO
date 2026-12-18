@@ -23,18 +23,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Dialpad
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -51,11 +47,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.lifecycle.compose.LifecycleStartEffect
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberMultiplePermissionsState
 import com.mobilecomputing.manual_data_logger.data.db.Crossing
+import com.mobilecomputing.manual_data_logger.data.db.SignalStatus
 import com.mobilecomputing.manual_data_logger.sensing.Match
 import com.mobilecomputing.manual_data_logger.sensing.Mode
 import com.mobilecomputing.manual_data_logger.sensing.SensingState
@@ -68,43 +64,63 @@ private val SESSION_PERMISSIONS = buildList {
     }
 }
 
+/**
+ * The Suivi sheet: how to start a session, then what it is about and the light entry.
+ *
+ * @param asked the crossing without a signal the user tapped, marked "?" on the map
+ */
 @Composable
-fun SensingScreen(viewModel: TrafficLightViewModel) {
-    val state by viewModel.sensing.collectAsState()
-    if (state.running) SessionScreen(state, viewModel) else StartScreen(viewModel)
+fun SensingPanel(
+    state: SensingState,
+    viewModel: TrafficLightViewModel,
+    routeViewModel: RouteViewModel,
+    asked: Crossing?,
+    onCancelAsked: () -> Unit
+) {
+    val route by routeViewModel.state.collectAsState()
+    val entry by viewModel.lastEntry.collectAsState()
+    val shown = entry
+    when {
+        !state.running -> StartPanel(viewModel)
+        route.choosing -> RoutePanel(route, routeViewModel)
+        else -> Column {
+            RouteProgressBar(route, onClose = routeViewModel::clear)
+            if (shown != null) EntryCard(shown, state, viewModel)
+            else EntryPanel(state, viewModel, asked, onCancelAsked)
+        }
+    }
 }
 
-@OptIn(ExperimentalPermissionsApi::class, ExperimentalMaterial3Api::class)
+/** Over the map during a session. */
 @Composable
-private fun StartScreen(viewModel: TrafficLightViewModel) {
+fun SessionButtons(viewModel: TrafficLightViewModel, routeViewModel: RouteViewModel, modifier: Modifier = Modifier) {
+    val route by routeViewModel.state.collectAsState()
+    Column(modifier, horizontalAlignment = Alignment.End) {
+        FilledTonalButton(onClick = viewModel::stopSensing) { Text("Arrêter") }
+        if (!route.choosing) FilledTonalButton(onClick = routeViewModel::choose) { Text("Parcours") }
+    }
+}
+
+@OptIn(ExperimentalPermissionsApi::class)
+@Composable
+private fun StartPanel(viewModel: TrafficLightViewModel) {
     val permissions = rememberMultiplePermissionsState(SESSION_PERMISSIONS) { results ->
         if (results[Manifest.permission.ACCESS_FINE_LOCATION] == true) viewModel.startSensing()
     }
     val locationGranted = permissions.permissions
         .first { it.permission == Manifest.permission.ACCESS_FINE_LOCATION }.status.isGranted
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Suivi automatique", fontWeight = FontWeight.Bold) },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            )
-        }
-    ) { innerPadding ->
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 8.dp) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
+                .fillMaxWidth()
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
                 "Le suivi repère le passage piéton où vous êtes et celui vers lequel vous allez, " +
-                    "même écran éteint. Il s'arrête quand vous le décidez."
+                    "même écran éteint. Il s'arrête quand vous le décidez.",
+                style = MaterialTheme.typography.bodyMedium
             )
             if (!locationGranted) {
                 Text("La position précise est nécessaire.", color = MaterialTheme.colorScheme.error)
@@ -118,7 +134,7 @@ private fun StartScreen(viewModel: TrafficLightViewModel) {
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(64.dp)
+                    .height(56.dp)
             ) { Text("Démarrer le suivi") }
         }
     }
@@ -159,47 +175,6 @@ private fun BatteryExemption() {
     ) { Text("Autoriser en arrière-plan") }
 }
 
-@Composable
-private fun SessionScreen(state: SensingState, viewModel: TrafficLightViewModel) {
-    val crossings by viewModel.crossings.collectAsState()
-    var askedId by remember { mutableStateOf<String?>(null) }
-    val asked = crossings.find { it.id == askedId && !it.hasSignal && state.isWithinReach(it) }
-    // Once answered or left behind, the question must not come back by itself.
-    LaunchedEffect(asked == null) { if (asked == null) askedId = null }
-
-    LifecycleStartEffect(Unit) {
-        viewModel.setSensingWatched(true)
-        onStopOrDispose { viewModel.setSensingWatched(false) }
-    }
-    // The map gives up space to the panel rather than going under it, so the user stays in view.
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f)) {
-            SensingMap(
-                state = state,
-                crossings = crossings,
-                asked = asked,
-                onTap = { tap ->
-                    when (tap) {
-                        is MapTap.Ask -> askedId = tap.crossing.id
-                        is MapTap.Pick -> {
-                            askedId = null
-                            viewModel.pickCrossing(tap.candidate)
-                        }
-                    }
-                },
-                modifier = Modifier.fillMaxSize()
-            )
-            FilledTonalButton(
-                onClick = viewModel::stopSensing,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(8.dp)
-            ) { Text("Arrêter") }
-        }
-        EntryPanel(state, viewModel, asked, onCancelAsked = { askedId = null })
-    }
-}
-
 /** What the session is about, opening on tap to record the light. */
 @Composable
 private fun EntryPanel(
@@ -237,14 +212,71 @@ private fun EntryPanel(
                         .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (state.matched != null) {
+                    state.matched?.let { matched ->
                         Text(
-                            "Ce n'est pas le bon ? Touchez le bon passage sur la carte.",
+                            "Ce n'est pas le bon ? Touchez le bon passage sur la carte. Touchez-le encore pour voir son feu.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        // Around a junction the small crossings often have none, yet the map only says "probably".
+                        if (matched.crossing.signal == SignalStatus.NEAR) {
+                            TextButton(onClick = { viewModel.setHasSignal(matched.crossing, false) }) {
+                                Text("Pas de feu à ce passage")
+                            }
+                        }
                     }
                     EntryPad(counterValue, viewModel, onSubmitted = { open = false })
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The light just recorded: which crossing it went to, blinking on the map, or how to give it one. Its time is kept
+ * whatever the user does here.
+ */
+@Composable
+private fun EntryCard(entry: LastEntry, state: SensingState, viewModel: TrafficLightViewModel) {
+    BackHandler(onBack = viewModel::backFromEntry)
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 8.dp) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                entry.title(),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                entry.detail(state.fix),
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (entry.problem != null) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                when (entry.step) {
+                    EntryStep.Saved -> {
+                        OutlinedButton(onClick = viewModel::changeEntryCrossing) { Text("Changer") }
+                        Button(onClick = viewModel::dismissEntry) { Text("C'est le bon") }
+                    }
+                    EntryStep.Choosing -> {
+                        OutlinedButton(onClick = viewModel::drawEntryCrossing) { Text("Créer un passage ici") }
+                        TextButton(onClick = viewModel::backFromEntry) {
+                            Text(if (entry.crossing == null) "Plus tard" else "Annuler")
+                        }
+                    }
+                    is EntryStep.Drawing -> {
+                        Button(onClick = viewModel::confirmDraft) { Text("Valider") }
+                        TextButton(onClick = viewModel::backFromEntry) { Text("Annuler") }
+                    }
                 }
             }
         }

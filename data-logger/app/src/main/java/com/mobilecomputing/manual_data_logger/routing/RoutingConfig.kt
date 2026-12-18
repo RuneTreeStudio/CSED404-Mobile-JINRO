@@ -14,6 +14,19 @@ object RoutingConfig {
 
     /** Both halves of a wide road have the same light: it is waited for once. */
     const val SAME_CROSSING_M = 60.0
+
+    const val MAX_TO_STREET_M = 300.0 // a place further than this from any junction is not on the map
+
+    // Following a route. A street is drawn by its middle, and its pavement can be 20 m away.
+    const val OFF_ROUTE_M = 35.0 // on top of the accuracy of the position
+    const val OFF_ROUTE_MS = 8_000L // away for this long, the runner has left the route
+    const val MAX_ACCURACY_M = 50.0 // a rougher position says nothing
+    const val LOOK_BACK_M = 30.0
+    const val LOOK_AHEAD_M = 150.0
+    const val MAX_SPEED = 7.0 // m/s, to look further ahead after a time without position
+    const val ARRIVED_M = 20.0
+
+    const val TURN_BACK_S = 20.0 // what turning round must save at least, when planning again
 }
 
 /** What a street is like to run along. [weight] multiplies the time spent on it; 1 is the best. */

@@ -19,8 +19,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material3.Icon
@@ -34,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,12 +49,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.mobilecomputing.manual_data_logger.data.db.Crossing
 import com.mobilecomputing.manual_data_logger.data.db.SignalStatus
+import com.mobilecomputing.manual_data_logger.data.location.LocationService
+import com.mobilecomputing.manual_data_logger.data.sensor.CompassReading
+import com.mobilecomputing.manual_data_logger.geo.angleBetween
+import com.mobilecomputing.manual_data_logger.geo.normalizeDegrees
+import com.mobilecomputing.manual_data_logger.routing.cutAt
 import com.mobilecomputing.manual_data_logger.sensing.Fix
 import com.mobilecomputing.manual_data_logger.sensing.Heading
 import com.mobilecomputing.manual_data_logger.sensing.SensingConfig
 import com.mobilecomputing.manual_data_logger.sensing.SensingState
 import com.mobilecomputing.manual_data_logger.sensing.Tier
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
@@ -73,38 +82,79 @@ private val USER_COLOR = Color(0xFF00838F)
 private val STALE_COLOR = Color(0xFF757575)
 
 val POHANG = GeoPoint(36.019, 129.343)
+private const val TURN_STEP_MS = 33L
 private const val MOVE_MS = 400L // shorter than the time between two fixes
+private const val CHOOSING_ZOOM = 15.0
+private const val DRAWING_ZOOM = 20.0
 private const val TAP_TOLERANCE_DP = 28f
 
 /**
  * The user's live position among the crossings, with the one(s) the session is about highlighted.
  *
+ * @param compass of the screen, only to draw where the user is facing
  * @param asked the crossing without a signal that the user is being asked about after tapping it
+ * @param onPlace gets the latitude and longitude of every tap while a route is being chosen, instead of [onTap]
+ * @param entry the light just recorded: its crossing blinks, and while it is being chosen taps go to [onEntryTap]
+ * @param onMoveEnd gets each move of an end of the crossing the user is drawing
+ * @param picking whether taps near the user are about the session: false while the list or the settings are open
+ * @param lights every light with its expected colour, tapped to see it in [onLightTap]
+ * @param points the light states logged without a crossing, and the one shown, if any
+ * @param focus where to look: the map stops following the user to show it
  */
 @Composable
 fun SensingMap(
     state: SensingState,
+    compass: StateFlow<CompassReading?>,
     crossings: List<Crossing>,
     asked: Crossing?,
     onTap: (MapTap) -> Unit,
+    route: RouteState,
+    onPlace: (Double, Double) -> Unit,
+    entry: LastEntry? = null,
+    onEntryTap: (Double, Double, Double) -> Unit = { _, _, _ -> },
+    onMoveEnd: (Int, Double, Double) -> Unit = { _, _, _ -> },
+    picking: Boolean = true,
+    lights: LightMarks = LightMarks(),
+    onLightTap: (String) -> Unit = {},
+    points: PointMarks = PointMarks(),
+    focus: MapFocus? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val fix = state.fix
     val stale = isStale(fix)
     var following by remember { mutableStateOf(true) }
+    var headingUp by rememberSaveable { mutableStateOf(false) }
     var legendOpen by remember { mutableStateOf(false) }
     val touching = remember { AtomicBoolean() }
 
     val handleTap by rememberUpdatedState { latitude: Double, longitude: Double, tolerance: Double ->
-        val tap = state.tapAt(latitude, longitude, tolerance, crossings)
-        tap?.let(onTap)
-        tap != null
+        if (!picking) {
+            false
+        } else if (route.choosing) {
+            onPlace(latitude, longitude)
+            true
+        } else if (entry != null) {
+            // While drawing, a tap beside the ends must not do anything else.
+            if (entry.step !is EntryStep.Drawing) onEntryTap(latitude, longitude, tolerance)
+            true
+        } else {
+            val tap = state.tapAt(latitude, longitude, tolerance, crossings)
+            tap?.let(onTap)
+            tap != null
+        }
     }
     val crossingLayer = remember { FolderOverlay() }
+    val routeLine = remember { RouteLineOverlay(context.resources.displayMetrics.density) }
+    val routeMarks = remember { RouteMarksOverlay(context.resources.displayMetrics.density) }
     val live = remember {
         LiveOverlay(context.resources.displayMetrics.density) { lat, lon, m -> handleTap(lat, lon, m) }
     }
+    val entryLayer = remember {
+        EntryOverlay(context.resources.displayMetrics.density) { end, lat, lon -> onMoveEnd(end, lat, lon) }
+    }
+    val cycleLayer = remember { CycleOverlay(context.resources.displayMetrics.density) { onLightTap(it) } }
+    val pointLayer = remember { PointOverlay(context.resources.displayMetrics.density) }
     val mapView = remember {
         createMapView(context).apply {
             isTilesScaledToDpi = true
@@ -112,7 +162,13 @@ fun SensingMap(
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
             controller.setZoom(13.0)
             controller.setCenter(POHANG)
-            overlays.addAll(listOf(crossingLayer, live, CopyrightOverlay(context)))
+            // Taps go to the top first: the session's crossings near the user before the lights.
+            overlays.addAll(
+                listOf(
+                    routeLine, crossingLayer, cycleLayer, pointLayer, live, routeMarks, entryLayer,
+                    CopyrightOverlay(context)
+                )
+            )
             onTouch(touching) { following = false }
         }
     }
@@ -138,17 +194,107 @@ fun SensingMap(
     }
 
     val highlights = state.highlights(asked)
-    LaunchedEffect(fix, state.heading, stale, highlights) {
+    LaunchedEffect(fix, stale, highlights) {
         live.fix = fix
-        live.heading = state.heading
         live.stale = stale
         live.highlights = highlights
+        mapView.invalidate()
+    }
+
+    LaunchedEffect(lights) {
+        cycleLayer.markers = lights.cycles
+        cycleLayer.plain = lights.toLog
+        mapView.invalidate()
+    }
+    LaunchedEffect(points) {
+        pointLayer.points = points
+        mapView.invalidate()
+    }
+    LaunchedEffect(focus) {
+        val target = focus ?: return@LaunchedEffect
+        following = false
+        mapView.controller.animateTo(GeoPoint(target.latitude, target.longitude), target.zoom, MOVE_MS)
+    }
+    // Without a session, still start where the user is.
+    LaunchedEffect(Unit) {
+        if (fix != null || focus != null) return@LaunchedEffect
+        val here = LocationService(context).getCurrentLocation() ?: return@LaunchedEffect
+        if (state.fix == null && focus == null) {
+            mapView.controller.setZoom(17.0)
+            mapView.controller.setCenter(GeoPoint(here.latitude, here.longitude))
+        }
+    }
+
+    // The halo blinks as long as the user may want to check the crossing.
+    val blinking = entry?.crossing?.takeIf { entry.step == EntryStep.Saved }
+    val drawing = entry?.step as? EntryStep.Drawing
+    LaunchedEffect(blinking, entry?.blink) {
+        entryLayer.blinking = blinking
+        mapView.invalidate()
+        while (blinking != null) {
+            delay(TURN_STEP_MS)
+            mapView.invalidate()
+        }
+    }
+    LaunchedEffect(drawing) {
+        entryLayer.draft = drawing
+        mapView.invalidate()
+    }
+    // Close up on the new crossing, and keep the map still while its ends are placed.
+    LaunchedEffect(drawing != null) {
+        val draft = drawing ?: return@LaunchedEffect
+        following = false
+        mapView.controller.setZoom(DRAWING_ZOOM)
+        mapView.controller.setCenter(GeoPoint((draft.a.lat + draft.b.lat) / 2, (draft.a.lon + draft.b.lon) / 2))
+    }
+
+    // The compass changes many times a second, so it goes straight to the map rather than through a recomposition.
+    val sensed by rememberUpdatedState(state.heading)
+    val declination by rememberUpdatedState(
+        remember(fix?.latitude?.toInt(), fix?.longitude?.toInt()) { fix?.let { declinationAt(it.latitude, it.longitude) } ?: 0f }
+    )
+    // Choosing a route is easier with the north up, and the map must not turn while the user looks around.
+    val turning by rememberUpdatedState(headingUp && !route.choosing)
+    val held by rememberUpdatedState(!following && headingUp && !route.choosing)
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(TURN_STEP_MS)
+            val heading = shownHeading(sensed, compass.value, declination)
+            val before = live.heading
+            val moved = heading?.source != before?.source ||
+                heading != null && before != null && angleBetween(heading.degrees, before.degrees) >= 1
+            if (moved) live.heading = heading
+
+            val shown = normalizeDegrees(-mapView.mapOrientation.toDouble())
+            val target = if (turning) live.heading?.degrees ?: shown else 0.0
+            val turn = !held && !touching.get() && angleBetween(shown, target) >= 0.5
+            if (turn) mapView.setMapOrientation(-turnTowards(shown, target, TURN_STEP_MS).toFloat(), false)
+            if (moved || turn) mapView.invalidate()
+        }
+    }
+
+    LaunchedEffect(route, crossings) {
+        val (done, left) = route.route?.line.orEmpty().cutAt(route.progress?.metres ?: 0.0)
+        routeLine.done = done
+        routeLine.left = left
+        routeMarks.points = route.points
+        routeMarks.passed = route.passed
+        routeMarks.waits = (route.progress?.ahead?.lights ?: route.route?.lights.orEmpty()).waitMarks(crossings)
         mapView.invalidate()
     }
 
     // Zooms only when the tier changes, so the user's own zoom is kept in between.
     val zoom = state.tier.zoom
     var appliedZoom by remember { mutableStateOf<Double?>(null) }
+    LaunchedEffect(route.choosing) {
+        // A wide view to choose where to go, which must not move under the finger.
+        if (route.choosing && fix != null) {
+            mapView.controller.setZoom(CHOOSING_ZOOM)
+            mapView.controller.setCenter(GeoPoint(fix.latitude, fix.longitude))
+        }
+        appliedZoom = null
+        following = !route.choosing
+    }
     LaunchedEffect(fix, zoom, following) {
         if (fix == null || !following || touching.get()) return@LaunchedEffect
         val position = GeoPoint(fix.latitude, fix.longitude)
@@ -165,21 +311,38 @@ fun SensingMap(
         AndroidView(modifier = Modifier.fillMaxSize(), factory = { mapView })
         Legend(
             open = legendOpen,
+            withRoute = route.route != null,
             onToggle = { legendOpen = !legendOpen },
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(8.dp)
         )
-        if (!following) {
-            SmallFloatingActionButton(
-                onClick = {
-                    appliedZoom = null
-                    following = true
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(8.dp)
-            ) { Icon(Icons.Rounded.MyLocation, contentDescription = "Recentrer sur ma position") }
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(8.dp)
+        ) {
+            if (!route.choosing) {
+                SmallFloatingActionButton(
+                    onClick = { headingUp = !headingUp },
+                    containerColor = if (headingUp) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Icon(
+                        Icons.Rounded.Explore,
+                        contentDescription = if (headingUp) "Remettre le nord en haut"
+                        else "Tourner la carte selon ma direction"
+                    )
+                }
+            }
+            if (!following) {
+                SmallFloatingActionButton(
+                    onClick = {
+                        appliedZoom = null
+                        following = true
+                    }
+                ) { Icon(Icons.Rounded.MyLocation, contentDescription = "Recentrer sur ma position") }
+            }
         }
     }
 }
@@ -209,7 +372,7 @@ fun isStale(fix: Fix?): Boolean {
 }
 
 @Composable
-private fun Legend(open: Boolean, onToggle: () -> Unit, modifier: Modifier) {
+private fun Legend(open: Boolean, withRoute: Boolean, onToggle: () -> Unit, modifier: Modifier) {
     Surface(
         onClick = onToggle,
         modifier = modifier,
@@ -218,15 +381,28 @@ private fun Legend(open: Boolean, onToggle: () -> Unit, modifier: Modifier) {
     ) {
         if (open) {
             Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                LegendDot("Cycle estimé : rond vert, carré rouge")
                 LegendRow(CURRENT_COLOR, "Actuel ou le plus proche")
                 LegendRow(VALIDATE_COLOR, "À valider")
                 LegendRow(CROSSING_COLOR, "Avec feu")
                 LegendRow(CROSSING_COLOR, "Feu probable", dashed = true)
                 LegendRow(NO_SIGNAL_COLOR, "Sans feu connu", thickness = 2.dp)
+                if (withRoute) LegendRow(ROUTE_COLOR, "Parcours, et attente aux feux")
             }
         } else {
             Icon(Icons.Rounded.Info, contentDescription = "Légende", modifier = Modifier.padding(8.dp))
         }
+    }
+}
+
+@Composable
+private fun LegendDot(text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.width(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Box(Modifier.size(7.dp).background(Color(0xFF2E7D32), CircleShape))
+            Box(Modifier.size(7.dp).background(Color(0xFFC62828), RoundedCornerShape(1.dp)))
+        }
+        Text(text, style = MaterialTheme.typography.labelSmall)
     }
 }
 
@@ -270,7 +446,7 @@ private class LiveOverlay(
         highlights.forEach { drawHighlight(canvas, projection, it) }
         fix?.let { drawUser(canvas, projection, it) }
         // Last, so the user's dot never hides a number they have to read.
-        highlights.forEach { drawLabel(canvas, projection, it) }
+        canvas.upright(projection) { highlights.forEach { drawLabel(canvas, projection, it) } }
     }
 
     private fun drawHighlight(canvas: Canvas, projection: Projection, highlight: Highlight) {
@@ -287,7 +463,8 @@ private class LiveOverlay(
 
     private fun drawLabel(canvas: Canvas, projection: Projection, highlight: Highlight) {
         val label = highlight.label ?: return
-        val (a, b) = projection.ends(highlight.crossing)
+        val a = projection.onScreen(GeoPoint(highlight.crossing.latA, highlight.crossing.lonA))
+        val b = projection.onScreen(GeoPoint(highlight.crossing.latB, highlight.crossing.lonB))
         val x = (a.x + b.x) / 2f
         val y = (a.y + b.y) / 2f
         disc(canvas, x, y, 11 * density, highlight.color)

@@ -13,7 +13,6 @@ import com.mobilecomputing.manual_data_logger.geo.directedFrom
 import com.mobilecomputing.manual_data_logger.geo.distanceFrom
 import com.mobilecomputing.manual_data_logger.sensing.SensingConfig
 
-private const val ASSIGN_RADIUS_M = 60.0 // positions taken without a recent fix can be stale
 private const val MAX_ASSIGN_CHOICES = 6
 private const val CHANGE_WITHIN_MS = 240_000L // two colours tapped this close frame a change
 
