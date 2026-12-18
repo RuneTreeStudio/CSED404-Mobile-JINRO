@@ -7,6 +7,7 @@ import com.mobilecomputing.manual_data_logger.data.cloud.CycleDownload
 import com.mobilecomputing.manual_data_logger.data.location.GpsClock
 import com.mobilecomputing.manual_data_logger.routing.Ahead
 import com.mobilecomputing.manual_data_logger.routing.CycleWaits
+import com.mobilecomputing.manual_data_logger.routing.Departure
 import com.mobilecomputing.manual_data_logger.routing.GeoPoint
 import com.mobilecomputing.manual_data_logger.routing.LightWaits
 import com.mobilecomputing.manual_data_logger.routing.PaceMeter
@@ -35,10 +36,12 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 
 /**
  * @property choosing true while the user places points on the map
- * @property running true from the departure, until the route is erased
+ * @property running true from "Partir", until the route is erased
+ * @property departed true once the runner has really set off, maybe before or after [departureMs]
  * @property points to go through, in order
  * @property passed how many of them the runner went through
  * @property route for a departure at [departureMs]. Null until it is worked out, or if it cannot be.
@@ -50,6 +53,7 @@ import kotlinx.coroutines.withContext
 data class RouteState(
     val choosing: Boolean = false,
     val running: Boolean = false,
+    val departed: Boolean = false,
     val points: List<GeoPoint> = emptyList(),
     val passed: Int = 0,
     val loop: Boolean = false,
@@ -145,12 +149,14 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
             home = fix.place // a loop changed on the way still ends where it started
             pace = PaceMeter()
         }
-        plan(RunRequest(fix.place, stops(asked)), asked) { plan, departureMs ->
+        // At "Partir", the best moment to leave in the next minute.
+        val search = !asked.choosing && !asked.running
+        plan(RunRequest(fix.place, stops(asked)), asked, search) { plan, departureMs ->
             when (plan) {
                 is RunPlan.Found -> {
                     show(plan, departureMs)
                     if (!asked.choosing) {
-                        _state.update { it.copy(running = true) }
+                        _state.update { it.copy(running = true, departed = asked.running && it.departed) }
                         startFollowing(plan)
                     }
                 }
@@ -164,16 +170,24 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
     private fun stops(state: RouteState): List<GeoPoint> =
         state.points.drop(state.passed) + if (state.loop) listOfNotNull(home) else emptyList()
 
-    private fun plan(request: RunRequest, asked: RouteState, onDone: (RunPlan, Long) -> Unit) {
+    private fun plan(
+        request: RunRequest,
+        asked: RouteState,
+        searchDeparture: Boolean = false,
+        onDone: (RunPlan, Long) -> Unit
+    ) {
         _state.update { it.copy(busy = true) }
         planning = viewModelScope.launch {
             val planner = planner()
             cycles = CycleWaits(CycleDownload.get(getApplication()).cycles.first().orEmpty().values.toList())
             waits = WithStartup(cycles, startup.seconds)
-            val departureMs = GpsClock.nowMs()
+            val nowMs = GpsClock.nowMs()
             // Once the runner has set off, how fast they really go.
             val speed = pace.speed?.takeIf { asked.running } ?: asked.speed
-            val plan = withContext(Dispatchers.Default) { planner.plan(request, departureMs, speed, waits) }
+            val (departureMs, plan) = withContext(Dispatchers.Default) {
+                if (!searchDeparture) nowMs to planner.plan(request, nowMs, speed, waits)
+                else Departure.best(nowMs, { planner.plan(request, it, speed, waits) }, { (it as? RunPlan.Found)?.route })!!
+            }
             _state.update { it.copy(busy = false, plannedSpeed = speed) }
             plannedAtMs = departureMs
             onDone(plan, departureMs)
@@ -202,12 +216,22 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
         startup.onFix(GpsClock.nowMs(), fix.speed?.toDouble(), greenAhead(follower))
         val measured = pace.speed
         val justReached = reached.count { it > before && it <= follower.metres }
+        val nowMs = GpsClock.nowMs()
+        val leaving = !_state.value.departed &&
+            ((fix.speed ?: 0f) >= RoutingConfig.MIN_MOVING_SPEED || follower.metres >= RoutingConfig.DEPARTED_M)
+        // The waits were foreseen for this departure: leaving at another time, they no longer hold.
+        val leftOffTime = leaving && abs(nowMs - _state.value.departureMs) > RoutingConfig.DEPARTURE_OFF_MS
         _state.update {
             it.copy(
                 passed = (it.passed + justReached).coerceAtMost(it.points.size),
+                departed = it.departed || leaving,
                 progress = RouteProgress(
                     metres = follower.metres,
-                    ahead = follower.ahead(GpsClock.nowMs(), measured ?: it.plannedSpeed ?: it.speed, waits),
+                    ahead = follower.ahead(
+                        if (it.departed || leaving) nowMs else maxOf(nowMs, it.departureMs),
+                        measured ?: it.plannedSpeed ?: it.speed,
+                        waits
+                    ),
                     isOff = follower.isOff,
                     hasArrived = follower.hasArrived,
                     pace = measured
@@ -218,7 +242,7 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
         val planned = _state.value.plannedSpeed
         val paceChanged = measured != null && planned != null && PaceMeter.differs(measured, planned) &&
             GpsClock.nowMs() - plannedAtMs >= RoutingConfig.PACE_REPLAN_MS
-        if (follower.isOff || paceChanged) replan(fix, follower)
+        if (follower.isOff || paceChanged || leftOffTime) replan(fix, follower)
     }
 
     /** When the light the runner may be waiting at turns green, if they are just before it and its cycle is known. */

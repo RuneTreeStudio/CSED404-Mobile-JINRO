@@ -42,6 +42,13 @@ object RoutingConfig {
     const val MIN_STARTUPS = 3
     const val STARTUP_LIGHT_M = 30.0 // waiting this close before a light of the route, the runner waits for it
 
+    // When to leave, see Departure.
+    const val START_WINDOW_S = 60.0 // longer, the runner would rather go
+    const val START_STEP_S = 5.0
+    const val START_GAIN_S = 5.0 // what waiting at the start must save, or the runner leaves now
+    const val DEPARTURE_OFF_MS = 5_000L // leaving earlier or later than this, the route is planned again
+    const val DEPARTED_M = 20.0 // this far along the route, the runner has left, even if GPS gave no speed
+
     const val TURN_BACK_S = 20.0 // what turning round must save at least, when planning again
 }
 

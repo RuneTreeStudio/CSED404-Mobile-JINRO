@@ -11,6 +11,15 @@ class RouteTextTest {
     private fun route(vararg lights: LightStop) = Route(emptyList(), emptyList(), 4_180.0, 1_500.0, lights.toList())
 
     @Test
+    fun countdown_untilTheRunnerSetsOff() {
+        val waiting = RouteState(running = true, route = route(), departureMs = 20_000)
+        assertEquals("Départ dans 12 s", waiting.countdownTitle(nowMs = 8_500))
+        assertEquals("C'est le moment de partir", waiting.countdownTitle(nowMs = 21_000))
+        assertEquals(null, waiting.copy(departed = true).countdownTitle(nowMs = 8_500))
+        assertEquals("before Partir", null, waiting.copy(running = false).countdownTitle(nowMs = 8_500))
+    }
+
+    @Test
     fun summary_givesTheDistanceAndTheWait() {
         assertEquals("4,2 km · 25 min, dont 1 min 10 s d'attente", route(stop(30.0), stop(40.0)).summary())
         assertEquals("4,2 km · 25 min, sans attente", route(stop(0.0)).summary())

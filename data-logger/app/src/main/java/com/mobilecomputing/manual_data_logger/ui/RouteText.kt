@@ -2,6 +2,7 @@ package com.mobilecomputing.manual_data_logger.ui
 
 import com.mobilecomputing.manual_data_logger.routing.LightStop
 import com.mobilecomputing.manual_data_logger.routing.Route
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /** e.g. "4,2 km · 25 min, dont 1 min 10 s d'attente" */
@@ -18,6 +19,16 @@ fun Route.lightsDetail(): String {
         lights.size -> "$count de cycle inconnu : attente moyenne comptée"
         else -> "$count, dont $unknown de cycle inconnu : attente moyenne comptée"
     }
+}
+
+/**
+ * After "Partir", until the runner sets off: the moment the route was planned for. Leaving a few seconds early or late,
+ * it is planned again.
+ */
+fun RouteState.countdownTitle(nowMs: Long): String? {
+    if (!running || departed || route == null) return null
+    val seconds = ceil((departureMs - nowMs) / 1000.0).toInt()
+    return if (seconds >= 1) "Départ dans $seconds s" else "C'est le moment de partir"
 }
 
 /** The next light, or what happened to the route. */

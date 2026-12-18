@@ -152,6 +152,16 @@ class RouteSimulation {
             runAdapting(it, WithStartup(SimulatedWaits(it.truth), startup), SPEED, Preferences(), startup)
         }
 
+        table("When the runner waits for the best moment to leave, in the next minute (wait at the start included)")
+        row("Leaving at once") { run(planned(it, SimulatedWaits(it.truth)), it, SPEED) }
+        row("Leaving at the best moment") { trip ->
+            val (departureMs, route) = Departure.best(trip.departureMs, { ms ->
+                planner.plan(graph.cornersOf(trip.from), trip.to, ms, SPEED, SimulatedWaits(trip.truth), Preferences())
+            }) { it }!!
+            val later = Trip(trip.from, trip.to, departureMs, trip.truth, trip.seed)
+            run(route, later, SPEED).let { Outcome(it.metres, it.wait + (departureMs - trip.departureMs) / 1000.0, it.lights, it.stops, it.main) }
+        }
+
         table("When only some lights are known (planned again after each light)")
         for (share in listOf(0.25, 0.5, 0.75, 1.0)) {
             row("${(share * 100).toInt()}% of the lights") { trip ->

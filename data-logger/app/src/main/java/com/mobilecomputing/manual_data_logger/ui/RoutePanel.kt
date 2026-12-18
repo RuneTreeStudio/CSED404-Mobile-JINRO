@@ -19,11 +19,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.mobilecomputing.manual_data_logger.data.location.GpsClock
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -74,7 +81,15 @@ fun RoutePanel(state: RouteState, viewModel: RouteViewModel) {
 /** Above the panel to record lights, while the user runs along a route. */
 @Composable
 fun RouteProgressBar(state: RouteState, onClose: () -> Unit) {
-    val title = state.progressTitle() ?: return
+    var nowMs by remember { mutableLongStateOf(GpsClock.nowMs()) }
+    val counting = state.running && !state.departed
+    LaunchedEffect(counting) {
+        while (counting) {
+            nowMs = GpsClock.nowMs()
+            delay(250)
+        }
+    }
+    val title = state.countdownTitle(nowMs) ?: state.progressTitle() ?: return
     Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
