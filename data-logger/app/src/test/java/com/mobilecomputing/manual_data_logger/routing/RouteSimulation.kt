@@ -37,9 +37,12 @@ class RouteSimulation {
             .take(RUNS).toList()
     }
 
-    /** Follows a route at the runner's [speed], waiting at the true lights. */
-    private fun run(route: Route, trip: Trip, speed: Double): Outcome {
-        val truth = SimulatedWaits(trip.truth)
+    /**
+     * Follows a route at the runner's [speed], waiting at the true lights. After each stop they lose [startup] seconds
+     * setting off, counted in the wait.
+     */
+    private fun run(route: Route, trip: Trip, speed: Double, startup: Double = 0.0): Outcome {
+        val truth = WithStartup(SimulatedWaits(trip.truth), startup)
         var waited = 0.0
         var stops = 0
         for (light in route.lights) {
@@ -51,8 +54,10 @@ class RouteSimulation {
     }
 
     /** Plans again after each light, from the pace and the time it really is. */
-    private fun runAdapting(trip: Trip, believed: LightWaits, speed: Double, preferences: Preferences): Outcome {
-        val truth = SimulatedWaits(trip.truth)
+    private fun runAdapting(
+        trip: Trip, believed: LightWaits, speed: Double, preferences: Preferences, startup: Double = 0.0
+    ): Outcome {
+        val truth = WithStartup(SimulatedWaits(trip.truth), startup)
         var corners: Iterable<Int> = graph.cornersOf(trip.from)
         var metres = 0.0
         var seconds = 0.0
@@ -134,6 +139,17 @@ class RouteSimulation {
             row("±$percent%, planned again after each light") {
                 runAdapting(it, SimulatedWaits(it.truth), pace(it, error), Preferences())
             }
+        }
+
+        table("When the runner takes 2 s to set off after each stop")
+        val startup = RoutingConfig.STARTUP_S
+        row("Planned without the delay") { run(planned(it, SimulatedWaits(it.truth)), it, SPEED, startup) }
+        row("Planned with it") { run(planned(it, WithStartup(SimulatedWaits(it.truth), startup)), it, SPEED, startup) }
+        row("Without it, planned again after each light") {
+            runAdapting(it, SimulatedWaits(it.truth), SPEED, Preferences(), startup)
+        }
+        row("With it, planned again after each light") {
+            runAdapting(it, WithStartup(SimulatedWaits(it.truth), startup), SPEED, Preferences(), startup)
         }
 
         table("When only some lights are known (planned again after each light)")

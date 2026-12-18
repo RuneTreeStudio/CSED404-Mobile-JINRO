@@ -16,6 +16,8 @@ import com.mobilecomputing.manual_data_logger.routing.RoutingConfig
 import com.mobilecomputing.manual_data_logger.routing.RunPlan
 import com.mobilecomputing.manual_data_logger.routing.RunPlanner
 import com.mobilecomputing.manual_data_logger.routing.RunRequest
+import com.mobilecomputing.manual_data_logger.routing.StartupMeter
+import com.mobilecomputing.manual_data_logger.routing.WithStartup
 import com.mobilecomputing.manual_data_logger.routing.StreetGraph
 import com.mobilecomputing.manual_data_logger.sensing.Fix
 import com.mobilecomputing.manual_data_logger.sensing.SensingSession
@@ -84,7 +86,9 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
     private var planning: Job? = null
     private var notice: Job? = null
 
-    private var waits: LightWaits = CycleWaits(emptyList())
+    private var cycles: LightWaits = CycleWaits(emptyList()) // what the lights do
+    private var waits: LightWaits = cycles // what the runner loses there, setting off included
+    private val startup = StartupMeter() // kept from one run to the next, until the app is closed
     private var follower: RouteFollower? = null
     private var reached = emptyList<Double>() // how far along the route each point still to reach is
     private var home: GeoPoint? = null // where a loop ends
@@ -164,7 +168,8 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(busy = true) }
         planning = viewModelScope.launch {
             val planner = planner()
-            waits = CycleWaits(CycleDownload.get(getApplication()).cycles.first().orEmpty().values.toList())
+            cycles = CycleWaits(CycleDownload.get(getApplication()).cycles.first().orEmpty().values.toList())
+            waits = WithStartup(cycles, startup.seconds)
             val departureMs = GpsClock.nowMs()
             // Once the runner has set off, how fast they really go.
             val speed = pace.speed?.takeIf { asked.running } ?: asked.speed
@@ -194,6 +199,7 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
         val before = follower.metres
         follower.onPosition(fix.elapsedMs, fix.place, fix.accuracy.toDouble())
         pace.onFix(fix.elapsedMs, fix.speed?.toDouble())
+        startup.onFix(GpsClock.nowMs(), fix.speed?.toDouble(), greenAhead(follower))
         val measured = pace.speed
         val justReached = reached.count { it > before && it <= follower.metres }
         _state.update {
@@ -213,6 +219,15 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
         val paceChanged = measured != null && planned != null && PaceMeter.differs(measured, planned) &&
             GpsClock.nowMs() - plannedAtMs >= RoutingConfig.PACE_REPLAN_MS
         if (follower.isOff || paceChanged) replan(fix, follower)
+    }
+
+    /** When the light the runner may be waiting at turns green, if they are just before it and its cycle is known. */
+    private fun greenAhead(follower: RouteFollower): Long? {
+        val light = follower.route.lights.firstOrNull { it.metres > follower.metres - RoutingConfig.LOOK_BACK_M }
+            ?.takeIf { it.metres - follower.metres <= RoutingConfig.STARTUP_LIGHT_M } ?: return null
+        val nowMs = GpsClock.nowMs()
+        val wait = cycles.secondsAt(light.lightId, nowMs)?.takeIf { it > 0 } ?: return null
+        return nowMs + (wait * 1000).toLong()
     }
 
     /** From where the runner is now, through the points still to reach. Until it works, the old route stays. */

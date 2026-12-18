@@ -1,5 +1,7 @@
 package com.mobilecomputing.manual_data_logger.routing
 
+import com.mobilecomputing.manual_data_logger.cycle.CycleConfig
+
 /** Starting values, to be tuned with RouteSimulation. */
 object RoutingConfig {
     const val MAX_DETOUR = 1.15 // at most 15% longer than the shortest route
@@ -32,6 +34,13 @@ object RoutingConfig {
     const val MIN_PACE_FIXES = 8
     const val PACE_CHANGE = 0.10 // further from the planned pace, the waits foreseen no longer hold
     const val PACE_REPLAN_MS = 60_000L // at most one new plan a minute for the pace
+
+    // The delay to set off once the light is green, see StartupMeter.
+    const val STARTUP_S = CycleConfig.DELAY_MIDDLE_S // the typical one of people who walk, until the runner's is known
+    const val MAX_STARTUP_S = 8.0 // later, the forecast was off, or the runner was not waiting for this green
+    const val MIN_STOP_MS = 3_000L // a shorter stop is not a wait at a light
+    const val MIN_STARTUPS = 3
+    const val STARTUP_LIGHT_M = 30.0 // waiting this close before a light of the route, the runner waits for it
 
     const val TURN_BACK_S = 20.0 // what turning round must save at least, when planning again
 }
