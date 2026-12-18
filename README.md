@@ -226,7 +226,8 @@ patterns into countdowns, which keeps them smooth, and keeps the last download f
 through, come back to the start, and set a pace. The route then shows the wait expected at each light, or "?" if its cycle is not known.
 **Partir** plans again from there and then. During the run, the app shows the next light with the wait expected, updated at each
 position, and finds another route if the runner leaves the first one. After a minute or so of running, it measures their
-real pace, leaving out the stops, and uses it instead of the chosen one. More than 10% off, it plans again with it. It was tested in simulation and in an emulator, not yet on a real run. The choices and the results are in [Design choices](docs/design-choices.md#3-planning-a-running-route).
+real pace, leaving out the stops, and uses it instead of the chosen one. More than 10% off, it plans again with it. It also counts about 2 s to set off after each
+stop, then the runner's own delay, measured at the greens it foresaw. It was tested in simulation and in an emulator, not yet on a real run. The choices and the results are in [Design choices](docs/design-choices.md#3-planning-a-running-route).
 
 It estimates nothing itself. For every light of a route, it asks part 2 what the light will show when the runner gets
 there: the departure time, plus the distance divided by the pace.
