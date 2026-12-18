@@ -14,6 +14,7 @@ that link them, on [the cloud](#between-the-phone-and-the-cloud) and [privacy](#
 | Choice | Instead of | Why | What it costs |
 | --- | --- | --- | --- |
 | **Infer the light from the walk**: who waits, then crosses, saw it turn green | Only asking the user to tap, or filming the light | Logs come without any effort or camera | The end of the green is never seen, and some people cross on red |
+| **Infer nothing in a vehicle**: above 7 m/s, or above 2.5 m/s without steps, around the wait | Android's activity recognition | A bus stopping at a red light then setting off looks like someone who waited. Speed and steps are already measured, so it costs nothing | A runner whose phone in a bag does not feel the steps loses their greens. Inferred greens come 20 s late |
 | **Sample according to the distance** to the nearest light: GPS every 1 s to 30 s | GPS every second all the time | Saves battery away from crossings. The saving itself was not measured | More states to handle |
 | **GPS only** for positions | Android's low-power positioning and geofences | These need internet access, or react too late and within about 100 m, too coarse to tell crossings apart | Less accurate between tall buildings, where the steps take over |
 | **Ask when several crossings fit** | Picking the likeliest | A log at the wrong light would corrupt its cycle | Interrupts the user now and then |

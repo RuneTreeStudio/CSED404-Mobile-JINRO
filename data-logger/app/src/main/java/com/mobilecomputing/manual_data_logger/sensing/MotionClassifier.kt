@@ -19,6 +19,10 @@ class MotionClassifier {
     var sinceMs = 0L
         private set
 
+    /** What the accelerometer felt at the last update, null if it is off. */
+    var shaking: Shaking? = null
+        private set
+
     fun onAccelerometer(elapsedMs: Long, magnitude: Float) = gait.onSample(elapsedMs, magnitude)
 
     fun onFix(fix: Fix) {
@@ -28,6 +32,7 @@ class MotionClassifier {
 
     fun update(nowMs: Long): Motion {
         val shaking = gait.state(nowMs)
+        this.shaking = shaking
         val observed = classify(shaking, nowMs)
         when {
             observed == motion -> pending = null
