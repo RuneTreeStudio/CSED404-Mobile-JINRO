@@ -9,8 +9,10 @@ import com.mobilecomputing.manual_data_logger.routing.Ahead
 import com.mobilecomputing.manual_data_logger.routing.CycleWaits
 import com.mobilecomputing.manual_data_logger.routing.GeoPoint
 import com.mobilecomputing.manual_data_logger.routing.LightWaits
+import com.mobilecomputing.manual_data_logger.routing.PaceMeter
 import com.mobilecomputing.manual_data_logger.routing.Route
 import com.mobilecomputing.manual_data_logger.routing.RouteFollower
+import com.mobilecomputing.manual_data_logger.routing.RoutingConfig
 import com.mobilecomputing.manual_data_logger.routing.RunPlan
 import com.mobilecomputing.manual_data_logger.routing.RunPlanner
 import com.mobilecomputing.manual_data_logger.routing.RunRequest
@@ -39,7 +41,8 @@ import kotlinx.coroutines.withContext
  * @property passed how many of them the runner went through
  * @property route for a departure at [departureMs]. Null until it is worked out, or if it cannot be.
  * @property progress null before the departure
- * @property replanned true for a moment after the runner left the route and got another one
+ * @property plannedSpeed what [route] was planned with, in metres per second: the chosen pace, then the real one
+ * @property replanned true for a moment after the runner left the route or changed pace, and got another one
  * @property problem why there is no route
  */
 data class RouteState(
@@ -51,6 +54,7 @@ data class RouteState(
     val secondsPerKm: Int = 360,
     val route: Route? = null,
     val departureMs: Long = 0,
+    val plannedSpeed: Double? = null,
     val progress: RouteProgress? = null,
     val replanned: Boolean = false,
     val busy: Boolean = false,
@@ -59,8 +63,17 @@ data class RouteState(
     val speed: Double get() = 1000.0 / secondsPerKm
 }
 
-/** @property metres from the start of the route */
-class RouteProgress(val metres: Double, val ahead: Ahead, val isOff: Boolean, val hasArrived: Boolean)
+/**
+ * @property metres from the start of the route
+ * @property pace measured, in metres per second. Null until enough of the run is known.
+ */
+class RouteProgress(
+    val metres: Double,
+    val ahead: Ahead,
+    val isOff: Boolean,
+    val hasArrived: Boolean,
+    val pace: Double? = null
+)
 
 /** The route that the user is choosing, or following. Everything is worked out on the phone. */
 class RouteViewModel(application: Application) : AndroidViewModel(application) {
@@ -75,6 +88,8 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
     private var follower: RouteFollower? = null
     private var reached = emptyList<Double>() // how far along the route each point still to reach is
     private var home: GeoPoint? = null // where a loop ends
+    private var pace = PaceMeter() // of this run, kept when the route is planned again
+    private var plannedAtMs = 0L
 
     init {
         viewModelScope.launch {
@@ -122,7 +137,10 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val fix = SensingSession.state.value.fix ?: return fail("Votre position n'est pas encore connue.")
-        if (!asked.running) home = fix.place // a loop changed on the way still ends where it started
+        if (!asked.running) {
+            home = fix.place // a loop changed on the way still ends where it started
+            pace = PaceMeter()
+        }
         plan(RunRequest(fix.place, stops(asked)), asked) { plan, departureMs ->
             when (plan) {
                 is RunPlan.Found -> {
@@ -148,8 +166,11 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
             val planner = planner()
             waits = CycleWaits(CycleDownload.get(getApplication()).cycles.first().orEmpty().values.toList())
             val departureMs = GpsClock.nowMs()
-            val plan = withContext(Dispatchers.Default) { planner.plan(request, departureMs, asked.speed, waits) }
-            _state.update { it.copy(busy = false) }
+            // Once the runner has set off, how fast they really go.
+            val speed = pace.speed?.takeIf { asked.running } ?: asked.speed
+            val plan = withContext(Dispatchers.Default) { planner.plan(request, departureMs, speed, waits) }
+            _state.update { it.copy(busy = false, plannedSpeed = speed) }
+            plannedAtMs = departureMs
             onDone(plan, departureMs)
         }
     }
@@ -172,19 +193,26 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
         if (_state.value.progress?.hasArrived == true) return
         val before = follower.metres
         follower.onPosition(fix.elapsedMs, fix.place, fix.accuracy.toDouble())
+        pace.onFix(fix.elapsedMs, fix.speed?.toDouble())
+        val measured = pace.speed
         val justReached = reached.count { it > before && it <= follower.metres }
         _state.update {
             it.copy(
                 passed = (it.passed + justReached).coerceAtMost(it.points.size),
                 progress = RouteProgress(
                     metres = follower.metres,
-                    ahead = follower.ahead(GpsClock.nowMs(), it.speed, waits),
+                    ahead = follower.ahead(GpsClock.nowMs(), measured ?: it.plannedSpeed ?: it.speed, waits),
                     isOff = follower.isOff,
-                    hasArrived = follower.hasArrived
+                    hasArrived = follower.hasArrived,
+                    pace = measured
                 )
             )
         }
-        if (follower.isOff && !_state.value.busy) replan(fix, follower)
+        if (_state.value.busy) return
+        val planned = _state.value.plannedSpeed
+        val paceChanged = measured != null && planned != null && PaceMeter.differs(measured, planned) &&
+            GpsClock.nowMs() - plannedAtMs >= RoutingConfig.PACE_REPLAN_MS
+        if (follower.isOff || paceChanged) replan(fix, follower)
     }
 
     /** From where the runner is now, through the points still to reach. Until it works, the old route stays. */

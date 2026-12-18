@@ -36,7 +36,8 @@ fun RouteState.progressTitle(): String? {
 fun RouteState.progressDetail(): String? {
     val progress = progress?.takeIf { !it.hasArrived } ?: return null
     val left = "Reste ${formatDistance(progress.ahead.metres)}, environ ${minutes(progress.ahead.seconds)}"
-    return if (replanned) "Parcours recalculé · $left" else left
+    val pace = progress.pace?.let { "allure ${formatPace((1000 / it).roundToInt())}" }
+    return listOfNotNull("Parcours recalculé".takeIf { replanned }, left, pace).joinToString(" · ")
 }
 
 /** Never "go": this is an estimate, and the runner has to look at the light. */

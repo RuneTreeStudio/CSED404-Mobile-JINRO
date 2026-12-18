@@ -26,6 +26,13 @@ object RoutingConfig {
     const val MAX_SPEED = 7.0 // m/s, to look further ahead after a time without position
     const val ARRIVED_M = 20.0
 
+    // The runner's real pace, see PaceMeter.
+    const val MIN_MOVING_SPEED = 1.0 // m/s: slower, they are stopping or starting at a light
+    const val PACE_WINDOW_MS = 120_000L // long enough for a few fixes far from lights, where GPS is read every 10 s
+    const val MIN_PACE_FIXES = 8
+    const val PACE_CHANGE = 0.10 // further from the planned pace, the waits foreseen no longer hold
+    const val PACE_REPLAN_MS = 60_000L // at most one new plan a minute for the pace
+
     const val TURN_BACK_S = 20.0 // what turning round must save at least, when planning again
 }
 

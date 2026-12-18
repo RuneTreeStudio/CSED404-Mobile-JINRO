@@ -40,6 +40,8 @@ class RouteTextTest {
         assertEquals("Parcours terminé", state(arrived = true).progressTitle())
         assertEquals("Reste 2,3 km, environ 15 min", state().progressDetail())
         assertEquals("Parcours recalculé · Reste 2,3 km, environ 15 min", state().copy(replanned = true).progressDetail())
+        val measured = state().let { it.copy(progress = RouteProgress(40.0, it.progress!!.ahead, false, false, pace = 1000.0 / 372)) }
+        assertEquals("Reste 2,3 km, environ 15 min · allure 6:12 /km", measured.progressDetail())
         assertEquals("before leaving", null, RouteState().progressTitle())
     }
 
