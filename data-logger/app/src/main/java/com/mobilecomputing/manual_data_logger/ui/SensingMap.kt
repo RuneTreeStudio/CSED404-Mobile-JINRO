@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Explore
@@ -48,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.mobilecomputing.manual_data_logger.data.db.Crossing
 import com.mobilecomputing.manual_data_logger.data.db.SignalStatus
+import com.mobilecomputing.manual_data_logger.data.location.LocationService
 import com.mobilecomputing.manual_data_logger.data.sensor.CompassReading
 import com.mobilecomputing.manual_data_logger.geo.angleBetween
 import com.mobilecomputing.manual_data_logger.geo.normalizeDegrees
@@ -94,6 +96,10 @@ private const val TAP_TOLERANCE_DP = 28f
  * @param onPlace gets the latitude and longitude of every tap while a route is being chosen, instead of [onTap]
  * @param entry the light just recorded: its crossing blinks, and while it is being chosen taps go to [onEntryTap]
  * @param onMoveEnd gets each move of an end of the crossing the user is drawing
+ * @param picking whether taps near the user are about the session: false while the list or the settings are open
+ * @param lights every light with its expected colour, tapped to see it in [onLightTap]
+ * @param points the light states logged without a crossing, and the one shown, if any
+ * @param focus where to look: the map stops following the user to show it
  */
 @Composable
 fun SensingMap(
@@ -107,6 +113,11 @@ fun SensingMap(
     entry: LastEntry? = null,
     onEntryTap: (Double, Double, Double) -> Unit = { _, _, _ -> },
     onMoveEnd: (Int, Double, Double) -> Unit = { _, _, _ -> },
+    picking: Boolean = true,
+    lights: LightMarks = LightMarks(),
+    onLightTap: (String) -> Unit = {},
+    points: PointMarks = PointMarks(),
+    focus: MapFocus? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -118,7 +129,9 @@ fun SensingMap(
     val touching = remember { AtomicBoolean() }
 
     val handleTap by rememberUpdatedState { latitude: Double, longitude: Double, tolerance: Double ->
-        if (route.choosing) {
+        if (!picking) {
+            false
+        } else if (route.choosing) {
             onPlace(latitude, longitude)
             true
         } else if (entry != null) {
@@ -140,6 +153,8 @@ fun SensingMap(
     val entryLayer = remember {
         EntryOverlay(context.resources.displayMetrics.density) { end, lat, lon -> onMoveEnd(end, lat, lon) }
     }
+    val cycleLayer = remember { CycleOverlay(context.resources.displayMetrics.density) { onLightTap(it) } }
+    val pointLayer = remember { PointOverlay(context.resources.displayMetrics.density) }
     val mapView = remember {
         createMapView(context).apply {
             isTilesScaledToDpi = true
@@ -147,7 +162,13 @@ fun SensingMap(
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
             controller.setZoom(13.0)
             controller.setCenter(POHANG)
-            overlays.addAll(listOf(routeLine, crossingLayer, live, routeMarks, entryLayer, CopyrightOverlay(context)))
+            // Taps go to the top first: the session's crossings near the user before the lights.
+            overlays.addAll(
+                listOf(
+                    routeLine, crossingLayer, cycleLayer, pointLayer, live, routeMarks, entryLayer,
+                    CopyrightOverlay(context)
+                )
+            )
             onTouch(touching) { following = false }
         }
     }
@@ -178,6 +199,30 @@ fun SensingMap(
         live.stale = stale
         live.highlights = highlights
         mapView.invalidate()
+    }
+
+    LaunchedEffect(lights) {
+        cycleLayer.markers = lights.cycles
+        cycleLayer.plain = lights.toLog
+        mapView.invalidate()
+    }
+    LaunchedEffect(points) {
+        pointLayer.points = points
+        mapView.invalidate()
+    }
+    LaunchedEffect(focus) {
+        val target = focus ?: return@LaunchedEffect
+        following = false
+        mapView.controller.animateTo(GeoPoint(target.latitude, target.longitude), target.zoom, MOVE_MS)
+    }
+    // Without a session, still start where the user is.
+    LaunchedEffect(Unit) {
+        if (fix != null || focus != null) return@LaunchedEffect
+        val here = LocationService(context).getCurrentLocation() ?: return@LaunchedEffect
+        if (state.fix == null && focus == null) {
+            mapView.controller.setZoom(17.0)
+            mapView.controller.setCenter(GeoPoint(here.latitude, here.longitude))
+        }
     }
 
     // The halo blinks as long as the user may want to check the crossing.
@@ -336,6 +381,7 @@ private fun Legend(open: Boolean, withRoute: Boolean, onToggle: () -> Unit, modi
     ) {
         if (open) {
             Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                LegendDot("Cycle estimé : rond vert, carré rouge")
                 LegendRow(CURRENT_COLOR, "Actuel ou le plus proche")
                 LegendRow(VALIDATE_COLOR, "À valider")
                 LegendRow(CROSSING_COLOR, "Avec feu")
@@ -346,6 +392,17 @@ private fun Legend(open: Boolean, withRoute: Boolean, onToggle: () -> Unit, modi
         } else {
             Icon(Icons.Rounded.Info, contentDescription = "Légende", modifier = Modifier.padding(8.dp))
         }
+    }
+}
+
+@Composable
+private fun LegendDot(text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.width(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Box(Modifier.size(7.dp).background(Color(0xFF2E7D32), CircleShape))
+            Box(Modifier.size(7.dp).background(Color(0xFFC62828), RoundedCornerShape(1.dp)))
+        }
+        Text(text, style = MaterialTheme.typography.labelSmall)
     }
 }
 

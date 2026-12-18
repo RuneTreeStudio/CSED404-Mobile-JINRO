@@ -42,6 +42,9 @@ sealed interface MapTap {
 
     /** Not known to have a signal: ask before adding one, since a tap can be a slip. */
     data class Ask(val crossing: Crossing) : MapTap
+
+    /** Tapped again once it is the one the session is about: the user wants to see its light. */
+    data class Open(val crossing: Crossing) : MapTap
 }
 
 /** Whether the user is close enough to [crossing] to say something about it. */
@@ -50,7 +53,8 @@ fun SensingState.isWithinReach(crossing: Crossing): Boolean =
 
 /**
  * What the user means by tapping the map at a position. Not limited to the suggested crossings,
- * so a tap can also correct a wrong match, but they must be standing next to the crossing.
+ * so a tap can also correct a wrong match, but they must be standing next to the crossing. A tap on the crossing
+ * already matched opens its light.
  */
 fun SensingState.tapAt(
     latitude: Double,
@@ -66,6 +70,7 @@ fun SensingState.tapAt(
         .minByOrNull { it.second }
         ?.first ?: return null
     if (!crossing.hasSignal) return MapTap.Ask(crossing)
+    if (crossing.id == matched?.crossing?.id) return MapTap.Open(crossing)
 
     val match = (mode as? Mode.Detecting)?.match ?: return null
     val suggested = (match as? Match.Ambiguous)?.candidates?.find { it.crossing.id == crossing.id }

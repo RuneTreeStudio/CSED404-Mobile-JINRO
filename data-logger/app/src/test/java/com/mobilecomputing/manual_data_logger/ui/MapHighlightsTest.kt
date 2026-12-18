@@ -71,6 +71,12 @@ class MapHighlightsTest {
     }
 
     @Test
+    fun tap_onTheMatchedCrossingOpensItsLight() {
+        val state = at(Mode.Detecting(Match.Matched(candidate(north))))
+        assertEquals(MapTap.Open(north), state.tapOn(1.0, 10.0))
+    }
+
+    @Test
     fun tap_asksAboutACrossingWithoutASignal() {
         val ask = MapTap.Ask(plain)
         assertEquals(ask, at(Mode.Idle).tapOn(-10.0, 0.0))

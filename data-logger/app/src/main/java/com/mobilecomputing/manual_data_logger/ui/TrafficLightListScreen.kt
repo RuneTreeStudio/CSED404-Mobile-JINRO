@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -34,105 +35,81 @@ import java.util.*
 private val RED = Color(0xFFC62828)
 private val GREEN = Color(0xFF2E7D32)
 
-/** One card per physical light, with its states as a list inside. */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * One card per physical light, with its states as a list inside. Touching a light or a state shows it on the map.
+ *
+ * @param focusId the light to bring into view with its states open, when coming back from it
+ */
 @Composable
-fun TrafficLightListScreen(
+fun LightsList(
     viewModel: TrafficLightViewModel,
-    focusId: String? = null
+    focusId: String?,
+    onShowLight: (crossingId: String) -> Unit,
+    onShowPoint: (TrafficLightPoint) -> Unit
 ) {
     val log by viewModel.lightLog.collectAsState()
-    val crossings by viewModel.crossings.collectAsState()
     val cycles by viewModel.cycles.collectAsState()
-    var assigning by remember { mutableStateOf<TrafficLightPoint?>(null) }
     var confirmingDelete by remember { mutableStateOf(false) }
     val isEmpty = log.lights.isEmpty() && log.unassigned.isEmpty()
     val listState = rememberLazyListState()
 
-    // Opened from the map: scroll once to that light, whose card opens itself.
+    // Back from a light: scroll once to it, whose card opens itself.
     var scrolledTo by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(focusId, log.lights) {
         val index = log.lights.indexOfFirst { it.crossing.id == focusId }
         if (index >= 0 && scrolledTo != focusId) {
-            listState.scrollToItem(index)
+            listState.scrollToItem(index + 1) // after the title
             scrolledTo = focusId
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Feux enregistrés (${log.lights.size})", fontWeight = FontWeight.Bold) },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                ),
-                actions = {
-                    if (!isEmpty) {
-                        IconButton(onClick = { confirmingDelete = true }) {
-                            Icon(Icons.Rounded.Delete, contentDescription = "Tout supprimer")
-                        }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        state = listState,
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        item(key = "title") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Feux enregistrés (${log.lights.size})",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                if (!isEmpty) {
+                    IconButton(onClick = { confirmingDelete = true }) {
+                        Icon(Icons.Rounded.Delete, contentDescription = "Tout supprimer")
                     }
                 }
-            )
+            }
         }
-    ) { innerPadding ->
         if (isEmpty) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-                contentAlignment = Alignment.Center
-            ) {
+            item(key = "empty") {
                 Text(
-                    text = "Aucun feu enregistré pour le moment.",
+                    "Aucun feu enregistré pour le moment.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-                state = listState,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(log.lights, key = { "light-${it.number}" }) { light ->
-                    LightCard(
-                        light,
-                        cycles?.get(light.crossing.id),
-                        viewModel,
-                        focused = light.crossing.id == focusId,
-                        onMove = { assigning = it }
-                    )
-                }
-                if (log.unassigned.isNotEmpty()) {
-                    item(key = "unassigned") {
-                        UnassignedCard(
-                            log.unassigned,
-                            onAssign = { assigning = it },
-                            onDelete = viewModel::deletePoint
-                        )
-                    }
-                }
+        }
+        items(log.lights, key = { "light-${it.number}" }) { light ->
+            LightCard(
+                light,
+                cycles?.get(light.crossing.id),
+                viewModel,
+                focused = light.crossing.id == focusId,
+                onShowLight = { onShowLight(light.crossing.id) },
+                onShowPoint = onShowPoint
+            )
+        }
+        if (log.unassigned.isNotEmpty()) {
+            item(key = "unassigned") {
+                UnassignedCard(log.unassigned, onShowPoint = onShowPoint, onDelete = viewModel::deletePoint)
             }
         }
     }
 
-    assigning?.let { point ->
-        AssignDialog(
-            point = point,
-            crossings = crossings,
-            numbers = log.numbers,
-            onPick = {
-                viewModel.assignPoint(point, it)
-                assigning = null
-            },
-            onDismiss = { assigning = null }
-        )
-    }
     if (confirmingDelete) {
         AlertDialog(
             onDismissRequest = { confirmingDelete = false },
@@ -157,7 +134,8 @@ private fun LightCard(
     cycle: LightCycle?,
     viewModel: TrafficLightViewModel,
     focused: Boolean,
-    onMove: (TrafficLightPoint) -> Unit
+    onShowLight: () -> Unit,
+    onShowPoint: (TrafficLightPoint) -> Unit
 ) {
     var expanded by rememberSaveable { mutableStateOf(focused) }
     val uncertain = light.crossing.signal == SignalStatus.NEAR
@@ -166,8 +144,8 @@ private fun LightCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { expanded = !expanded }
-                .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                .clickable(onClick = onShowLight)
+                .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -184,10 +162,12 @@ private fun LightCard(
                 )
             }
             StateBadge(light.latest)
-            Icon(
-                if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                contentDescription = if (expanded) "Réduire" else "Voir les états"
-            )
+            IconButton(onClick = { expanded = !expanded }) {
+                Icon(
+                    if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = if (expanded) "Réduire" else "Voir les états"
+                )
+            }
         }
         if (uncertain) {
             Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp)) {
@@ -205,7 +185,7 @@ private fun LightCard(
                 EntryRows(
                     entries,
                     light.crossing,
-                    onClick = { entry -> if (entry is LightEntry.Tapped) onMove(entry.point) },
+                    onClick = { entry -> if (entry is LightEntry.Tapped) onShowPoint(entry.point) else onShowLight() },
                     onDelete = { entry ->
                         when (entry) {
                             is LightEntry.Tapped -> viewModel.deletePoint(entry.point)
@@ -232,7 +212,7 @@ private fun PatternHeader(pattern: CyclePattern) {
 @Composable
 private fun UnassignedCard(
     points: List<TrafficLightPoint>,
-    onAssign: (TrafficLightPoint) -> Unit,
+    onShowPoint: (TrafficLightPoint) -> Unit,
     onDelete: (TrafficLightPoint) -> Unit
 ) {
     LogCard {
@@ -242,19 +222,19 @@ private fun UnassignedCard(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
-            Detail("Touchez un état pour choisir son feu.")
+            Detail("Touchez un état pour le voir sur la carte et choisir son feu.")
         }
         HorizontalDivider()
         EntryRows(
             points.map { LightEntry.Tapped(it) },
             crossing = null,
-            onClick = { onAssign((it as LightEntry.Tapped).point) },
+            onClick = { onShowPoint((it as LightEntry.Tapped).point) },
             onDelete = { onDelete((it as LightEntry.Tapped).point) }
         )
     }
 }
 
-/** One line per entry, under the day it was logged on. Only tapped entries can be clicked. */
+/** One line per entry, under the day it was logged on. */
 @Composable
 private fun EntryRows(
     entries: List<LightEntry>,
@@ -274,7 +254,7 @@ private fun EntryRows(
                 EntryRow(
                     entry,
                     crossing,
-                    onClick = if (entry is LightEntry.Tapped) ({ onClick(entry) }) else null,
+                    onClick = { onClick(entry) },
                     onDelete = { onDelete(entry) }
                 )
             }
@@ -320,7 +300,7 @@ private fun EntryRow(entry: LightEntry, crossing: Crossing?, onClick: (() -> Uni
 }
 
 @Composable
-private fun AssignDialog(
+fun AssignDialog(
     point: TrafficLightPoint,
     crossings: List<Crossing>,
     numbers: Map<String, Long>,
@@ -373,7 +353,7 @@ private fun LogCard(content: @Composable ColumnScope.() -> Unit) = Card(
 
 /** The state in its colour. A light seen to turn green shows both colours, in order. */
 @Composable
-private fun StateBadge(entry: LightEntry) {
+fun StateBadge(entry: LightEntry) {
     val turnedGreen = entry is LightEntry.Inferred && entry.turnedGreen
     Row(
         Modifier
@@ -403,7 +383,7 @@ private fun BadgePart(text: String, color: Color) = Text(
 )
 
 @Composable
-private fun Detail(text: String) = Text(
+fun Detail(text: String) = Text(
     text,
     style = MaterialTheme.typography.bodySmall,
     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -428,3 +408,68 @@ private fun formatShortDateTime(millis: Long): String =
 
 fun formatDateTime(millis: Long): String =
     SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.FRANCE).format(Date(millis))
+
+/** A state the user logged, shown on the map where they were: its light can be changed, or it can be deleted. */
+@Composable
+fun PointPanel(
+    point: TrafficLightPoint,
+    viewModel: TrafficLightViewModel,
+    onBack: () -> Unit
+) {
+    val crossings by viewModel.crossings.collectAsState()
+    val log by viewModel.lightLog.collectAsState()
+    var assigning by remember { mutableStateOf(false) }
+    val crossing = crossings.find { it.id == point.crossingId }
+    val entry = LightEntry.Tapped(point)
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 4.dp, end = 16.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Revenir à la liste")
+            }
+            Text(formatTime(point.datetime), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            StateBadge(entry)
+        }
+        Column(Modifier.padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                crossing?.let { c -> listOfNotNull(log.numbers[c.id]?.let(::lightName), "axe ${c.axisLabel()}").joinToString(" · ") }
+                    ?: "Sans feu identifié",
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Detail(
+                listOfNotNull(
+                    formatDay(point.datetime),
+                    "compteur ${point.counterValue ?: "non saisi"}",
+                    point.locationAccuracy?.let { "position à ${it.toInt()}\u00A0m près" }
+                ).joinToString(" · ")
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { assigning = true }) {
+                    Text(if (crossing == null) "Choisir son feu" else "Changer de feu")
+                }
+                TextButton(onClick = {
+                    viewModel.deletePoint(point)
+                    onBack()
+                }) { Text("Supprimer", color = MaterialTheme.colorScheme.error) }
+            }
+        }
+    }
+
+    if (assigning) {
+        AssignDialog(
+            point = point,
+            crossings = crossings,
+            numbers = log.numbers,
+            onPick = {
+                viewModel.assignPoint(point, it)
+                assigning = false
+            },
+            onDismiss = { assigning = false }
+        )
+    }
+}
