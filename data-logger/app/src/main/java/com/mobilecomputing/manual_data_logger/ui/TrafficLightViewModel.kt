@@ -18,6 +18,9 @@ import com.mobilecomputing.manual_data_logger.data.location.LocationService
 import com.mobilecomputing.manual_data_logger.data.sensor.CompassReading
 import com.mobilecomputing.manual_data_logger.data.sensor.CompassService
 import com.mobilecomputing.manual_data_logger.geo.destination
+import com.mobilecomputing.manual_data_logger.geo.offsetMetres
+import com.mobilecomputing.manual_data_logger.sensing.Fix
+import com.mobilecomputing.manual_data_logger.routing.GeoPoint
 import com.mobilecomputing.manual_data_logger.sensing.Candidate
 import com.mobilecomputing.manual_data_logger.sensing.HeadingSource
 import com.mobilecomputing.manual_data_logger.sensing.Mode
@@ -25,6 +28,8 @@ import com.mobilecomputing.manual_data_logger.sensing.SensingConfig
 import com.mobilecomputing.manual_data_logger.sensing.SensingSession
 import com.mobilecomputing.manual_data_logger.sensing.SensingState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -76,6 +81,12 @@ class TrafficLightViewModel(application: Application) : AndroidViewModel(applica
     val mapLights: StateFlow<List<MapLight>> = combine(lightLog, crossings, cycles, ::mapLights)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    private val _lastEntry = MutableStateFlow<LastEntry?>(null)
+
+    /** The light just recorded, until the user is sure of its crossing. */
+    val lastEntry: StateFlow<LastEntry?> = _lastEntry.asStateFlow()
+    private var entryTimeout: Job? = null
+
     private val _uiMessage = MutableStateFlow<String?>(null)
     val uiMessage: StateFlow<String?> = _uiMessage.asStateFlow()
 
@@ -103,7 +114,24 @@ class TrafficLightViewModel(application: Application) : AndroidViewModel(applica
 
     fun setSensingWatched(watched: Boolean) = SensingSession.setWatched(watched)
 
-    fun pickCrossing(candidate: Candidate) = SensingSession.pin(candidate)
+    fun pickCrossing(candidate: Candidate) {
+        picked = sensing.value.fix?.let { candidate to it }
+        SensingSession.pin(candidate)
+    }
+
+    /** The crossing the user picked and where they were, so a light recorded there goes to it even without a fresh fix. */
+    private var picked: Pair<Candidate, Fix>? = null
+
+    /** The user's pick while they stay next to it, otherwise what the session matched. */
+    private fun recordedAt(state: SensingState, fresh: Boolean): Candidate? {
+        val now = state.fix
+        val pick = picked?.takeIf { (_, at) ->
+            now != null && offsetMetres(at.latitude, at.longitude, now.latitude, now.longitude).length <=
+                SensingConfig.WAIT_RADIUS_M + now.accuracy
+        }
+        if (pick == null) picked = null
+        return pick?.first ?: state.matched?.takeIf { fresh }
+    }
 
     /** Records that there is a signal where the user stands, adding the crossing if it is unknown. */
     fun confirmCrossingHere() {
@@ -177,7 +205,7 @@ class TrafficLightViewModel(application: Application) : AndroidViewModel(applica
         val fix = sensing.value.fix?.takeIf {
             SystemClock.elapsedRealtime() - it.elapsedMs <= SensingConfig.FIX_MAX_AGE_MS
         }
-        val match = if (fix != null) sensing.value.matched else null
+        val match = recordedAt(sensing.value, fresh = fix != null)
 
         // Reset state
         _counterValue.value = ""
@@ -199,13 +227,121 @@ class TrafficLightViewModel(application: Application) : AndroidViewModel(applica
                 locationAccuracy = fix?.accuracy ?: location?.takeIf { it.hasAccuracy() }?.accuracy
             )
 
-            val lightNumber = database.savePoint(point)
-
-            val color = if (isRed) "Feu Rouge" else "Feu Vert"
-            val link = if (lightNumber != null) " (${lightName(lightNumber)})" else ""
-            _uiMessage.value = "$color enregistré avec succès !$link"
+            val crossing = crossings.value.find { it.id == point.crossingId }
+            val (id, lightNumber) = database.savePoint(point)
+            show(
+                LastEntry(
+                    point = point.copy(id = id),
+                    crossing = crossing,
+                    lightNumber = lightNumber,
+                    previousSignal = crossing?.signal,
+                    step = if (crossing == null) EntryStep.Choosing else EntryStep.Saved,
+                    blink = 1
+                )
+            )
             onComplete()
         }
+    }
+
+    /** To give the last light recorded another crossing. */
+    fun changeEntryCrossing() = update { it.copy(step = EntryStep.Choosing, problem = null) }
+
+    /** The user tapped the map while choosing the crossing of the last light. */
+    fun tapForEntry(latitude: Double, longitude: Double, toleranceMetres: Double) {
+        when (val tap = entryTapAt(latitude, longitude, toleranceMetres, sensing.value.fix, crossings.value)) {
+            is EntryTap.Found -> assignEntry(tap.crossing)
+            EntryTap.TooFar -> update { it.copy(problem = "Ce passage est à plus de ${ASSIGN_RADIUS_M.toInt()} m de vous.") }
+            EntryTap.Nothing -> Unit // a tap beside the crossings, or a slip
+        }
+    }
+
+    /** A new crossing, from where the light was recorded and where the user faces, to be placed by its ends. */
+    fun drawEntryCrossing() {
+        val point = _lastEntry.value?.point ?: return
+        val declination = declinationAt(point.latitude, point.longitude)
+        val heading = shownHeading(sensing.value.heading, compass.value, declination)?.degrees ?: 0.0
+        update { it.copy(step = draftCrossing(point.latitude, point.longitude, heading), problem = null) }
+    }
+
+    /** @param end 0 for the first end of the new crossing, 1 for the other */
+    fun moveDraftEnd(end: Int, latitude: Double, longitude: Double) = update {
+        val draft = it.step as? EntryStep.Drawing ?: return@update it
+        val moved = GeoPoint(latitude, longitude)
+        it.copy(step = if (end == 0) draft.copy(a = moved) else draft.copy(b = moved), problem = null)
+    }
+
+    fun confirmDraft() {
+        val draft = _lastEntry.value?.step as? EntryStep.Drawing ?: return
+        draft.problem()?.let { problem -> return update { it.copy(problem = problem) } }
+        val crossing = Crossing(
+            id = "local:${UUID.randomUUID()}",
+            latA = draft.a.lat,
+            lonA = draft.a.lon,
+            latB = draft.b.lat,
+            lonB = draft.b.lon,
+            signal = SignalStatus.CONFIRMED,
+            geometry = CrossingGeometry.USER
+        )
+        viewModelScope.launch {
+            crossingDao.insertMissing(listOf(crossing))
+            assignEntry(crossing)
+        }
+    }
+
+    /** One step back: from a new crossing to choosing, from choosing to the crossing the light had. */
+    fun backFromEntry() {
+        val entry = _lastEntry.value ?: return
+        when {
+            entry.step is EntryStep.Drawing -> update { it.copy(step = EntryStep.Choosing, problem = null) }
+            entry.step == EntryStep.Choosing && entry.crossing != null -> show(entry.copy(step = EntryStep.Saved, problem = null))
+            else -> dismissEntry() // it stays without a crossing, to be given one from the list
+        }
+    }
+
+    fun dismissEntry() {
+        entryTimeout?.cancel()
+        _lastEntry.value = null
+    }
+
+    private fun assignEntry(crossing: Crossing) {
+        val entry = _lastEntry.value ?: return
+        viewModelScope.launch {
+            val (_, lightNumber) = database.savePoint(entry.point.assignedTo(crossing))
+            // Saving there had confirmed the old crossing: a wrong match must not leave it so.
+            val old = entry.crossing
+            if (old != null && old.id != crossing.id && entry.previousSignal != null && dao.countPointsAt(old.id) == 0) {
+                crossingDao.setSignal(old.id, entry.previousSignal)
+            }
+            show(
+                entry.copy(
+                    point = entry.point.assignedTo(crossing),
+                    crossing = crossing,
+                    lightNumber = lightNumber,
+                    previousSignal = if (old?.id == crossing.id) entry.previousSignal else crossing.signal,
+                    step = EntryStep.Saved,
+                    blink = entry.blink + 1,
+                    problem = null
+                )
+            )
+        }
+    }
+
+    /** Shows [entry]. Once its crossing is chosen, it goes away by itself. */
+    private fun show(entry: LastEntry) {
+        entryTimeout?.cancel()
+        _lastEntry.value = entry
+        if (entry.step == EntryStep.Saved) {
+            entryTimeout = viewModelScope.launch {
+                delay(ENTRY_SHOWN_MS)
+                if (_lastEntry.value?.step == EntryStep.Saved) _lastEntry.value = null
+            }
+        }
+    }
+
+    private fun update(edit: (LastEntry) -> LastEntry) {
+        val entry = _lastEntry.value ?: return
+        entryTimeout?.cancel()
+        _lastEntry.value = edit(entry)
     }
 
     fun deletePoint(point: TrafficLightPoint) {
@@ -236,6 +372,10 @@ class TrafficLightViewModel(application: Application) : AndroidViewModel(applica
 
     fun clearUiMessage() {
         _uiMessage.value = null
+    }
+
+    private companion object {
+        const val ENTRY_SHOWN_MS = 10_000L
     }
 
     override fun onCleared() {

@@ -1,5 +1,6 @@
 package com.mobilecomputing.manual_data_logger.ui
 
+import android.hardware.GeomagneticField
 import com.mobilecomputing.manual_data_logger.data.sensor.CompassReading
 import com.mobilecomputing.manual_data_logger.geo.normalizeDegrees
 import com.mobilecomputing.manual_data_logger.sensing.Heading
@@ -24,6 +25,10 @@ fun shownHeading(sensed: Heading?, compass: CompassReading?, declination: Float)
     )
     else -> sensed
 }
+
+/** Of magnetic north, in degrees east of true north. */
+fun declinationAt(latitude: Double, longitude: Double): Float =
+    GeomagneticField(latitude.toFloat(), longitude.toFloat(), 0f, System.currentTimeMillis()).declination
 
 /** Where an angle turning smoothly to [target] is after [elapsedMs], by the shorter side. */
 fun turnTowards(current: Double, target: Double, elapsedMs: Long): Double {

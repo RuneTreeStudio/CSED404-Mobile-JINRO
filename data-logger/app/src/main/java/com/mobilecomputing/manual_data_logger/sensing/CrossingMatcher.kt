@@ -1,6 +1,7 @@
 package com.mobilecomputing.manual_data_logger.sensing
 
 import com.mobilecomputing.manual_data_logger.data.db.Crossing
+import com.mobilecomputing.manual_data_logger.data.db.SignalStatus
 import com.mobilecomputing.manual_data_logger.geo.DirectedCrossing
 import com.mobilecomputing.manual_data_logger.geo.angleBetween
 import com.mobilecomputing.manual_data_logger.geo.directedFrom
@@ -12,7 +13,8 @@ import kotlin.math.hypot
  *
  * Each crossing is scored on how close its near kerb is and how well its axis fits the heading.
  * Scores are compared with each other and with "none of these", so similar crossings come out as
- * [Match.Ambiguous] rather than as a guess.
+ * [Match.Ambiguous] rather than as a guess. A crossing only near a light on the map counts less than one known to have
+ * it: around a junction, the small crossings often have none.
  */
 object CrossingMatcher {
 
@@ -53,7 +55,8 @@ object CrossingMatcher {
         val angle = heading?.let {
             gaussian(angleBetween(it.degrees, directed.axis.bearing) / it.sigma)
         } ?: 1.0
-        return distance * angle
+        val signal = if (directed.crossing.signal == SignalStatus.NEAR) SensingConfig.PROBABLE_SIGNAL_WEIGHT else 1.0
+        return distance * angle * signal
     }
 
     private fun gaussian(z: Double) = exp(-z * z / 2)

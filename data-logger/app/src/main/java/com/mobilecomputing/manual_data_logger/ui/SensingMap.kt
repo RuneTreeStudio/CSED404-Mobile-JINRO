@@ -7,7 +7,6 @@ import android.graphics.Paint
 import android.graphics.Point
 import android.graphics.RectF
 import android.graphics.Typeface
-import android.hardware.GeomagneticField
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.ViewConfiguration
@@ -84,6 +83,7 @@ val POHANG = GeoPoint(36.019, 129.343)
 private const val TURN_STEP_MS = 33L
 private const val MOVE_MS = 400L // shorter than the time between two fixes
 private const val CHOOSING_ZOOM = 15.0
+private const val DRAWING_ZOOM = 20.0
 private const val TAP_TOLERANCE_DP = 28f
 
 /**
@@ -92,6 +92,8 @@ private const val TAP_TOLERANCE_DP = 28f
  * @param compass of the screen, only to draw where the user is facing
  * @param asked the crossing without a signal that the user is being asked about after tapping it
  * @param onPlace gets the latitude and longitude of every tap while a route is being chosen, instead of [onTap]
+ * @param entry the light just recorded: its crossing blinks, and while it is being chosen taps go to [onEntryTap]
+ * @param onMoveEnd gets each move of an end of the crossing the user is drawing
  */
 @Composable
 fun SensingMap(
@@ -102,6 +104,9 @@ fun SensingMap(
     onTap: (MapTap) -> Unit,
     route: RouteState,
     onPlace: (Double, Double) -> Unit,
+    entry: LastEntry? = null,
+    onEntryTap: (Double, Double, Double) -> Unit = { _, _, _ -> },
+    onMoveEnd: (Int, Double, Double) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -116,6 +121,10 @@ fun SensingMap(
         if (route.choosing) {
             onPlace(latitude, longitude)
             true
+        } else if (entry != null) {
+            // While drawing, a tap beside the ends must not do anything else.
+            if (entry.step !is EntryStep.Drawing) onEntryTap(latitude, longitude, tolerance)
+            true
         } else {
             val tap = state.tapAt(latitude, longitude, tolerance, crossings)
             tap?.let(onTap)
@@ -128,6 +137,9 @@ fun SensingMap(
     val live = remember {
         LiveOverlay(context.resources.displayMetrics.density) { lat, lon, m -> handleTap(lat, lon, m) }
     }
+    val entryLayer = remember {
+        EntryOverlay(context.resources.displayMetrics.density) { end, lat, lon -> onMoveEnd(end, lat, lon) }
+    }
     val mapView = remember {
         createMapView(context).apply {
             isTilesScaledToDpi = true
@@ -135,7 +147,7 @@ fun SensingMap(
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
             controller.setZoom(13.0)
             controller.setCenter(POHANG)
-            overlays.addAll(listOf(routeLine, crossingLayer, live, routeMarks, CopyrightOverlay(context)))
+            overlays.addAll(listOf(routeLine, crossingLayer, live, routeMarks, entryLayer, CopyrightOverlay(context)))
             onTouch(touching) { following = false }
         }
     }
@@ -168,10 +180,33 @@ fun SensingMap(
         mapView.invalidate()
     }
 
+    // The halo blinks as long as the user may want to check the crossing.
+    val blinking = entry?.crossing?.takeIf { entry.step == EntryStep.Saved }
+    val drawing = entry?.step as? EntryStep.Drawing
+    LaunchedEffect(blinking, entry?.blink) {
+        entryLayer.blinking = blinking
+        mapView.invalidate()
+        while (blinking != null) {
+            delay(TURN_STEP_MS)
+            mapView.invalidate()
+        }
+    }
+    LaunchedEffect(drawing) {
+        entryLayer.draft = drawing
+        mapView.invalidate()
+    }
+    // Close up on the new crossing, and keep the map still while its ends are placed.
+    LaunchedEffect(drawing != null) {
+        val draft = drawing ?: return@LaunchedEffect
+        following = false
+        mapView.controller.setZoom(DRAWING_ZOOM)
+        mapView.controller.setCenter(GeoPoint((draft.a.lat + draft.b.lat) / 2, (draft.a.lon + draft.b.lon) / 2))
+    }
+
     // The compass changes many times a second, so it goes straight to the map rather than through a recomposition.
     val sensed by rememberUpdatedState(state.heading)
     val declination by rememberUpdatedState(
-        remember(fix?.latitude?.toInt(), fix?.longitude?.toInt()) { fix?.declination() ?: 0f }
+        remember(fix?.latitude?.toInt(), fix?.longitude?.toInt()) { fix?.let { declinationAt(it.latitude, it.longitude) } ?: 0f }
     )
     // Choosing a route is easier with the north up, and the map must not turn while the user looks around.
     val turning by rememberUpdatedState(headingUp && !route.choosing)
@@ -274,9 +309,6 @@ private val Tier.zoom: Double
         Tier.NEAR, Tier.STATIONARY -> 17.0
         Tier.FAR -> 16.0
     }
-
-private fun Fix.declination(): Float =
-    GeomagneticField(latitude.toFloat(), longitude.toFloat(), 0f, System.currentTimeMillis()).declination
 
 /** True once [fix] is too old to be where the user is now. */
 @Composable

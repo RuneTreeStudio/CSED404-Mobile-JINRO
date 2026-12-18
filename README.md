@@ -142,9 +142,14 @@ nothing in the walk shows it.
   tapped while crossing marks the inferred green as contradicted.
 - **A tap describes the moment it was made.** Its time is the first countdown digit typed, or the button press
   if there is none.
+- **Each tap shows its crossing** with a blue halo that blinks for 10 s. "Changer" lets the user tap another
+  crossing within 60 m. Without a crossing, the user can tap one or draw one from their position and heading,
+  then drag its ends from kerb to kerb.
+- **A crossing the user picks on the map** takes the next taps as long as they stay within about 10 m.
 - **Taps without an identified crossing** are kept apart until the user picks their light.
 - **Probable lights:** of the 505 crossings with a light, 349 are only assumed to have one because a traffic
-  signal is within 35 m. Walking across does not prove it, so the app asks the user to confirm or reject it.
+  signal is within 35 m. Walking across does not prove it. Matching gives them less weight than sure lights,
+  and the user can mark one "Pas de feu à ce passage".
 
 ## Part 2: estimate the cycle of a light
 

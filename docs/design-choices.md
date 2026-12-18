@@ -17,6 +17,9 @@ that link them, on [the cloud](#between-the-phone-and-the-cloud) and [privacy](#
 | **Sample according to the distance** to the nearest light: GPS every 1 s to 30 s | GPS every second all the time | Saves battery away from crossings. The saving itself was not measured | More states to handle |
 | **GPS only** for positions | Android's low-power positioning and geofences | These need internet access, or react too late and within about 100 m, too coarse to tell crossings apart | Less accurate between tall buildings, where the steps take over |
 | **Ask when several crossings fit** | Picking the likeliest | A log at the wrong light would corrupt its cycle | Interrupts the user now and then |
+| **A probable light counts for a quarter** of a sure one when matching | Treating it like a sure one | Around a junction the small crossings often have no light, yet a signal stands within 35 m. Alone, a probable crossing is still matched | A probable one that does have a light loses to a sure one as close. The user can still tap it |
+| **Show where a tap went, blinking, and let the user change it** after the tap | Making them choose before Red or Green | The moment of the colour change matters more: it is kept, and only its crossing changes | A wrong crossing stays if the user does not look within 10 s. The log can still fix it |
+| **Let the user draw a missing crossing** from their position and heading, then drag its ends | Only the 14 m straight ahead guessed so far | The compass can be 20° off and crossings vary in length | One more screen to learn |
 | **Date everything with GPS time** | The phone's clock | That clock was 2.7 s fast on two walks, and the logs of several phones need one common time | Without any GPS fix, the phone's clock is used. The cloud refuses logs more than 30 s off |
 
 ## 2. Estimating the cycle of a light

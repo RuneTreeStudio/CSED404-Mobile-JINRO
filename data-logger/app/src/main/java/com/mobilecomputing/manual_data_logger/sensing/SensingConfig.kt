@@ -23,6 +23,7 @@ object SensingConfig {
     const val MATCH_MIN_CONFIDENCE = 0.75
     const val CANDIDATE_MIN_CONFIDENCE = 0.1
     const val MAX_CANDIDATES = 3
+    const val PROBABLE_SIGNAL_WEIGHT = 0.25 // alone, it is still matched; next to a sure one at the same distance, it loses
 
     // Heading
     const val COURSE_MIN_SPEED = 0.8 // m/s; GPS course is noise below this

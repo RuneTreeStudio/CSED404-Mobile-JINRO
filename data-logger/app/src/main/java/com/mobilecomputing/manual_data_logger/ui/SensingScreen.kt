@@ -57,6 +57,7 @@ import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberMultiplePermissionsState
 import com.mobilecomputing.manual_data_logger.data.db.Crossing
+import com.mobilecomputing.manual_data_logger.data.db.SignalStatus
 import com.mobilecomputing.manual_data_logger.sensing.Match
 import com.mobilecomputing.manual_data_logger.sensing.Mode
 import com.mobilecomputing.manual_data_logger.sensing.SensingState
@@ -164,6 +165,7 @@ private fun BatteryExemption() {
 private fun SessionScreen(state: SensingState, viewModel: TrafficLightViewModel, routeViewModel: RouteViewModel) {
     val route by routeViewModel.state.collectAsState()
     val crossings by viewModel.crossings.collectAsState()
+    val entry by viewModel.lastEntry.collectAsState()
     var askedId by remember { mutableStateOf<String?>(null) }
     val asked = crossings.find { it.id == askedId && !it.hasSignal && state.isWithinReach(it) }
     // Once answered or left behind, the question must not come back by itself.
@@ -192,6 +194,9 @@ private fun SessionScreen(state: SensingState, viewModel: TrafficLightViewModel,
                 },
                 route = route,
                 onPlace = routeViewModel::addPoint,
+                entry = entry,
+                onEntryTap = viewModel::tapForEntry,
+                onMoveEnd = viewModel::moveDraftEnd,
                 modifier = Modifier.fillMaxSize()
             )
             Column(
@@ -207,7 +212,9 @@ private fun SessionScreen(state: SensingState, viewModel: TrafficLightViewModel,
         if (route.choosing) RoutePanel(route, routeViewModel)
         else {
             RouteProgressBar(route, onClose = routeViewModel::clear)
-            EntryPanel(state, viewModel, asked, onCancelAsked = { askedId = null })
+            val shown = entry
+            if (shown != null) EntryCard(shown, state, viewModel)
+            else EntryPanel(state, viewModel, asked, onCancelAsked = { askedId = null })
         }
     }
 }
@@ -249,14 +256,71 @@ private fun EntryPanel(
                         .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (state.matched != null) {
+                    state.matched?.let { matched ->
                         Text(
                             "Ce n'est pas le bon ? Touchez le bon passage sur la carte.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        // Around a junction the small crossings often have none, yet the map only says "probably".
+                        if (matched.crossing.signal == SignalStatus.NEAR) {
+                            TextButton(onClick = { viewModel.setHasSignal(matched.crossing, false) }) {
+                                Text("Pas de feu à ce passage")
+                            }
+                        }
                     }
                     EntryPad(counterValue, viewModel, onSubmitted = { open = false })
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The light just recorded: which crossing it went to, blinking on the map, or how to give it one. Its time is kept
+ * whatever the user does here.
+ */
+@Composable
+private fun EntryCard(entry: LastEntry, state: SensingState, viewModel: TrafficLightViewModel) {
+    BackHandler(onBack = viewModel::backFromEntry)
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 8.dp) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                entry.title(),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                entry.detail(state.fix),
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (entry.problem != null) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                when (entry.step) {
+                    EntryStep.Saved -> {
+                        OutlinedButton(onClick = viewModel::changeEntryCrossing) { Text("Changer") }
+                        Button(onClick = viewModel::dismissEntry) { Text("C'est le bon") }
+                    }
+                    EntryStep.Choosing -> {
+                        OutlinedButton(onClick = viewModel::drawEntryCrossing) { Text("Créer un passage ici") }
+                        TextButton(onClick = viewModel::backFromEntry) {
+                            Text(if (entry.crossing == null) "Plus tard" else "Annuler")
+                        }
+                    }
+                    is EntryStep.Drawing -> {
+                        Button(onClick = viewModel::confirmDraft) { Text("Valider") }
+                        TextButton(onClick = viewModel::backFromEntry) { Text("Annuler") }
+                    }
                 }
             }
         }
