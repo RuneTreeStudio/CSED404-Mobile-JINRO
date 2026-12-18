@@ -6,7 +6,7 @@ what was not. The [README](../README.md#part-3-plan-a-running-route) gives the s
 
 **What exists today:** step 3.1, which finds a route before the run, through points chosen on the map. It is in the *Suivi* tab of the
 app. Its gains were measured in simulation only, not on real runs. Step 3.2 (adapt) is started: the app follows
-the runner along the route, measures their real pace and how long they take to set off at a green, and plans again if they leave it or go more than 10% faster or slower. Step 3.3 (guide) is not built.
+the runner along the route, measures their real pace and how long they take to set off at a green, counts down to the best moment to leave, and plans again if they leave it or go more than 10% faster or slower. Step 3.3 (guide) is not built.
 
 1. [In short](#1-in-short)
 2. [What counts in a route, and what does not](#2-what-counts-in-a-route-and-what-does-not)
@@ -414,12 +414,10 @@ Every figure is then in `app/build/reports/route-simulation.md`.
 **Next**
 - **Loops proposed by the app**, for a given distance. Today the runner chooses the points. With a single one, the way back is often the same street.
 - **3.2 Adapt:** following the route, planning again after leaving it, using the real pace of the runner, and the delay to
-  set off after each stop are done. Missing:
+  set off after each stop, and a countdown to the best moment to leave are done. Missing:
   proposing a better route on the way, and suggesting to slow down. The last two need cycles that are right
   to a few seconds, so they wait for the comparison with real lights.
-  - **A countdown to set off**, at the start of the run and after each red light. The waits are foreseen for a precise departure
-    time, so leaving 10 s late can be enough to miss the greens. At the start, the app could count down to the best departure in the
-    next minute or so. If the runner leaves at another time, the route is planned again from then.
+  - **A countdown after each red light**, like the one at the start. It belongs to 3.3, for how it is heard or felt.
 - **3.3 Guide:** short sounds or vibrations. The countdown belongs here too, for how it is heard or felt. At a light it says "get
   ready", never "go": it is an estimate, so the runner looks at the light before crossing.
 

@@ -36,7 +36,7 @@ that link them, on [the cloud](#between-the-phone-and-the-cloud) and [privacy](#
 
 ## 3. Planning a running route
 
-3.1 is built, and the start of 3.2: following the route, planning again when the runner leaves it, and using their real pace and delay to set off. They are in the app, but the
+3.1 is built, and the start of 3.2: following the route, planning again when the runner leaves it, using their real pace and delay to set off, and a countdown to the best moment to leave. They are in the app, but the
 gains were only measured in simulation. The rest is planned. [Route planning](route-planning.md) explains it in
 detail, with the formulas.
 
@@ -102,6 +102,7 @@ Following the route:
 | **Start from the street where the runner is, and avoid turning them round** for less than 20 s | The nearest junction, maybe behind them | Nobody likes to turn back for a few seconds | These values are guesses, to be tuned on real runs |
 | **Measure the real pace from GPS speeds while moving**: the median over 2 min, without the stops | The chosen pace, or the distance over the time | The waits depend on when each light is reached. Stops at lights would make the pace look slow, and the planner counts them apart | Needs 8 fixes on the move first, so the chosen pace is used for the first minute or so |
 | **Count about 2 s to set off after each stop**, then the runner's own delay: the median of their departures after a green the cycle foresaw | No delay | Nobody leaves at the very second of the green, and the next lights are then reached later than planned. Part 2 uses the same 2 s for people who walk | A cycle a few seconds off makes a departure look early or late: those over 8 s are left out. The delay is forgotten when the app is closed |
+| **Count down to the best moment to leave in the next minute**, tried every 5 s. Waiting at the start counts as plain time, waiting at a light double, as in the planner. A later departure must save 5 s | Leaving at once | The waits hold for one departure time, and standing at the start is easier than stopping on the way | Leaving more than 5 s early or late, the route is planned again from then |
 | **Plan again when the pace is more than 10% off** the one planned with, at most once a minute | Never, or at each change | 5% off already costs 27 s of waiting in the simulation, but a route must not change all the time | A runner who keeps changing speed gets a new route each minute |
 | **Update the waits, but keep the route**, while the runner follows it | A new route at each position | A route that keeps changing cannot be followed | A better one that appears on the way is not proposed yet |
 
@@ -132,6 +133,8 @@ green length of part 2, and lights within 60 m sharing a cycle. `RouteSimulation
   made again after each light.
 - **Counting the delay to set off helps.** A runner who takes 2 s to leave after each stop waits 121 s on routes planned
   without it, 97 s with it: without it, the next lights are reached 2 s later than planned.
+- **Waiting for the best moment to leave saves little time, but stops.** Counting the wait at the start, 92 s are lost
+  instead of 94 s, but the runner stops 1.8 times on the way instead of 2.3.
 - **Every known light helps:** 153 s with a quarter of them, 138 s with half, 108 s with all, planning again each time.
 
 The gain is probably optimistic. Crossing a street without a light costs nothing here, real lights may follow other plans,
