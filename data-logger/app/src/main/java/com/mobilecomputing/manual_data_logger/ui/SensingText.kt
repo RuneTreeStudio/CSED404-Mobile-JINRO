@@ -18,7 +18,7 @@ private val COMPASS_POINTS = listOf("N", "NE", "E", "SE", "S", "SO", "O", "NO")
 private fun compassPoint(bearing: Double) = COMPASS_POINTS[(bearing / 45).roundToInt() % 8]
 
 /** One line for the notification and the top of the tracking screen. */
-fun SensingState.summary(): String = when (val mode = mode) {
+fun SensingState.summary(): String = if (inVehicle) "En véhicule" else when (val mode = mode) {
     is Mode.Detecting -> when (mode.match) {
         is Match.Matched -> "Au passage piéton : notez le feu"
         is Match.Ambiguous -> "Plusieurs passages possibles"
@@ -33,6 +33,7 @@ fun SensingState.summary(): String = when (val mode = mode) {
 /** The line under [summary]: which light it is about, or what the user should do. */
 fun SensingState.detail(lightNumbers: Map<String, Long>): String? {
     val fix = fix ?: return null
+    if (inVehicle) return "Les feux ne sont pas relevés en véhicule."
     return when (val mode = mode) {
         is Mode.Detecting -> when (val match = mode.match) {
             is Match.Matched -> listOfNotNull(

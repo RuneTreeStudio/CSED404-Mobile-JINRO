@@ -23,6 +23,8 @@ class SensingEngine(private val onCrossed: (Crossed) -> Unit) {
     private val compass = WalkCompass()
     private val setOffs = SetOffDetector(compass)
     private val reported = ArrayDeque<Crossed>()
+    private val vehicle = VehicleGuard()
+    private val held = mutableListOf<Crossed>() // until the ride after them shows who made them
 
     private var signalled = emptyList<Crossing>()
     private var unsignalled = emptyList<Crossing>()
@@ -63,7 +65,10 @@ class SensingEngine(private val onCrossed: (Crossed) -> Unit) {
         this.compass.onYaw(elapsedMs, compass, gyro, heldToRead)
 
     /** The session is over: decides about the last walks with what is known. */
-    fun finish() = settle()
+    fun finish() {
+        settle()
+        release(Long.MAX_VALUE)
+    }
 
     /** The user said which crossing they are at. Holds until they walk away from this spot. */
     fun pin(candidate: Candidate) {
@@ -79,6 +84,7 @@ class SensingEngine(private val onCrossed: (Crossed) -> Unit) {
         headings.onFix(fix)
         compass.onFix(fix)
         modes.onFix(fix)
+        vehicle.onFix(fix, motion.shaking)
         return refresh(nowMs)
     }
 
@@ -94,12 +100,15 @@ class SensingEngine(private val onCrossed: (Crossed) -> Unit) {
         val tier = polling.update(nowMs, fix, nearest?.distanceMetres, currentMotion, motion.sinceMs)
 
         val match = pinnedMatch(fix) ?: CrossingMatcher.match(fix, heading, signalled)
-        val mode = modes.update(
+        val riding = vehicle.inVehicle(fix.elapsedMs)
+        val modeOnFoot = modes.update(
             nowMs, fix, heading, currentMotion, motion.sinceMs,
             atCrossing = tier == Tier.AT_CROSSING,
             match = match,
             signalled = signalled
         ) { CrossingMatcher.match(fix, heading, unsignalled) }
+        // A vehicle at a stop is not someone at a crossing.
+        val mode = if (riding) Mode.Idle else modeOnFoot
 
         detector.update(nowMs, fix, currentMotion, motion.sinceMs, signalled)?.takeIf(::isPlausible)?.let {
             val timed = setOffs.timed(it)
@@ -109,7 +118,8 @@ class SensingEngine(private val onCrossed: (Crossed) -> Unit) {
         compass.learn(nowMs, currentMotion, motion.sinceMs)
         setOffs.update(nowMs, fix, currentMotion, motion.sinceMs, signalled)?.let(::report)
 
-        state = SensingState(true, fix, heading, currentMotion, tier, mode, nearest, inferredGreens)
+        release(nowMs)
+        state = SensingState(true, fix, heading, currentMotion, tier, mode, nearest, inferredGreens, riding)
         return state
     }
 
@@ -143,8 +153,18 @@ class SensingEngine(private val onCrossed: (Crossed) -> Unit) {
         if (known) return
         reported.addLast(crossed)
         if (reported.size > 10) reported.removeFirst()
-        inferredGreens++
-        onCrossed(crossed)
+        held += crossed
+    }
+
+    /** Passes on the walks held long enough to tell, unless they were rides. */
+    private fun release(nowMs: Long) {
+        val ready = held.filter { nowMs == Long.MAX_VALUE || vehicle.canJudge(it, nowMs) }
+        held -= ready.toSet()
+        for (crossed in ready) {
+            if (vehicle.byVehicle(crossed)) continue
+            inferredGreens++
+            onCrossed(crossed)
+        }
     }
 
     private fun pinnedMatch(fix: Fix): Match? {

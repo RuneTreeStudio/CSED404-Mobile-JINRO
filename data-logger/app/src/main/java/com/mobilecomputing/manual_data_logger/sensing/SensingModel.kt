@@ -73,7 +73,8 @@ data class SensingState(
     val tier: Tier = Tier.NEAR,
     val mode: Mode = Mode.Idle,
     val nearest: Nearest? = null,
-    val inferredGreens: Int = 0
+    val inferredGreens: Int = 0,
+    val inVehicle: Boolean = false // in a bus, a car or on a scooter: no light is inferred then
 ) {
     /** The crossing an observation made now belongs to, if that is clear. */
     val matched: Candidate?

@@ -77,6 +77,15 @@ object SensingConfig {
     const val DIRECT_MAX_GAP_MS = 5_000L
     const val TRACK_KEPT_MS = 120_000L
 
+    // Vehicles, see VehicleGuard. A bus stopping at a light and setting off again looks like someone who waited.
+    const val VEHICLE_SPEED = 7.0 // m/s: faster than anyone runs for long
+    const val NO_STEPS_SPEED = 2.5 // m/s: faster than walking, so without steps it is a ride
+    const val RIDING_FIXES = 3 // a few seconds, not one odd fix
+    const val VEHICLE_BEFORE_MS = 60_000L // before the wait: how they came
+    const val VEHICLE_AFTER_MS = 20_000L // after setting off: a bus is at speed by then
+    const val VEHICLE_HOLD_MS = 120_000L // stopped in traffic, still in the vehicle
+    const val VEHICLE_KEPT_MS = 300_000L // longer than any red light, plus the time around it
+
     // Direction from how the phone is turned, see WalkCompass. For when GPS cannot be followed.
     const val STRAIGHT_MS = 26_000L // GPS needs about this long to show the right direction after a turn
     const val STRAIGHT_TURN_DEG = 20.0
