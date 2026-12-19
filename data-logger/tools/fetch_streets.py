@@ -10,7 +10,7 @@ Two kinds of rows:
     kind:      PATH, STEPS, QUIET, MEDIUM or MAIN
     crossing…: how one crosses this street on foot at that end
                -     freely
-               x     not at all: a large road without any crossing there
+               x     not at all: a large road without any crossing there, or a crossing set back at another junction
                n     at a crossing without a light
                id    at this light, as in pohang_crossings.tsv
     line:      the points in between, as "dLat,dLon" steps in 1e-5 degrees from the first junction
@@ -42,6 +42,7 @@ SKIPPED_SERVICE = {"parking_aisle", "driveway", "drive-through", "emergency_acce
 
 CROSSING_REACH_M = 45  # how far from a junction its crossings can be
 CROSSING_GAP_M = 6  # a crossing drawn beside a street rather than over it
+AT_JUNCTION_M = 2  # a crossing this close to a junction is at it
 SAME_STREET_DEG = 45
 
 LAT_M = 111_320.0
@@ -213,12 +214,19 @@ class CrossingFinder:
         while candidates:
             nodes = self.streets[street][1]
             line = [self.points[n] for n in (nodes if nodes[0] == node else nodes[::-1])]
-            for a, b in zip(line, line[1:]):
+            for i, (a, b) in enumerate(zip(line, line[1:])):
                 met = [(m, id_) for id_, c, d in candidates if (m := meeting_point(a, b, c, d)) is not None]
                 # At the same spot, a light says more than a crossing without one.
                 met = [m for m in met if walked + m[0] <= CROSSING_REACH_M]
                 if met:
-                    return min(met, key=lambda m: (round(m[0]), m[1] == "n"))[1]
+                    along, id_ = min(met, key=lambda m: (round(m[0]), m[1] == "n"))
+                    # Set back at the next junction, where the crossing is mapped as a way of its own: the street is
+                    # crossed there, so not in the middle of this junction. A quiet street without a light still is.
+                    set_back = walked + along > AT_JUNCTION_M and i == len(line) - 2 and \
+                        math.dist(a, b) - along <= AT_JUNCTION_M
+                    if set_back:
+                        return "-" if kind == "QUIET" and id_ == "n" else "x"
+                    return id_
                 walked += math.dist(a, b)
                 if walked > CROSSING_REACH_M:
                     break

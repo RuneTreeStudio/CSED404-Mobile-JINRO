@@ -56,6 +56,20 @@ class FetchStreetsTest(unittest.TestCase):
         light = ("osm:way/9", *kerbs(-8, 15, 8, 15))
         self.assertIn(("MAIN", "osm:way/9"), self.streets(ways, [light]))
 
+    def test_a_crossing_set_back_at_another_junction_is_crossed_there_only(self):
+        kerb_w, kerb_e = (5, -8, 20), (6, 8, 20)
+        ways = [
+            way(1, "primary", [SOUTH, M, (7, 0, 20), NORTH]),
+            way(2, "residential", [WEST, M, EAST]),
+            way(3, "footway", [kerb_w, (7, 0, 20), kerb_e], footway="crossing"),
+        ]
+        light = ("osm:way/3", *kerbs(-8, 20, 8, 20))
+        streets = self.streets(ways, [light])
+        self.assertIn(("MAIN", "x"), streets)  # not in the middle of the crossroads
+        self.assertNotIn(("MAIN", "osm:way/3"), streets)
+        rows = [r.split("\t") for r in fetch_streets.build(ways, [light])]
+        self.assertTrue(any(r[0] == "E" and r[3] == "MAIN" and "osm:way/3" in r[4:6] for r in rows))  # but there
+
     def test_only_streets_one_may_walk_along_are_kept(self):
         ways = [
             way(1, "residential", [WEST, M, EAST]),
