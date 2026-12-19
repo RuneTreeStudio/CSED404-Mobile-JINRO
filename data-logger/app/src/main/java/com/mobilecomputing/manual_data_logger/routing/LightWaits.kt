@@ -24,3 +24,12 @@ class CycleWaits(cycles: List<LightCycle>) : LightWaits {
         }
     }
 }
+
+/**
+ * Nobody sets off at the very second of the green: they react, look, then pick up speed. After each stop, the runner
+ * loses [seconds] more, so the next lights are reached that much later.
+ */
+class WithStartup(private val waits: LightWaits, private val seconds: Double) : LightWaits {
+    override fun secondsAt(lightId: String, epochMs: Long): Double? =
+        waits.secondsAt(lightId, epochMs)?.let { if (it > 0) it + seconds else it }
+}

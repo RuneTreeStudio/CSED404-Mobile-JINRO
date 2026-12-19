@@ -2,6 +2,7 @@ package com.mobilecomputing.manual_data_logger.ui
 
 import com.mobilecomputing.manual_data_logger.routing.LightStop
 import com.mobilecomputing.manual_data_logger.routing.Route
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /** e.g. "4,2 km · 25 min, dont 1 min 10 s d'attente" */
@@ -20,6 +21,16 @@ fun Route.lightsDetail(): String {
     }
 }
 
+/**
+ * After "Partir", until the runner sets off: the moment the route was planned for. Leaving a few seconds early or late,
+ * it is planned again.
+ */
+fun RouteState.countdownTitle(nowMs: Long): String? {
+    if (!running || departed || route == null) return null
+    val seconds = ceil((departureMs - nowMs) / 1000.0).toInt()
+    return if (seconds >= 1) "Départ dans $seconds s" else "C'est le moment de partir"
+}
+
 /** The next light, or what happened to the route. */
 fun RouteState.progressTitle(): String? {
     val progress = progress ?: return null
@@ -36,7 +47,8 @@ fun RouteState.progressTitle(): String? {
 fun RouteState.progressDetail(): String? {
     val progress = progress?.takeIf { !it.hasArrived } ?: return null
     val left = "Reste ${formatDistance(progress.ahead.metres)}, environ ${minutes(progress.ahead.seconds)}"
-    return if (replanned) "Parcours recalculé · $left" else left
+    val pace = progress.pace?.let { "allure ${formatPace((1000 / it).roundToInt())}" }
+    return listOfNotNull("Parcours recalculé".takeIf { replanned }, left, pace).joinToString(" · ")
 }
 
 /** Never "go": this is an estimate, and the runner has to look at the light. */

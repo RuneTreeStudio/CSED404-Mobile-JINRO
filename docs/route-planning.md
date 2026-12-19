@@ -6,7 +6,7 @@ what was not. The [README](../README.md#part-3-plan-a-running-route) gives the s
 
 **What exists today:** step 3.1, which finds a route before the run, through points chosen on the map. It is in the *Suivi* tab of the
 app. Its gains were measured in simulation only, not on real runs. Step 3.2 (adapt) is started: the app follows
-the runner along the route and plans again if they leave it. Step 3.3 (guide) is not built.
+the runner along the route, measures their real pace and how long they take to set off at a green, counts down to the best moment to leave, and plans again if they leave it or go more than 10% faster or slower. Step 3.3 (guide) is not built.
 
 1. [In short](#1-in-short)
 2. [What counts in a route, and what does not](#2-what-counts-in-a-route-and-what-does-not)
@@ -91,6 +91,10 @@ This gives 57,418 corners: as many around a junction as there are streets.
 
 **Which light is it?** For each end of a street, the script looks for a crossing drawn over it, within 45 m of the junction. It
 uses the same list as the rest of the app (`pohang_crossings.tsv`), so the ids of the lights match those of the cycles.
+
+When the crossing is set back and drawn as a path of its own, it meets the street at another junction. The street is then crossed
+there only, with its light, and no longer in the middle of the main junction: the route makes the detour to the crossing, as a
+pedestrian does. A quiet street without a light can still be crossed at the corner.
 
 | What is found near the junction | How the street is crossed (`CrossingRule`) |
 | --- | --- |
@@ -356,18 +360,19 @@ The route is planned with what the runner believes, then followed with the true 
 
 | Route | Wait | Stops | Lights met | Length | Along main roads |
 | --- | --- | --- | --- | --- | --- |
-| Shortest | 420 s | 6.1 | 6.9 | 3.92 km | 41% |
-| Lights avoided, cycles unknown | 152 s | 2.3 | 2.6 | 4.21 km | 14% |
-| **Planned with the cycles** | **94 s** | 2.3 | 3.9 | 4.20 km | 15% |
-| Same with $\alpha = 1$ | 108 s | 2.5 | 4.1 | 4.17 km | 14% |
-| Same with $\alpha = 4$ | 92 s | 2.1 | 3.7 | 4.22 km | 18% |
+| Shortest | 415 s | 6.2 | 7.2 | 3.91 km | 31% |
+| Lights avoided, cycles unknown | 162 s | 2.3 | 2.6 | 4.20 km | 12% |
+| **Planned with the cycles** | **107 s** | 2.4 | 3.5 | 4.19 km | 13% |
+| Same with $\alpha = 1$ | 123 s | 2.7 | 3.8 | 4.15 km | 11% |
+| Same with $\alpha = 4$ | 100 s | 2.2 | 3.4 | 4.21 km | 15% |
 
-The second and third rows are the comparison that matters. Knowing the cycles, the runner meets **more** lights (3.9 instead of
-2.6) and waits **less** (94 s instead of 152 s): counting lights, as in [1], misses this. It is also why $\alpha = 2$ was kept: 4 saves
-only 2 s more.
+The second and third rows are the comparison that matters. Knowing the cycles, the runner meets **more** lights (3.5 instead of
+2.6) and waits **less** (107 s instead of 162 s): counting lights, as in [1], misses this. $\alpha = 4$ saves 7 s more, for 20 m more and more main roads: 2
+is kept until real runs say otherwise.
 
 **An example**, among the runs of another draw of made-up lights. The planned route is 150 m longer. It leaves the main road where the
-shortest one meets four lights in a row, and waits 176 s instead of 562 s:
+shortest one meets four lights in a row, and waits 176 s instead of 562 s. It was drawn before 19 December, when a street could
+still be crossed in the middle of a junction:
 
 ![Map of downtown Pohang: the shortest route follows the main road, the planned one goes through the small streets to its west, then joins it.](figures/example-route.svg)
 
@@ -375,19 +380,19 @@ shortest one meets four lights in a row, and waits 176 s instead of 562 s:
 
 | | Wait |
 | --- | --- |
-| Everything right | 108 s |
-| Pace off by 5% | 120 s (147 s if the first plan is kept) |
-| Pace off by 10% | 128 s (165 s if the first plan is kept) |
-| Half of the lights known | 138 s |
-| A quarter of the lights known | 153 s |
-| Cycles shifted by about 3 s | 120 s |
+| Everything right | 122 s |
+| Pace off by 5% | 133 s (138 s if the first plan is kept) |
+| Pace off by 10% | 139 s (157 s if the first plan is kept) |
+| Half of the lights known | 147 s |
+| A quarter of the lights known | 157 s |
+| Cycles shifted by about 3 s | 130 s |
 | Cycles shifted by about 10 s | 155 s |
-| Cycles shifted by about 30 s | 227 s |
+| Cycles shifted by about 30 s | 205 s |
 
-![Average wait: 108 s with the right cycles, 120 s off by about 3 s, 155 s by about 10 s, 227 s by about 30 s, against 152 s without knowing the cycles.](figures/cycle-error.svg)
+![Average wait: 122 s with the right cycles, 130 s off by about 3 s, 155 s by about 10 s, 205 s by about 30 s, against 162 s without knowing the cycles.](figures/cycle-error.svg)
 
-- **At about 10 s of error, knowing the cycles is of no use.** At 30 s, it does harm. Part 2 has to be right to a few seconds.
-- With everything right, planning again does slightly worse than keeping the first plan (108 s instead of 94 s). The likely reason is
+- **At about 10 s of error, knowing the cycles hardly helps.** At 30 s, it does harm. Part 2 has to be right to a few seconds.
+- With everything right, planning again does worse than keeping the first plan (122 s instead of 107 s). The likely reason is
   that the 15% of detour then only apply to what is left of the route, so there is less choice.
 
 To run it, from `data-logger/`:
@@ -413,15 +418,11 @@ Every figure is then in `app/build/reports/route-simulation.md`.
 
 **Next**
 - **Loops proposed by the app**, for a given distance. Today the runner chooses the points. With a single one, the way back is often the same street.
-- **3.2 Adapt:** following the route and planning again after leaving it are done. Missing: using the real pace of the runner instead
-  of the one they chose, proposing a better route on the way, and suggesting to slow down. The last two need cycles that are right
+- **3.2 Adapt:** following the route, planning again after leaving it, using the real pace of the runner, and the delay to
+  set off after each stop, and a countdown to the best moment to leave are done. Missing:
+  proposing a better route on the way, and suggesting to slow down. The last two need cycles that are right
   to a few seconds, so they wait for the comparison with real lights.
-  - **A countdown to set off**, at the start of the run and after each red light. The waits are foreseen for a precise departure
-    time, so leaving 10 s late can be enough to miss the greens. At the start, the app could count down to the best departure in the
-    next minute or so. If the runner leaves at another time, the route is planned again from then.
-  - **The delay to get going.** Nobody leaves at the very second of the green: they react, look, then pick up speed. Part 2
-    already uses a typical delay of about 2 s between the green and the departure of people who walk (`DELAY_MIDDLE_S`). The
-    planner and the simulation count none yet. It would be added after each wait, then corrected with the runner's own departures.
+  - **A countdown after each red light**, like the one at the start. It belongs to 3.3, for how it is heard or felt.
 - **3.3 Guide:** short sounds or vibrations. The countdown belongs here too, for how it is heard or felt. At a light it says "get
   ready", never "go": it is an estimate, so the runner looks at the light before crossing.
 

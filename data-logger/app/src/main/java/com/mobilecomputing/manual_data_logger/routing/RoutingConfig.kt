@@ -1,5 +1,7 @@
 package com.mobilecomputing.manual_data_logger.routing
 
+import com.mobilecomputing.manual_data_logger.cycle.CycleConfig
+
 /** Starting values, to be tuned with RouteSimulation. */
 object RoutingConfig {
     const val MAX_DETOUR = 1.15 // at most 15% longer than the shortest route
@@ -25,6 +27,27 @@ object RoutingConfig {
     const val LOOK_AHEAD_M = 150.0
     const val MAX_SPEED = 7.0 // m/s, to look further ahead after a time without position
     const val ARRIVED_M = 20.0
+
+    // The runner's real pace, see PaceMeter.
+    const val MIN_MOVING_SPEED = 1.0 // m/s: slower, they are stopping or starting at a light
+    const val PACE_WINDOW_MS = 120_000L // long enough for a few fixes far from lights, where GPS is read every 10 s
+    const val MIN_PACE_FIXES = 8
+    const val PACE_CHANGE = 0.10 // further from the planned pace, the waits foreseen no longer hold
+    const val PACE_REPLAN_MS = 60_000L // at most one new plan a minute for the pace
+
+    // The delay to set off once the light is green, see StartupMeter.
+    const val STARTUP_S = CycleConfig.DELAY_MIDDLE_S // the typical one of people who walk, until the runner's is known
+    const val MAX_STARTUP_S = 8.0 // later, the forecast was off, or the runner was not waiting for this green
+    const val MIN_STOP_MS = 3_000L // a shorter stop is not a wait at a light
+    const val MIN_STARTUPS = 3
+    const val STARTUP_LIGHT_M = 30.0 // waiting this close before a light of the route, the runner waits for it
+
+    // When to leave, see Departure.
+    const val START_WINDOW_S = 60.0 // longer, the runner would rather go
+    const val START_STEP_S = 5.0
+    const val START_GAIN_S = 5.0 // what waiting at the start must save, or the runner leaves now
+    const val DEPARTURE_OFF_MS = 5_000L // leaving earlier or later than this, the route is planned again
+    const val DEPARTED_M = 20.0 // this far along the route, the runner has left, even if GPS gave no speed
 
     const val TURN_BACK_S = 20.0 // what turning round must save at least, when planning again
 }
