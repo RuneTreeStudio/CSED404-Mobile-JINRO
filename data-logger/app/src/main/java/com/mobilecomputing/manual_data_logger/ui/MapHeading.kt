@@ -35,3 +35,19 @@ fun turnTowards(current: Double, target: Double, elapsedMs: Long): Double {
     val left = normalizeDegrees(target - current + 180) - 180
     return normalizeDegrees(current + left * (1 - exp(-elapsedMs / TURN_MS)))
 }
+
+/** What the button over the map shows, and does when tapped. */
+enum class LocateButton {
+    NO_PERMISSION, // a crossed-out dot: asks for the position
+    CENTER, // a dot: centres the map on the user
+    COMPASS_OFF, // a grey compass: the map is on the user, north up or turned by hand; turns it where they face
+    COMPASS_ON // a coloured compass: the map turns where the user faces; puts the north back up
+}
+
+/** While a route is chosen, the north stays up, so the compass cannot be turned on. */
+fun locateButton(granted: Boolean, following: Boolean, headingUp: Boolean, choosing: Boolean): LocateButton = when {
+    !granted -> LocateButton.NO_PERMISSION
+    !following -> LocateButton.CENTER
+    headingUp && !choosing -> LocateButton.COMPASS_ON
+    else -> LocateButton.COMPASS_OFF
+}
