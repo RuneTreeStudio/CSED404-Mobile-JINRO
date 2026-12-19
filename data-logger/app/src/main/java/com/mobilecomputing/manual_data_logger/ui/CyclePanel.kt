@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,8 +39,7 @@ fun CyclePanel(
     forecast: Forecast,
     nowMs: Long,
     numbers: Map<String, Long>,
-    onClose: () -> Unit,
-    onOpenInList: () -> Unit,
+    onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(modifier, color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 8.dp) {
@@ -53,6 +52,7 @@ fun CyclePanel(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                BackToList(onBack)
                 Column(Modifier.weight(1f).padding(top = 12.dp)) {
                     Text(
                         "${light.logged?.let { lightName(it.number) } ?: "Feu"} · ${light.crossing.axisLabel()}",
@@ -61,7 +61,6 @@ fun CyclePanel(
                     )
                     forecast.status()?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                 }
-                IconButton(onClose) { Icon(Icons.Rounded.Close, contentDescription = "Fermer") }
             }
             // Not for an unsettled cycle: the logs would scatter and look like a fact.
             if (forecast is Forecast.Known) {
@@ -75,11 +74,7 @@ fun CyclePanel(
             (forecast.pattern ?: cycle?.patterns?.singleOrNull())?.let { pattern ->
                 Section(pattern.logCount(), listOf(pattern.summary()))
             }
-            if (light.logged != null) {
-                TextButton(onClick = onOpenInList, modifier = Modifier.align(Alignment.End)) {
-                    Text("Voir dans la liste")
-                }
-            } else {
+            if (light.logged == null) {
                 Text(
                     "Aucun relevé sur ce téléphone : ce cycle vient des relevés partagés.",
                     style = MaterialTheme.typography.bodyMedium
@@ -91,9 +86,10 @@ fun CyclePanel(
 
 /** A light without a cycle yet, and how to get one. */
 @Composable
-fun LightToLogPanel(crossing: Crossing, text: String, onClose: () -> Unit) {
+fun LightToLogPanel(crossing: Crossing, text: String, onBack: () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 8.dp) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+            BackToList(onBack)
             Column(Modifier.weight(1f).padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     "Feu · ${crossing.axisLabel()}",
@@ -105,8 +101,15 @@ fun LightToLogPanel(crossing: Crossing, text: String, onClose: () -> Unit) {
                 }
                 Text(text, style = MaterialTheme.typography.bodyMedium)
             }
-            IconButton(onClose) { Icon(Icons.Rounded.Close, contentDescription = "Fermer") }
         }
+    }
+}
+
+/** In place of the list's title, back to it. */
+@Composable
+private fun BackToList(onBack: () -> Unit) {
+    IconButton(onBack, Modifier.padding(top = 4.dp)) {
+        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Revenir à la liste")
     }
 }
 

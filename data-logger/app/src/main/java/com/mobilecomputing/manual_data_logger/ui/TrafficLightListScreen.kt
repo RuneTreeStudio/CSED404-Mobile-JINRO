@@ -1,5 +1,6 @@
 package com.mobilecomputing.manual_data_logger.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -49,7 +50,6 @@ fun LightsList(
 ) {
     val log by viewModel.lightLog.collectAsState()
     val cycles by viewModel.cycles.collectAsState()
-    var confirmingDelete by remember { mutableStateOf(false) }
     val isEmpty = log.lights.isEmpty() && log.unassigned.isEmpty()
     val listState = rememberLazyListState()
 
@@ -70,19 +70,11 @@ fun LightsList(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item(key = "title") {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Feux enregistrés (${log.lights.size})",
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold
-                )
-                if (!isEmpty) {
-                    IconButton(onClick = { confirmingDelete = true }) {
-                        Icon(Icons.Rounded.Delete, contentDescription = "Tout supprimer")
-                    }
-                }
-            }
+            Text(
+                "Feux enregistrés (${log.lights.size})",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold
+            )
         }
         if (isEmpty) {
             item(key = "empty") {
@@ -108,21 +100,36 @@ fun LightsList(
                 UnassignedCard(log.unassigned, onShowPoint = onShowPoint, onDelete = viewModel::deletePoint)
             }
         }
+        if (!isEmpty) {
+            item(key = "delete") { DeleteLightsButton(viewModel::deleteAllEntries, Modifier.padding(top = 8.dp)) }
+        }
     }
+}
 
-    if (confirmingDelete) {
+/** Last in the list and in the settings, away from what is tapped often, and asked again before. */
+@Composable
+fun DeleteLightsButton(onDelete: () -> Unit, modifier: Modifier = Modifier) {
+    var confirming by remember { mutableStateOf(false) }
+    val red = MaterialTheme.colorScheme.error
+    OutlinedButton(
+        onClick = { confirming = true },
+        modifier = modifier.fillMaxWidth(),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = red),
+        border = BorderStroke(1.dp, red)
+    ) { Text("Supprimer la liste des feux") }
+    if (confirming) {
         AlertDialog(
-            onDismissRequest = { confirmingDelete = false },
-            title = { Text("Tout supprimer ?") },
+            onDismissRequest = { confirming = false },
+            title = { Text("Supprimer la liste des feux ?") },
             text = { Text("Tous les états saisis et déduits seront effacés. Les feux gardent leur numéro.") },
             confirmButton = {
                 TextButton(onClick = {
-                    viewModel.deleteAllEntries()
-                    confirmingDelete = false
-                }) { Text("Supprimer") }
+                    onDelete()
+                    confirming = false
+                }) { Text("Supprimer", color = red) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmingDelete = false }) { Text("Annuler") }
+                TextButton(onClick = { confirming = false }) { Text("Annuler") }
             }
         )
     }

@@ -85,6 +85,10 @@ class TrafficLightViewModel(application: Application) : AndroidViewModel(applica
 
     /** The light just recorded, until the user is sure of its crossing. */
     val lastEntry: StateFlow<LastEntry?> = _lastEntry.asStateFlow()
+
+    // A light the map is missing, that the user adds: by tapping its crossing, or by drawing a new one.
+    private val _lightToAdd = MutableStateFlow<EntryStep?>(null)
+    val lightToAdd: StateFlow<EntryStep?> = _lightToAdd.asStateFlow()
     private var entryTimeout: Job? = null
 
     private val _uiMessage = MutableStateFlow<String?>(null)
@@ -164,6 +168,65 @@ class TrafficLightViewModel(application: Application) : AndroidViewModel(applica
             crossingDao.insertMissing(listOf(crossing))
             _uiMessage.value = "Passage ajouté."
         }
+    }
+
+    fun startAddingLight() {
+        _lightToAdd.value = EntryStep.Choosing
+    }
+
+    /** The user tapped the map to show the crossing of the light to add. */
+    fun tapForLight(latitude: Double, longitude: Double, toleranceMetres: Double) {
+        when (val tap = entryTapAt(latitude, longitude, toleranceMetres, sensing.value.fix, crossings.value)) {
+            is EntryTap.Found -> {
+                if (tap.crossing.signal == SignalStatus.CONFIRMED || tap.crossing.signal == SignalStatus.TAGGED) {
+                    _uiMessage.value = "Ce passage a déjà un feu."
+                } else {
+                    setHasSignal(tap.crossing, true)
+                    _uiMessage.value = "Feu ajouté."
+                    _lightToAdd.value = null
+                }
+            }
+            EntryTap.TooFar -> _uiMessage.value = "Ce passage est à plus de ${ASSIGN_RADIUS_M.toInt()} m de vous."
+            EntryTap.Nothing -> Unit
+        }
+    }
+
+    /** No crossing on the map: a new one, from where the user stands and faces, to be placed by its ends. */
+    fun drawLight() {
+        val fix = sensing.value.fix ?: return run { _uiMessage.value = "Votre position n'est pas encore connue." }
+        val declination = declinationAt(fix.latitude, fix.longitude)
+        val heading = shownHeading(sensing.value.heading, compass.value, declination)?.degrees ?: 0.0
+        _lightToAdd.value = draftCrossing(fix.latitude, fix.longitude, heading)
+    }
+
+    fun moveLightEnd(end: Int, latitude: Double, longitude: Double) {
+        val draft = _lightToAdd.value as? EntryStep.Drawing ?: return
+        val moved = GeoPoint(latitude, longitude)
+        _lightToAdd.value = if (end == 0) draft.copy(a = moved) else draft.copy(b = moved)
+    }
+
+    fun confirmLight() {
+        val draft = _lightToAdd.value as? EntryStep.Drawing ?: return
+        draft.problem()?.let { _uiMessage.value = it; return }
+        val crossing = Crossing(
+            id = "local:${UUID.randomUUID()}",
+            latA = draft.a.lat,
+            lonA = draft.a.lon,
+            latB = draft.b.lat,
+            lonB = draft.b.lon,
+            signal = SignalStatus.CONFIRMED,
+            geometry = CrossingGeometry.USER
+        )
+        _lightToAdd.value = null
+        viewModelScope.launch {
+            crossingDao.insertMissing(listOf(crossing))
+            _uiMessage.value = "Passage et feu ajoutés."
+        }
+    }
+
+    /** From drawing back to choosing, from choosing to nothing. */
+    fun backFromAddingLight() {
+        _lightToAdd.value = if (_lightToAdd.value is EntryStep.Drawing) EntryStep.Choosing else null
     }
 
     /** The user's answer about a light the map is unsure of. */
