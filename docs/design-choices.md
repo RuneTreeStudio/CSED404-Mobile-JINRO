@@ -80,6 +80,7 @@ towards a path, were preferred to a voice, with as many errors.
 | **Slow down first, then a detour**, and only if it clearly saves time | Changing the route as soon as another one is better | Constant changes would spoil the run, and unfamiliar routes are a struggle [1] | Some waits are accepted |
 | **Computed on the phone** | In the cloud | The position stays on the phone, and it works offline | The map of the streets has to fit in the app |
 | **Short sounds or vibrations, only when needed** | A voice at every turn | Voice and maps disturb the run [3] | They are easier to miss |
+| **Cross where the crossing is drawn**: when it is set back at a junction of its own, not in the middle of the main one | Crossing at the main junction, with the light of the nearest crossing | The route went diagonally across a junction, without the detour to the crossings | A street with a set-back crossing cannot be crossed at the corner, even when it would be safe. A quiet street without a light still can |
 | **One side of the street at a time**: changing side means crossing | Following the middle of the streets | Otherwise a route could go straight over a large road without meeting its light | Three times more places to look at, still 6 ms a route on a computer |
 | **Test in simulation first**, on the real streets of Pohang with made-up lights | Waiting for enough measured lights | The true waits are known, so the gain can be measured | Does not prove anything about real lights |
 
@@ -103,7 +104,7 @@ Following the route:
 | **Measure the real pace from GPS speeds while moving**: the median over 2 min, without the stops | The chosen pace, or the distance over the time | The waits depend on when each light is reached. Stops at lights would make the pace look slow, and the planner counts them apart | Needs 8 fixes on the move first, so the chosen pace is used for the first minute or so |
 | **Count about 2 s to set off after each stop**, then the runner's own delay: the median of their departures after a green the cycle foresaw | No delay | Nobody leaves at the very second of the green, and the next lights are then reached later than planned. Part 2 uses the same 2 s for people who walk | A cycle a few seconds off makes a departure look early or late: those over 8 s are left out. The delay is forgotten when the app is closed |
 | **Count down to the best moment to leave in the next minute**, tried every 5 s. Waiting at the start counts as plain time, waiting at a light double, as in the planner. A later departure must save 5 s | Leaving at once | The waits hold for one departure time, and standing at the start is easier than stopping on the way | Leaving more than 5 s early or late, the route is planned again from then |
-| **Plan again when the pace is more than 10% off** the one planned with, at most once a minute | Never, or at each change | 5% off already costs 27 s of waiting in the simulation, but a route must not change all the time | A runner who keeps changing speed gets a new route each minute |
+| **Plan again when the pace is more than 10% off** the one planned with, at most once a minute | Never, or at each change | 5% off already costs 31 s of waiting in the simulation, but a route must not change all the time | A runner who keeps changing speed gets a new route each minute |
 | **Update the waits, but keep the route**, while the runner follows it | A new route at each position | A route that keeps changing cannot be followed | A better one that appears on the way is not proposed yet |
 
 The map of the *Suivi* tab can also turn, so that what is ahead is at the top:
@@ -122,20 +123,20 @@ green length of part 2, and lights within 60 m sharing a cycle. `RouteSimulation
 
 | Route | Wait | Length |
 | --- | --- | --- |
-| Shortest | 420 s | 3.92 km |
-| Lights avoided, without knowing their cycles | 152 s | 4.21 km |
-| Planned with the cycles | 94 s | 4.20 km |
+| Shortest | 415 s | 3.91 km |
+| Lights avoided, without knowing their cycles | 162 s | 4.20 km |
+| Planned with the cycles | 107 s | 4.19 km |
 
-- **Most of the gain comes from avoiding lights.** Knowing the cycles saves a further 38% of the wait, for the same length.
-- **Cycles have to be right to a few seconds.** With starts of green shifted by about 3 s, the wait is 120 s. At about 10 s,
-  knowing them is of no use (155 s). At about 30 s, it is worse than not knowing them (227 s).
-- **The pace matters, and planning again helps.** With a pace 5% off, the wait is 147 s if the plan is kept, 120 s if it is
-  made again after each light.
-- **Counting the delay to set off helps.** A runner who takes 2 s to leave after each stop waits 121 s on routes planned
-  without it, 97 s with it: without it, the next lights are reached 2 s later than planned.
-- **Waiting for the best moment to leave saves little time, but stops.** Counting the wait at the start, 92 s are lost
-  instead of 94 s, but the runner stops 1.8 times on the way instead of 2.3.
-- **Every known light helps:** 153 s with a quarter of them, 138 s with half, 108 s with all, planning again each time.
+- **Most of the gain comes from avoiding lights.** Knowing the cycles saves a further 34% of the wait, for the same length.
+- **Cycles have to be right to a few seconds.** With starts of green shifted by about 3 s, the wait is 130 s. At about 10 s,
+  knowing them hardly helps (155 s). At about 30 s, it is worse than not knowing them (205 s).
+- **The pace matters, and planning again helps a little.** With a pace 5% off, the wait is 138 s if the plan is kept, 133 s if
+  it is made again after each light. At 10% off, 157 s and 139 s.
+- **Counting the delay to set off helps.** A runner who takes 2 s to leave after each stop waits 123 s on routes planned
+  without it, 114 s with it: without it, the next lights are reached 2 s later than planned.
+- **Waiting for the best moment to leave saves little time, but stops.** Counting the wait at the start, 103 s are lost
+  instead of 107 s, but the runner stops 1.9 times on the way instead of 2.4.
+- **Every known light helps:** 157 s with a quarter of them, 147 s with half, 122 s with all, planning again each time.
 
 The gain is probably optimistic. Crossing a street without a light costs nothing here, real lights may follow other plans,
 and runners may already avoid lights rather than take the shortest route.
