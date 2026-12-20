@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,6 +37,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,6 +87,8 @@ fun MainContainerScreen(
     // The light the list should bring into view, when coming back from it.
     var listFocus by remember { mutableStateOf<String?>(null) }
     var askedId by remember { mutableStateOf<String?>(null) }
+    var dialOpen by remember { mutableStateOf(false) }
+    var recording by rememberSaveable { mutableStateOf(false) }
 
     val context = LocalContext.current
     val uiMessage by viewModel.uiMessage.collectAsState()
@@ -103,6 +107,8 @@ fun MainContainerScreen(
     val route by routeViewModel.state.collectAsState()
     val crossings by viewModel.crossings.collectAsState()
     val entry by viewModel.lastEntry.collectAsState()
+    val adding by viewModel.lightToAdd.collectAsState()
+    val counterValue by viewModel.counterValue.collectAsState()
     val log by viewModel.lightLog.collectAsState()
     val cycles by viewModel.cycles.collectAsState()
     val mapLights by viewModel.mapLights.collectAsState()
@@ -148,7 +154,7 @@ fun MainContainerScreen(
             tab = AppTab.SENSING // the same button again puts the sheet away
         } else {
             tab = next
-            full = false
+            full = next == AppTab.LIGHTS
         }
         shown = null
         listFocus = null
@@ -159,11 +165,14 @@ fun MainContainerScreen(
                 listFocus = shownLightId
                 shown = null
             }
-            full -> full = false
+            full && tab != AppTab.LIGHTS -> full = false
             else -> tab = AppTab.SENSING
         }
     }
     BackHandler(enabled = tab != AppTab.SENSING) { back() }
+    BackHandler(enabled = dialOpen) { dialOpen = false }
+    // In the list the whole sheet is used; one light leaves half of it to the map, to see where it is.
+    LaunchedEffect(shown) { if (tab == AppTab.LIGHTS) full = shown == null }
 
     Scaffold(
         bottomBar = {
@@ -184,9 +193,11 @@ fun MainContainerScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            val halfHeight = maxHeight * 0.5f
             val sheetHeight by animateDpAsState(if (full) maxHeight * 0.85f else maxHeight * 0.5f, label = "sheet")
-            Column(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f)) {
+            // The panels lie over the map, which keeps its size and its buttons where they are.
+            Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize()) {
                     SensingMap(
                         state = state,
                         compass = viewModel.compass,
@@ -210,7 +221,32 @@ fun MainContainerScreen(
                         onPlace = routeViewModel::addPoint,
                         entry = entry,
                         onEntryTap = viewModel::tapForEntry,
-                        onMoveEnd = viewModel::moveDraftEnd,
+                        onMoveEnd = { end, lat, lon ->
+                            if (adding != null) viewModel.moveLightEnd(end, lat, lon) else viewModel.moveDraftEnd(end, lat, lon)
+                        },
+                        adding = adding,
+                        onAddTap = viewModel::tapForLight,
+                        actions = {
+                            // Only while nothing else is asked of the user, so one thing is done at a time.
+                            val free = entry == null && adding == null && !recording && !route.choosing
+                            if (tab == AppTab.SENSING && state.running && free) {
+                                if (!dialOpen) RouteButton(routeViewModel::choose)
+                                EntryDial(
+                                    open = dialOpen,
+                                    pending = counterValue,
+                                    onToggle = { dialOpen = !dialOpen },
+                                    onRecord = {
+                                        dialOpen = false
+                                        recording = true
+                                    },
+                                    onAddLight = {
+                                        dialOpen = false
+                                        askedId = null
+                                        viewModel.startAddingLight()
+                                    }
+                                )
+                            }
+                        },
                         picking = tab == AppTab.SENSING,
                         lights = marks,
                         onLightTap = { id ->
@@ -222,12 +258,12 @@ fun MainContainerScreen(
                         focus = focus,
                         modifier = Modifier.fillMaxSize()
                     )
-                    if (tab == AppTab.SENSING && state.running) {
-                        SessionButtons(
+                    if (tab == AppTab.SENSING && state.running && !route.choosing) {
+                        StatusPill(
+                            state,
                             viewModel,
-                            routeViewModel,
                             Modifier
-                                .align(Alignment.TopEnd)
+                                .align(Alignment.TopCenter)
                                 .padding(8.dp)
                         )
                     }
@@ -247,16 +283,22 @@ fun MainContainerScreen(
                         }
                     }
                 }
-                when (tab) {
-                    AppTab.SENSING -> SensingPanel(state, viewModel, routeViewModel, asked) { askedId = null }
-                    else -> Sheet(
-                        height = sheetHeight,
+                Box(Modifier.align(Alignment.BottomCenter)) { when (tab) {
+                    AppTab.SENSING -> SensingPanel(
+                        state, viewModel, routeViewModel, asked,
+                        onCancelAsked = { askedId = null },
+                        recording = recording,
+                        onCloseRecording = { recording = false }
+                    )
+                    AppTab.SETTINGS -> Unit
+                    AppTab.LIGHTS -> Sheet(
+                        // One light takes only the room it needs; pulled up, it grows like the list.
+                        height = if (shown != null && !full) null else sheetHeight,
+                        maxHeight = halfHeight,
                         onUp = { full = true },
-                        onDown = { if (full) full = false else back() }
+                        onDown = { if (full && shown != null) full = false else back() }
                     ) {
-                        if (tab == AppTab.SETTINGS) {
-                            SettingsScreen()
-                        } else {
+                        run {
                             val light = mapLights.find { it.crossing.id == shownLightId }
                             val toLogShown = toLog.find { it.id == shownLightId }
                             when {
@@ -267,8 +309,7 @@ fun MainContainerScreen(
                                     forecast = forecast(light),
                                     nowMs = now,
                                     numbers = log.numbers,
-                                    onClose = ::back,
-                                    onOpenInList = ::back
+                                    onBack = ::back
                                 )
                                 toLogShown != null -> LightToLogPanel(
                                     toLogShown,
@@ -276,7 +317,7 @@ fun MainContainerScreen(
                                         logged = log.lights.any { it.crossing.id == toLogShown.id },
                                         downloaded = cycles != null
                                     ),
-                                    onClose = ::back
+                                    onBack = ::back
                                 )
                                 else -> LightsList(
                                     viewModel,
@@ -287,6 +328,12 @@ fun MainContainerScreen(
                             }
                         }
                     }
+                } }
+            }
+            // Its own screen: the map stays behind it, as it was, for when the user comes back.
+            if (tab == AppTab.SETTINGS) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+                    SettingsScreen(onDeleteLights = viewModel::deleteAllEntries)
                 }
             }
         }
@@ -296,7 +343,8 @@ fun MainContainerScreen(
 /** A sheet of two heights: pulled up, it grows; pulled down, it shrinks, then goes away. */
 @Composable
 private fun Sheet(
-    height: androidx.compose.ui.unit.Dp,
+    height: androidx.compose.ui.unit.Dp?,
+    maxHeight: androidx.compose.ui.unit.Dp,
     onUp: () -> Unit,
     onDown: () -> Unit,
     content: @Composable () -> Unit
@@ -306,7 +354,7 @@ private fun Sheet(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(height),
+            .then(if (height != null) Modifier.height(height) else Modifier.heightIn(max = maxHeight)),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shadowElevation = 8.dp,
         shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
@@ -333,7 +381,7 @@ private fun Sheet(
                         .background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(2.dp))
                 )
             }
-            Box(Modifier.weight(1f)) { content() }
+            Box(if (height != null) Modifier.weight(1f) else Modifier) { content() }
         }
     }
 }

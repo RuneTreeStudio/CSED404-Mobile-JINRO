@@ -44,7 +44,7 @@ private val TapGreen = Color(0xFF2E7D32)
 
 /** Settings: the exchanges with the cloud, and the rows still waiting to be uploaded. */
 @Composable
-fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
+fun SettingsScreen(onDeleteLights: () -> Unit, viewModel: SettingsViewModel = viewModel()) {
     val pending by viewModel.pending.collectAsState()
     val lastSync by viewModel.lastSync.collectAsState()
     val deviceId by viewModel.deviceId.collectAsState()
@@ -126,6 +126,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
             PendingRow(item, onDelete = { deleting = item })
         }
         deviceId?.let { id -> item { DeviceId(id) } }
+        item { DeleteLightsButton(onDeleteLights, Modifier.padding(top = 16.dp)) }
     }
 
     report?.let {

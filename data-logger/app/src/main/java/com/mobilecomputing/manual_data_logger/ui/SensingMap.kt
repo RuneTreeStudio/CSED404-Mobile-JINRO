@@ -1,5 +1,6 @@
 package com.mobilecomputing.manual_data_logger.ui
 
+import android.Manifest
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.DashPathEffect
@@ -24,23 +25,30 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LocationDisabled
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.FloatState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -59,7 +67,11 @@ import com.mobilecomputing.manual_data_logger.sensing.Heading
 import com.mobilecomputing.manual_data_logger.sensing.SensingConfig
 import com.mobilecomputing.manual_data_logger.sensing.SensingState
 import com.mobilecomputing.manual_data_logger.sensing.Tier
+import com.google.accompanist.permissions.ExperimentalPermissionsApi
+import com.google.accompanist.permissions.isGranted
+import com.google.accompanist.permissions.rememberMultiplePermissionsState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
@@ -100,7 +112,10 @@ private const val TAP_TOLERANCE_DP = 28f
  * @param lights every light with its expected colour, tapped to see it in [onLightTap]
  * @param points the light states logged without a crossing, and the one shown, if any
  * @param focus where to look: the map stops following the user to show it
+ * @param adding a light the user is adding: taps then show its crossing, or move the ends of a new one
+ * @param actions buttons above the position button
  */
+@OptIn(ExperimentalPermissionsApi::class)
 @Composable
 fun SensingMap(
     state: SensingState,
@@ -118,6 +133,9 @@ fun SensingMap(
     onLightTap: (String) -> Unit = {},
     points: PointMarks = PointMarks(),
     focus: MapFocus? = null,
+    adding: EntryStep? = null,
+    onAddTap: (Double, Double, Double) -> Unit = { _, _, _ -> },
+    actions: @Composable () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -125,6 +143,15 @@ fun SensingMap(
     val stale = isStale(fix)
     var following by remember { mutableStateOf(true) }
     var headingUp by rememberSaveable { mutableStateOf(false) }
+    var turnedByHand by remember { mutableStateOf(false) } // then the map stays as the user left it
+    // Where the north is on screen, clockwise from up. Read by the needle only, so the map is not recomposed as it turns.
+    val mapOrientation = remember { mutableFloatStateOf(0f) }
+    val scope = rememberCoroutineScope()
+    val locationPermissions = rememberMultiplePermissionsState(
+        listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+    )
+    val granted = locationPermissions.permissions
+        .first { it.permission == Manifest.permission.ACCESS_FINE_LOCATION }.status.isGranted
     var legendOpen by remember { mutableStateOf(false) }
     val touching = remember { AtomicBoolean() }
 
@@ -133,6 +160,9 @@ fun SensingMap(
             false
         } else if (route.choosing) {
             onPlace(latitude, longitude)
+            true
+        } else if (adding != null) {
+            if (adding !is EntryStep.Drawing) onAddTap(latitude, longitude, tolerance)
             true
         } else if (entry != null) {
             // While drawing, a tap beside the ends must not do anything else.
@@ -169,7 +199,11 @@ fun SensingMap(
                     CopyrightOverlay(context)
                 )
             )
-            onTouch(touching) { following = false }
+            val gestures = MapGestures(this) {
+                headingUp = false
+                turnedByHand = true
+            }
+            onTouch(touching, gestures) { following = false }
         }
     }
 
@@ -227,7 +261,7 @@ fun SensingMap(
 
     // The halo blinks as long as the user may want to check the crossing.
     val blinking = entry?.crossing?.takeIf { entry.step == EntryStep.Saved }
-    val drawing = entry?.step as? EntryStep.Drawing
+    val drawing = (entry?.step ?: adding) as? EntryStep.Drawing
     LaunchedEffect(blinking, entry?.blink) {
         entryLayer.blinking = blinking
         mapView.invalidate()
@@ -256,6 +290,7 @@ fun SensingMap(
     // Choosing a route is easier with the north up, and the map must not turn while the user looks around.
     val turning by rememberUpdatedState(headingUp && !route.choosing)
     val held by rememberUpdatedState(!following && headingUp && !route.choosing)
+    val byHand by rememberUpdatedState(turnedByHand)
     LaunchedEffect(Unit) {
         while (true) {
             delay(TURN_STEP_MS)
@@ -266,10 +301,16 @@ fun SensingMap(
             if (moved) live.heading = heading
 
             val shown = normalizeDegrees(-mapView.mapOrientation.toDouble())
-            val target = if (turning) live.heading?.degrees ?: shown else 0.0
+            val target = when {
+                turning -> live.heading?.degrees ?: shown
+                byHand -> shown
+                else -> 0.0
+            }
             val turn = !held && !touching.get() && angleBetween(shown, target) >= 0.5
             if (turn) mapView.setMapOrientation(-turnTowards(shown, target, TURN_STEP_MS).toFloat(), false)
             if (moved || turn) mapView.invalidate()
+            val north = normalizeDegrees(mapView.mapOrientation.toDouble()).toFloat()
+            mapOrientation.floatValue = north
         }
     }
 
@@ -294,6 +335,7 @@ fun SensingMap(
         }
         appliedZoom = null
         following = !route.choosing
+        if (route.choosing) turnedByHand = false
     }
     LaunchedEffect(fix, zoom, following) {
         if (fix == null || !following || touching.get()) return@LaunchedEffect
@@ -314,36 +356,84 @@ fun SensingMap(
             withRoute = route.route != null,
             onToggle = { legendOpen = !legendOpen },
             modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(8.dp)
+                .align(Alignment.BottomStart)
+                .padding(start = 8.dp, end = 8.dp, bottom = 24.dp) // above the map's credits
         )
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(8.dp)
+                .padding(8.dp),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (!route.choosing) {
-                SmallFloatingActionButton(
-                    onClick = { headingUp = !headingUp },
-                    containerColor = if (headingUp) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.primaryContainer
-                ) {
-                    Icon(
-                        Icons.Rounded.Explore,
-                        contentDescription = if (headingUp) "Remettre le nord en haut"
-                        else "Tourner la carte selon ma direction"
-                    )
-                }
+            NorthButton(mapOrientation) {
+                headingUp = false
+                turnedByHand = false // the map then turns back to the north
             }
-            if (!following) {
-                SmallFloatingActionButton(
-                    onClick = {
+            actions()
+            val button = locateButton(granted, following, headingUp, route.choosing)
+            LocateFab(button, enabled = !(route.choosing && button == LocateButton.COMPASS_OFF)) {
+                when (button) {
+                    LocateButton.NO_PERMISSION -> locationPermissions.launchMultiplePermissionRequest()
+                    LocateButton.CENTER -> {
                         appliedZoom = null
                         following = true
+                        // Without a session there is no position to follow: the map is centred once.
+                        if (fix == null) scope.launch {
+                            LocationService(context).getCurrentLocation()?.let {
+                                mapView.controller.animateTo(GeoPoint(it.latitude, it.longitude), 17.0, MOVE_MS)
+                            }
+                        }
                     }
-                ) { Icon(Icons.Rounded.MyLocation, contentDescription = "Recentrer sur ma position") }
+                    LocateButton.COMPASS_OFF -> {
+                        headingUp = true
+                        turnedByHand = false
+                    }
+                    LocateButton.COMPASS_ON -> headingUp = false
+                }
             }
         }
+    }
+}
+
+/** Shown while the north is not up: its needle points to it, and a tap turns the map back. */
+@Composable
+private fun NorthButton(mapOrientation: FloatState, onClick: () -> Unit) {
+    val shown by remember { derivedStateOf { angleBetween(mapOrientation.floatValue.toDouble(), 0.0) >= 1 } }
+    if (!shown) return
+    // As wide as the buttons under it, so all are centred on one line.
+    Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Surface(
+        onClick = onClick,
+        modifier = Modifier.size(36.dp),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 3.dp
+    ) {
+        Icon(
+            Icons.Rounded.Navigation,
+            contentDescription = "Remettre le nord en haut",
+            tint = Color(0xFFD32F2F),
+            modifier = Modifier.padding(6.dp).graphicsLayer { rotationZ = mapOrientation.floatValue }
+        )
+    } }
+}
+
+@Composable
+private fun LocateFab(button: LocateButton, enabled: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val (icon, description) = when (button) {
+        LocateButton.NO_PERMISSION -> Icons.Rounded.LocationDisabled to "Autoriser la position"
+        LocateButton.CENTER -> Icons.Rounded.MyLocation to "Centrer sur ma position"
+        LocateButton.COMPASS_OFF -> Icons.Rounded.Explore to "Tourner la carte selon ma direction"
+        LocateButton.COMPASS_ON -> Icons.Rounded.Explore to "Remettre le nord en haut"
+    }
+    val active = button == LocateButton.CENTER || button == LocateButton.COMPASS_ON
+    SmallFloatingActionButton(
+        onClick = { if (enabled) onClick() },
+        containerColor = if (button == LocateButton.COMPASS_ON) colors.primaryContainer else colors.surface,
+        contentColor = if (active) colors.primary else colors.onSurfaceVariant
+    ) {
+        Icon(icon, contentDescription = description)
     }
 }
 
@@ -381,7 +471,7 @@ private fun Legend(open: Boolean, withRoute: Boolean, onToggle: () -> Unit, modi
     ) {
         if (open) {
             Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-                LegendDot("Cycle estimé : rond vert, carré rouge")
+                LegendDot("Cycle estimé : l'arc se vide jusqu'au changement")
                 LegendRow(CURRENT_COLOR, "Actuel ou le plus proche")
                 LegendRow(VALIDATE_COLOR, "À valider")
                 LegendRow(CROSSING_COLOR, "Avec feu")
@@ -400,7 +490,7 @@ private fun LegendDot(text: String) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.width(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             Box(Modifier.size(7.dp).background(Color(0xFF2E7D32), CircleShape))
-            Box(Modifier.size(7.dp).background(Color(0xFFC62828), RoundedCornerShape(1.dp)))
+            Box(Modifier.size(7.dp).background(Color(0xFFC62828), CircleShape))
         }
         Text(text, style = MaterialTheme.typography.labelSmall)
     }
@@ -522,12 +612,13 @@ private class LiveOverlay(
 }
 
 /** Keeps [touching] up to date, and calls [onPan] on a one-finger drag. Zooming does not count. */
-private fun MapView.onTouch(touching: AtomicBoolean, onPan: () -> Unit) {
+private fun MapView.onTouch(touching: AtomicBoolean, gestures: MapGestures, onPan: () -> Unit) {
     val slop = ViewConfiguration.get(context).scaledTouchSlop
     var downX = 0f
     var downY = 0f
     var single = false
     setOnTouchListener { _, event ->
+        gestures.onTouch(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x

@@ -113,7 +113,14 @@ The map of the *Suivi* tab can also turn, so that what is ahead is at the top:
 | --- | --- | --- | --- |
 | **GPS while moving, the compass when stopped** | Only one of them | GPS does not know where someone standing still is facing; a compass can be wrong near metal or cars | While walking, the map follows the walk, not where the phone points |
 | **The compass of the screen**, read 30 times a second | The one that detects crossings, read once a second and only near lights | The direction is there before setting off, wherever the user is, and the detection does not change | Used for the map only |
-| **A button, with the north up at first** | Always turning | Names are part of the images of the map, so they turn with it | Names can be upside down |
+| **One button for the position and the compass**, as in Google Maps: a dot to centre the map, then a compass to turn it, north up at first | A button for each, and always turning | Fewer buttons on the map. Names are part of the images of the map, so they turn with it | Names can be upside down |
+| **Turning with two fingers past 15°**, and a small needle to put the north back up | Turning at once | Two fingers twist a little while zooming | A small turn needs a wider twist first |
+| **Momentum after a turn or a pinch**, half a second | Stopping as the fingers lift | Feels like other maps | Hard to stop exactly on a zoom level |
+| **A + over the map to record by hand**, opening on two labelled choices: a light seen red or green, a light the map is missing | A banner always under the map | The map keeps the room. Each choice says what it does | |
+| **What the session is about in a pill at the top of the map**, the route as an icon beside the + | A banner, a Parcours button | All the buttons in one place, the map in full | Two lines at most in the pill |
+| **Settings on their own screen; the lights list fully open, one light half open with a back arrow** | One sheet of two heights for all | The list needs room, a light needs the map beside it | |
+| **Deleting the list at its bottom, in red outline, and again in the settings** | A bin by the title | Away from what is tapped often, still asked again | |
+| **Only one thing asked at a time**: the + hides while a light is being placed or added | Several cards at once | Two half-finished entries would be confusing | |
 
 ### What the simulation shows
 

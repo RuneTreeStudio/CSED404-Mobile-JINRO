@@ -7,7 +7,6 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,13 +16,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Dialpad
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -37,7 +37,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,9 +64,11 @@ private val SESSION_PERMISSIONS = buildList {
 }
 
 /**
- * The Suivi sheet: how to start a session, then what it is about and the light entry.
+ * The Suivi sheet: how to start a session, then only what needs the user, so the map keeps the room. Recording a light
+ * starts from the button over the map.
  *
  * @param asked the crossing without a signal the user tapped, marked "?" on the map
+ * @param recording true while the user records a light seen red or green
  */
 @Composable
 fun SensingPanel(
@@ -75,29 +76,141 @@ fun SensingPanel(
     viewModel: TrafficLightViewModel,
     routeViewModel: RouteViewModel,
     asked: Crossing?,
-    onCancelAsked: () -> Unit
+    onCancelAsked: () -> Unit,
+    recording: Boolean,
+    onCloseRecording: () -> Unit
 ) {
     val route by routeViewModel.state.collectAsState()
     val entry by viewModel.lastEntry.collectAsState()
+    val adding by viewModel.lightToAdd.collectAsState()
     val shown = entry
+    val toAdd = adding
     when {
         !state.running -> StartPanel(viewModel)
         route.choosing -> RoutePanel(route, routeViewModel)
         else -> Column {
             RouteProgressBar(route, onClose = routeViewModel::clear)
-            if (shown != null) EntryCard(shown, state, viewModel)
-            else EntryPanel(state, viewModel, asked, onCancelAsked)
+            when {
+                shown != null -> EntryCard(shown, state, viewModel)
+                toAdd != null -> AddLightCard(toAdd, viewModel)
+                recording -> RecordPanel(state, viewModel, onCloseRecording)
+                asked != null -> Prompt {
+                    AskedQuestion(onConfirm = { viewModel.setHasSignal(asked, true) }, onCancel = onCancelAsked)
+                }
+                else -> Question(state, viewModel)
+            }
         }
     }
 }
 
-/** Over the map during a session. */
+/** A light the map is missing: its crossing is tapped on the map, or drawn where the user stands. */
 @Composable
-fun SessionButtons(viewModel: TrafficLightViewModel, routeViewModel: RouteViewModel, modifier: Modifier = Modifier) {
-    val route by routeViewModel.state.collectAsState()
-    Column(modifier, horizontalAlignment = Alignment.End) {
-        FilledTonalButton(onClick = viewModel::stopSensing) { Text("Arrêter") }
-        if (!route.choosing) FilledTonalButton(onClick = routeViewModel::choose) { Text("Parcours") }
+private fun AddLightCard(step: EntryStep, viewModel: TrafficLightViewModel) {
+    BackHandler(onBack = viewModel::backFromAddingLight)
+    val drawing = step is EntryStep.Drawing
+    Card(
+        title = if (drawing) "Placez le passage" else "Ajouter un feu manquant",
+        detail = if (drawing) "Faites glisser ses deux bouts, un sur chaque trottoir."
+        else "Touchez le passage qui a un feu sur la carte. S'il n'y est pas, créez-le là où vous êtes."
+    ) {
+        if (drawing) {
+            Button(onClick = viewModel::confirmLight) { Text("Valider") }
+        } else {
+            OutlinedButton(onClick = viewModel::drawLight) { Text("Créer un passage ici") }
+        }
+        TextButton(onClick = viewModel::backFromAddingLight) { Text("Annuler") }
+    }
+}
+
+/** A light seen red or green: where it goes, then its countdown if any, and its colour. */
+@Composable
+private fun RecordPanel(state: SensingState, viewModel: TrafficLightViewModel, onClose: () -> Unit) {
+    val lightLog by viewModel.lightLog.collectAsState()
+    val counterValue by viewModel.counterValue.collectAsState()
+    BackHandler(onBack = onClose)
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 8.dp) {
+        Column {
+            // Says which crossing the light goes to, so a wrong one can be changed first.
+            Banner(state, state.detail(lightLog.numbers), pendingCounter = "", open = true, onClick = onClose)
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                state.matched?.let { matched ->
+                    Text(
+                        "Ce n'est pas le bon ? Touchez le bon passage sur la carte.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    // Around a junction the small crossings often have none, yet the map only says "probably".
+                    if (matched.crossing.signal == SignalStatus.NEAR) {
+                        TextButton(onClick = { viewModel.setHasSignal(matched.crossing, false) }) {
+                            Text("Pas de feu à ce passage")
+                        }
+                    }
+                }
+                EntryPad(counterValue, viewModel, onSubmitted = onClose)
+            }
+        }
+    }
+}
+
+/** A short card for what needs the user now. */
+@Composable
+private fun Card(title: String, detail: String, buttons: @Composable () -> Unit) {
+    Prompt {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                buttons()
+            }
+        }
+    }
+}
+
+@Composable
+private fun Prompt(content: @Composable () -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shadowElevation = 8.dp
+    ) { content() }
+}
+
+/** Over the map during a session. */
+/** What the session is about, in a pill over the map. */
+@Composable
+fun StatusPill(state: SensingState, viewModel: TrafficLightViewModel, modifier: Modifier = Modifier) {
+    val lightLog by viewModel.lightLog.collectAsState()
+    val lost = state.fix != null && isStale(state.fix)
+    val detail = if (lost) "Signal GPS perdu" else state.detail(lightLog.numbers)
+    Surface(
+        modifier = modifier.widthIn(max = 320.dp),
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 4.dp
+    ) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                state.summary(),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!detail.isNullOrEmpty()) {
+                Text(
+                    detail,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (lost) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }
 
@@ -173,63 +286,6 @@ private fun BatteryExemption() {
         },
         modifier = Modifier.fillMaxWidth()
     ) { Text("Autoriser en arrière-plan") }
-}
-
-/** What the session is about, opening on tap to record the light. */
-@Composable
-private fun EntryPanel(
-    state: SensingState,
-    viewModel: TrafficLightViewModel,
-    asked: Crossing?,
-    onCancelAsked: () -> Unit
-) {
-    val lightLog by viewModel.lightLog.collectAsState()
-    val counterValue by viewModel.counterValue.collectAsState()
-    var open by rememberSaveable { mutableStateOf(false) }
-    BackHandler(enabled = open) { open = false }
-
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 8.dp) {
-        Column {
-            Banner(
-                state = state,
-                detail = state.detail(lightLog.numbers),
-                pendingCounter = counterValue,
-                open = open,
-                onClick = { open = !open }
-            )
-            if (asked != null) {
-                AskedQuestion(
-                    onConfirm = { viewModel.setHasSignal(asked, true) },
-                    onCancel = onCancelAsked
-                )
-            } else {
-                Question(state, viewModel)
-            }
-            AnimatedVisibility(open) {
-                Column(
-                    modifier = Modifier
-                        .verticalScroll(rememberScrollState())
-                        .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    state.matched?.let { matched ->
-                        Text(
-                            "Ce n'est pas le bon ? Touchez le bon passage sur la carte. Touchez-le encore pour voir son feu.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        // Around a junction the small crossings often have none, yet the map only says "probably".
-                        if (matched.crossing.signal == SignalStatus.NEAR) {
-                            TextButton(onClick = { viewModel.setHasSignal(matched.crossing, false) }) {
-                                Text("Pas de feu à ce passage")
-                            }
-                        }
-                    }
-                    EntryPad(counterValue, viewModel, onSubmitted = { open = false })
-                }
-            }
-        }
-    }
 }
 
 /**
@@ -340,7 +396,7 @@ private fun Banner(
 @Composable
 private fun AskedQuestion(onConfirm: () -> Unit, onCancel: () -> Unit) {
     Row(
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         OutlinedButton(onClick = onConfirm) { Text("Il y a un feu à ce passage") }
@@ -354,24 +410,26 @@ private fun Question(state: SensingState, viewModel: TrafficLightViewModel) {
     val fix = state.fix ?: return
     val mode = state.mode
     val match = (mode as? Mode.Detecting)?.match
-    if (match is Match.Ambiguous) {
-        Row(
-            modifier = Modifier
-                .horizontalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            match.candidates.forEachIndexed { i, candidate ->
-                SuggestionChip(
-                    onClick = { viewModel.pickCrossing(candidate) },
-                    label = { Text("${i + 1} · ${candidate.label(fix)}") }
-                )
+    if (match is Match.Ambiguous) Prompt {
+        Column(Modifier.padding(vertical = 8.dp)) {
+            Text(
+                "À quel passage êtes-vous ?",
+                modifier = Modifier.padding(horizontal = 16.dp),
+                style = MaterialTheme.typography.titleSmall
+            )
+            Row(
+                modifier = Modifier
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                match.candidates.forEachIndexed { i, candidate ->
+                    SuggestionChip(
+                        onClick = { viewModel.pickCrossing(candidate) },
+                        label = { Text("${i + 1} · ${candidate.label(fix)}") }
+                    )
+                }
             }
         }
-    } else if (mode is Mode.Unmapped) {
-        OutlinedButton(
-            onClick = viewModel::confirmCrossingHere,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp)
-        ) { Text("Il y a un feu ici") }
     }
 }

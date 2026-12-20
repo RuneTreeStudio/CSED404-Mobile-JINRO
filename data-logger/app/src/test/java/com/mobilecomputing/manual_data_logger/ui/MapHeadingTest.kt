@@ -26,4 +26,13 @@ class MapHeadingTest {
         assertEquals(10.0, turnTowards(30.0, 350.0, 173), 0.1)
         assertEquals(10.0, turnTowards(350.0, 10.0, 5_000), 0.1)
     }
+
+    @Test
+    fun locateButton_goesFromTheDotToTheCompass() {
+        assertEquals(LocateButton.NO_PERMISSION, locateButton(granted = false, following = true, headingUp = true, choosing = false))
+        assertEquals(LocateButton.CENTER, locateButton(granted = true, following = false, headingUp = true, choosing = false))
+        assertEquals(LocateButton.COMPASS_OFF, locateButton(granted = true, following = true, headingUp = false, choosing = false))
+        assertEquals(LocateButton.COMPASS_ON, locateButton(granted = true, following = true, headingUp = true, choosing = false))
+        assertEquals(LocateButton.COMPASS_OFF, locateButton(granted = true, following = true, headingUp = true, choosing = true))
+    }
 }

@@ -34,10 +34,9 @@ class CycleTextTest {
     private fun String.plain() = replace(' ', ' ')
 
     @Test
-    fun marker_showsDoubt() {
+    fun marker_showsTheSecondsLeft() {
         assertEquals("23", sure.markerText())
-        assertEquals("~23", sure.copy(aligned = 0.5).markerText())
-        assertEquals("the length of the green is only estimated", "~23", sure.copy(margin = 14.0).markerText())
+        assertEquals("the paleness tells the doubt, not the text", "23", sure.copy(aligned = 0.5).markerText())
         assertEquals("?", Forecast.Unknown(pattern).markerText())
     }
 
