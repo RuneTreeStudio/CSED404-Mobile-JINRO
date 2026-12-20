@@ -471,7 +471,7 @@ private fun Legend(open: Boolean, withRoute: Boolean, onToggle: () -> Unit, modi
     ) {
         if (open) {
             Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-                LegendDot("Cycle estimé : rond vert, carré rouge")
+                LegendDot("Cycle estimé : l'arc se vide jusqu'au changement")
                 LegendRow(CURRENT_COLOR, "Actuel ou le plus proche")
                 LegendRow(VALIDATE_COLOR, "À valider")
                 LegendRow(CROSSING_COLOR, "Avec feu")
@@ -490,7 +490,7 @@ private fun LegendDot(text: String) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.width(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             Box(Modifier.size(7.dp).background(Color(0xFF2E7D32), CircleShape))
-            Box(Modifier.size(7.dp).background(Color(0xFFC62828), RoundedCornerShape(1.dp)))
+            Box(Modifier.size(7.dp).background(Color(0xFFC62828), CircleShape))
         }
         Text(text, style = MaterialTheme.typography.labelSmall)
     }
