@@ -1,5 +1,6 @@
 package com.mobilecomputing.manual_data_logger.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,7 +13,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Traffic
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -20,6 +23,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,7 +48,7 @@ private val TapGreen = Color(0xFF2E7D32)
 
 /** Settings: the exchanges with the cloud, and the rows still waiting to be uploaded. */
 @Composable
-fun SettingsScreen(onDeleteLights: () -> Unit, viewModel: SettingsViewModel = viewModel()) {
+fun SettingsScreen(onOpenLights: () -> Unit, viewModel: SettingsViewModel = viewModel()) {
     val pending by viewModel.pending.collectAsState()
     val lastSync by viewModel.lastSync.collectAsState()
     val deviceId by viewModel.deviceId.collectAsState()
@@ -63,6 +67,16 @@ fun SettingsScreen(onDeleteLights: () -> Unit, viewModel: SettingsViewModel = vi
         item {
             Text("Réglages", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             HorizontalDivider(Modifier.padding(top = 16.dp, bottom = 4.dp))
+        }
+        item {
+            ListItem(
+                headlineContent = { Text("Liste des feux") },
+                supportingContent = { Text("Les feux enregistrés et leurs états") },
+                leadingContent = { Icon(Icons.Rounded.Traffic, contentDescription = null) },
+                trailingContent = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null) },
+                modifier = Modifier.clickable(onClick = onOpenLights)
+            )
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
         }
         if (viewModel.configured) {
             item {
@@ -126,7 +140,6 @@ fun SettingsScreen(onDeleteLights: () -> Unit, viewModel: SettingsViewModel = vi
             PendingRow(item, onDelete = { deleting = item })
         }
         deviceId?.let { id -> item { DeviceId(id) } }
-        item { DeleteLightsButton(onDeleteLights, Modifier.padding(top = 16.dp)) }
     }
 
     report?.let {
