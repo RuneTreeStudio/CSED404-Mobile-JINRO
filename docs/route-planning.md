@@ -74,7 +74,7 @@ Motorways, roads reserved for cars, private ways, driveways and the aisles of ca
 
 ## 3. The map: streets, sides and crossings
 
-`tools/fetch_streets.py` turns OpenStreetMap into 19,963 junctions and 28,709 streets between them.
+`tools/fetch_streets.py` turns OpenStreetMap into 20,002 junctions and 28,751 streets between them.
 
 **A place is a corner, not a junction.** OpenStreetMap mostly draws the middle of the streets. Following it, a runner could go
 straight over a large road without meeting its light. So the planner follows **one side** of each street. Around a junction
@@ -87,10 +87,13 @@ of four streets, there are four corners, called a to d here:
 - **Turning right on the same pavement** needs no crossing. Going straight on from west to east means crossing either the north
   or the south street, depending on the side.
 
-This gives 57,418 corners: as many around a junction as there are streets.
+This gives 57,502 corners: as many around a junction as there are streets.
 
 **Which light is it?** For each end of a street, the script looks for a crossing drawn over it, within 45 m of the junction. It
-uses the same list as the rest of the app (`pohang_crossings.tsv`), so the ids of the lights match those of the cycles.
+uses the same list as the rest of the app (`pohang_crossings.tsv`), so the ids of the lights match those of the cycles. That
+list includes the crossings OpenStreetMap lacks, traced from satellite imagery
+([Design choices](design-choices.md#1-detecting-a-crossing)): without them, half of the junctions with traffic lights had no
+crossing, and their main road could not be crossed at all.
 
 | What is found near the junction | How the street is crossed (`CrossingRule`) |
 | --- | --- |
@@ -99,7 +102,7 @@ uses the same list as the rest of the app (`pohang_crossings.tsv`), so the ids o
 | Nothing, on a `MAIN` street | `Impossible` |
 | Nothing, on another street | `Free`: no cost |
 
-487 of the 505 lights of Pohang are used this way. The two halves of a wide road have the same light, so it is only waited for
+689 of the 726 lights of Pohang are used this way. The two halves of a wide road have the same light, so it is only waited for
 once if met again within 60 m.
 
 ## 4. The formulas
@@ -356,15 +359,18 @@ The route is planned with what the runner believes, then followed with the true 
 
 | Route | Wait | Stops | Lights met | Length | Along main roads |
 | --- | --- | --- | --- | --- | --- |
-| Shortest | 420 s | 6.1 | 6.9 | 3.92 km | 41% |
-| Lights avoided, cycles unknown | 152 s | 2.3 | 2.6 | 4.21 km | 14% |
-| **Planned with the cycles** | **94 s** | 2.3 | 3.9 | 4.20 km | 15% |
-| Same with $\alpha = 1$ | 108 s | 2.5 | 4.1 | 4.17 km | 14% |
-| Same with $\alpha = 4$ | 92 s | 2.1 | 3.7 | 4.22 km | 18% |
+| Shortest | 407 s | 5.9 | 6.7 | 3.78 km | 45% |
+| Lights avoided, cycles unknown | 127 s | 1.9 | 2.3 | 4.07 km | 13% |
+| **Planned with the cycles** | **66 s** | 2.0 | 3.8 | 4.08 km | 15% |
+| Same with $\alpha = 1$ | 82 s | 2.3 | 3.9 | 4.04 km | 13% |
+| Same with $\alpha = 4$ | 60 s | 1.9 | 3.8 | 4.09 km | 18% |
 
-The second and third rows are the comparison that matters. Knowing the cycles, the runner meets **more** lights (3.9 instead of
-2.6) and waits **less** (94 s instead of 152 s): counting lights, as in [1], misses this. It is also why $\alpha = 2$ was kept: 4 saves
-only 2 s more.
+The second and third rows are the comparison that matters. Knowing the cycles, the runner meets **more** lights (3.8 instead of
+2.3) and waits **less** (66 s instead of 127 s): counting lights, as in [1], misses this. $\alpha = 2$ was kept: 4 saves 6 s more,
+but along more main roads.
+
+These figures are on the map with the crossings traced from imagery. Before them, routes were 120 m longer and waited more: 420 s
+for the shortest, 152 s avoiding lights, 94 s planned with the cycles. Many junctions could then only be crossed far away.
 
 **An example**, among the runs of another draw of made-up lights. The planned route is 150 m longer. It leaves the main road where the
 shortest one meets four lights in a row, and waits 176 s instead of 562 s:
@@ -375,19 +381,19 @@ shortest one meets four lights in a row, and waits 176 s instead of 562 s:
 
 | | Wait |
 | --- | --- |
-| Everything right | 108 s |
-| Pace off by 5% | 120 s (147 s if the first plan is kept) |
-| Pace off by 10% | 128 s (165 s if the first plan is kept) |
-| Half of the lights known | 138 s |
-| A quarter of the lights known | 153 s |
-| Cycles shifted by about 3 s | 120 s |
-| Cycles shifted by about 10 s | 155 s |
-| Cycles shifted by about 30 s | 227 s |
+| Everything right | 72 s |
+| Pace off by 5% | 96 s (130 s if the first plan is kept) |
+| Pace off by 10% | 96 s (140 s if the first plan is kept) |
+| Half of the lights known | 108 s |
+| A quarter of the lights known | 120 s |
+| Cycles shifted by about 3 s | 88 s |
+| Cycles shifted by about 10 s | 122 s |
+| Cycles shifted by about 30 s | 189 s |
 
-![Average wait: 108 s with the right cycles, 120 s off by about 3 s, 155 s by about 10 s, 227 s by about 30 s, against 152 s without knowing the cycles.](figures/cycle-error.svg)
+![Average wait: 72 s with the right cycles, 88 s off by about 3 s, 122 s by about 10 s, 189 s by about 30 s, against 127 s without knowing the cycles.](figures/cycle-error.svg)
 
 - **At about 10 s of error, knowing the cycles is of no use.** At 30 s, it does harm. Part 2 has to be right to a few seconds.
-- With everything right, planning again does slightly worse than keeping the first plan (108 s instead of 94 s). The likely reason is
+- With everything right, planning again does slightly worse than keeping the first plan (72 s instead of 66 s). The likely reason is
   that the 15% of detour then only apply to what is left of the route, so there is less choice.
 
 To run it, from `data-logger/`:

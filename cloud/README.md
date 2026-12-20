@@ -87,7 +87,7 @@ the phone (`Forecast.kt`): it changes every second and has to work offline.
   come in the middle of the green, and the start would be estimated late.
 - **An event moved to another crossing** in the app is stored twice. Only the last one counts.
 - **A crossing missing from the `crossings` table** is estimated on its own, without its neighbours and with the
-  usual length. That is the case of every `local:` crossing.
+  usual length. That is the case of every `local:` crossing created in the app.
 - **Where the map shows no signal**, walks are ignored unless someone tapped a colour there, as in the app.
 
 ### Is there anything newer, and running the job by hand
@@ -104,7 +104,9 @@ the phone (`Forecast.kt`): it changes every second and has to work offline.
 ### The crossings table
 
 It is filled from the app's own file, `pohang_crossings.tsv` (OpenStreetMap, Pohang only), with
-`tools/load_crossings.py`. Run it again when that file changes, or with the file of another area.
+`tools/load_crossings.py`. Run it again when that file changes, or with the file of another area. That file
+also holds crossings OpenStreetMap lacks, traced from satellite imagery: they have `local:` ids, but unlike
+those created in the app, every phone has them and the table knows where they are.
 
 ### Crossings that are not in OpenStreetMap
 

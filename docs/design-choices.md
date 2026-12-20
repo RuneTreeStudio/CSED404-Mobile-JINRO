@@ -23,6 +23,7 @@ that link them, on [the cloud](#between-the-phone-and-the-cloud) and [privacy](#
 | **A probable light counts for a quarter** of a sure one when matching | Treating it like a sure one | Around a junction the small crossings often have no light, yet a signal stands within 35 m. Alone, a probable crossing is still matched | A probable one that does have a light loses to a sure one as close. The user can still tap it |
 | **Show where a tap went, blinking, and let the user change it** after the tap | Making them choose before Red or Green | The moment of the colour change matters more: it is kept, and only its crossing changes | A wrong crossing stays if the user does not look within 10 s. The log can still fix it |
 | **Let the user draw a missing crossing** from their position and heading, then drag its ends | Only the 14 m straight ahead guessed so far | The compass can be 20° off and crossings vary in length | One more screen to learn |
+| **Add the crossings OpenStreetMap lacks**, traced once from Esri satellite imagery (`tools/trace_crossings.py`): 260 read by eye at the 124 places with traffic lights but no crossing, and 409 found by a stripe detector along every car road, each checked by eye | Waiting for someone to map them, or the government's lists | Half of the places with traffic lights had no crossing, so no light could be matched there and routes could not cross the main road. The government's positions are those of land parcels | 669 crossings, about 1 m off what the imagery shows. Imagery shows no pedestrian light: the 220 within 35 m of a traffic light are only probable, the others are taken to have none. The detector finds about half of the zebras it passes, and 27 of the 124 places, most in the north, have imagery too blurry or none at all. OSM wins wherever it gets a crossing within 12 m |
 | **Date everything with GPS time** | The phone's clock | That clock was 2.7 s fast on two walks, and the logs of several phones need one common time | Without any GPS fix, the phone's clock is used. The cloud refuses logs more than 30 s off |
 
 ## 2. Estimating the cycle of a light
@@ -118,16 +119,19 @@ green length of part 2, and lights within 60 m sharing a cycle. `RouteSimulation
 
 | Route | Wait | Length |
 | --- | --- | --- |
-| Shortest | 420 s | 3.92 km |
-| Lights avoided, without knowing their cycles | 152 s | 4.21 km |
-| Planned with the cycles | 94 s | 4.20 km |
+| Shortest | 407 s | 3.78 km |
+| Lights avoided, without knowing their cycles | 127 s | 4.07 km |
+| Planned with the cycles | 66 s | 4.08 km |
 
-- **Most of the gain comes from avoiding lights.** Knowing the cycles saves a further 38% of the wait, for the same length.
-- **Cycles have to be right to a few seconds.** With starts of green shifted by about 3 s, the wait is 120 s. At about 10 s,
-  knowing them is of no use (155 s). At about 30 s, it is worse than not knowing them (227 s).
-- **The pace matters, and planning again helps.** With a pace 5% off, the wait is 147 s if the plan is kept, 120 s if it is
+- **Most of the gain comes from avoiding lights.** Knowing the cycles saves a further 48% of the wait, for the same length.
+- **Cycles have to be right to a few seconds.** With starts of green shifted by about 3 s, the wait is 88 s. At about 10 s,
+  knowing them is of hardly any use (122 s). At about 30 s, it is worse than not knowing them (189 s).
+- **The pace matters, and planning again helps.** With a pace 5% off, the wait is 130 s if the plan is kept, 96 s if it is
   made again after each light.
-- **Every known light helps:** 153 s with a quarter of them, 138 s with half, 108 s with all, planning again each time.
+- **Every known light helps:** 120 s with a quarter of them, 108 s with half, 72 s with all, planning again each time.
+- **The crossings traced from imagery shortened the routes.** On the map of OpenStreetMap alone, the same runs waited 420 s,
+  152 s and 94 s, over 3.92 to 4.21 km: half of the junctions with traffic lights had no crossing, so their main road could
+  not be crossed there.
 
 The gain is probably optimistic. Crossing a street without a light costs nothing here, real lights may follow other plans,
 and runners may already avoid lights rather than take the shortest route.
@@ -156,7 +160,14 @@ and runners may already avoid lights rather than take the shortest route.
 - **A code that changes every day**, computed from a secret kept on the phone. The cloud could no longer follow a phone
   from one day to the next. Small to add, and worth it before giving the app to the public.
 - **Sharing "there is a light" and "there is none"** between users, believed once two people agree. It would settle the
-  349 lights of Pohang that the map only finds probable.
+  lights of Pohang that the map only finds probable.
+- **The government's lists of crosswalks and traffic lights** (data.go.kr, 전국횡단보도표준데이터 and
+  전국신호등표준데이터), to confirm the probable lights. Pohang is in both, but their positions are those of land parcels:
+  34 crosswalks on six different roads share one point, and none of the 12 lights walked in December has one of their
+  lights within 140 m. Their green and red times are empty for Pohang, or the same placeholder for every light.
+- **A routing service** (Google, Kakao, Naver, TMAP) instead of our own planner. None of them can count the wait at a light
+  at the time of arrival, which is the point of part 3; all need internet during the run, and would receive the
+  runner's position. Google did not offer walking directions in Korea.
 - **Sharing crossings added by hand.** It means sending their position, and merging those added twice.
 - **Showing other people's logs** on the chart of a light. With few users, their dates would tell who crossed and when.
 - **Starting in a city without any data.** Today, the cycles that are common in Incheon are the starting point. Without
