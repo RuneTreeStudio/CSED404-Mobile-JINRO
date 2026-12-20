@@ -39,9 +39,9 @@ flowchart LR
 | **Status** | Works | Works, not yet compared with a real light | 3.1 and a first part of 3.2 are in the app, not yet tried on a real run |
 
 The app has a single screen: a map of the user and the lights, with a sheet under it for each button of the bottom
-bar. *Suivi* starts a session, records the lights and plans a route. *Feux* lists the lights logged: touching one, or
-one of its states, shows it on the map with its details in the sheet, which can be pulled up to see more. *Réglages*
-holds the exchanges with the cloud.
+bar. *Suivi* starts a session and records the lights. *Parcours* records a run, keeps it as a habit route to run again,
+and plans a route. *Réglages* holds the exchanges with the cloud and the list of the lights logged: touching one, or one
+of its states, shows it on the map with its details in the sheet, which can be pulled up to see more.
 
 The user starts and stops a session from *Suivi*. It runs in a foreground service, so it continues
 with the screen off while a notification shows that location is in use. Crossings are
@@ -223,13 +223,20 @@ patterns into countdowns, which keeps them smooth, and keeps the last download f
 
 ## Part 3: plan a running route
 
-**3.1 is built, and the start of 3.2.** In *Suivi*, **Parcours** lets the user tap the map to place the arrival and any points to go
+**3.1 is built, and the start of 3.2.** In the *Parcours* tab, **Planifier un parcours** lets the user tap the map to place the arrival and any points to go
 through, come back to the start, and set a pace. The route then shows the wait expected at each light, or "?" if its cycle is not known.
 **Partir** plans again from there and then. During the run, the app shows the next light with the wait expected, updated at each
 position, and finds another route if the runner leaves the first one. After a minute or so of running, it measures their
 real pace, leaving out the stops, and uses it instead of the chosen one. More than 10% off, it plans again with it. It also counts about 2 s to set off after each
 stop, then the runner's own delay, measured at the greens it foresaw. At **Partir**, it counts down to the best
 moment to leave in the next minute, and plans again if the runner leaves more than 5 s early or late. It was tested in simulation and in an emulator, not yet on a real run. The choices and the results are in [Design choices](docs/design-choices.md#3-planning-a-running-route).
+
+**Habit routes.** The *Parcours* tab first records a run, as a sports tracker does: the path is drawn on the map with the
+distance, time and average pace, GPS stays at one position a second even with the screen off, and the run can be
+paused. Once finished, it can be kept under a name as a habit route. **Courir ce parcours** follows it again as it was
+run, with the lights it went across and the wait expected at each, the same countdown to the best moment to leave, and
+the runner's real pace. It is never planned again: off it, the runner is told so. These runs are location traces, so they
+stay on the phone.
 
 It estimates nothing itself. For every light of a route, it asks part 2 what the light will show when the runner gets
 there: the departure time, plus the distance divided by the pace.
@@ -282,7 +289,9 @@ All paths are in `data-logger/app/src/main/java/com/mobilecomputing/manual_data_
 | 3 | Finding the route, its weights, and the waits from the cycles | `routing/RoutePlanner.kt`, `RoutingConfig.kt`, `LightWaits.kt` |
 | 3 | A whole run through chosen points | `routing/RunPlanner.kt` |
 | 3 | Where the runner is on the route, and whether they left it | `routing/RouteFollower.kt` |
-| 3 | Choosing the route in *Suivi*, and drawing it | `ui/RouteViewModel.kt`, `RoutePanel.kt`, `RouteOverlays.kt`, `RouteText.kt` |
+| 3 | Choosing the route in *Parcours*, and drawing it | `ui/RouteViewModel.kt`, `RoutePanel.kt`, `RouteOverlays.kt`, `RouteText.kt` |
+| 3 | Recording a run, and the lights it went across | `routing/TrackRecorder.kt`, `TrackLights.kt`, `sensing/SensingSession.kt` |
+| 3 | The *Parcours* tab, and the runs kept as habit routes | `ui/RunsPanel.kt`, `RunsViewModel.kt`, `RunText.kt`, `data/db/RunRoute.kt` |
 | 3 | Turning the map to where the user is facing | `ui/MapHeading.kt`, `SensingMap.kt` |
 | 3 | Simulated runs with made-up lights (a test, not in the app) | `routing/RouteSimulation.kt`, under `app/src/test/` |
 | All | Distances and directions | `geo/Geo.kt` |

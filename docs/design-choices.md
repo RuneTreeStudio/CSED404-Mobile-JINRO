@@ -19,7 +19,8 @@ that link them, on [the cloud](#between-the-phone-and-the-cloud) and [privacy](#
 | **GPS only** for positions | Android's low-power positioning and geofences | These need internet access, or react too late and within about 100 m, too coarse to tell crossings apart | Less accurate between tall buildings, where the steps take over |
 | **Keep the crossing while it is walked**, until 3 m past the far kerb | Matching from the kerb only | Halfway across a 31 m road the kerb is too far to match, and the app showed the next crossing while the user was still on this one | Someone who turns back mid-crossing keeps it until they leave its line |
 | **Ask when several crossings fit** | Picking the likeliest | A log at the wrong light would corrupt its cycle | Interrupts the user now and then |
-| **One screen: the map, with a sheet for each tab** of the bottom bar | Separate tabs for tracking, the list and the map | Every light, state and route is about a place, so it is shown on the map with its details under it. The map shrinks above the sheet rather than going under it | The list has half the screen unless pulled up |
+| **One screen: the map, with a panel for each tab** of the bottom bar | Separate tabs for tracking, the list and the map | Every light, state and route is about a place, so it is shown on the map with its details under it | The list has half the screen unless pulled up |
+| **Panels float over the map**, 12 dp from the edges and the bottom bar: wide corners where the user acts, narrower ones for a status strip over it. The map's buttons and credits rise above them | Panels on the edge of the screen, over the map's buttons | The map shows around them, and its buttons are never covered, even under the panel the *Parcours* tab always shows | 24 dp less width for the text |
 | **A probable light counts for a quarter** of a sure one when matching | Treating it like a sure one | Around a junction the small crossings often have no light, yet a signal stands within 35 m. Alone, a probable crossing is still matched | A probable one that does have a light loses to a sure one as close. The user can still tap it |
 | **Show where a tap went, blinking, and let the user change it** after the tap | Making them choose before Red or Green | The moment of the colour change matters more: it is kept, and only its crossing changes | A wrong crossing stays if the user does not look within 10 s. The log can still fix it |
 | **Let the user draw a missing crossing** from their position and heading, then drag its ends | Only the 14 m straight ahead guessed so far | The compass can be 20° off and crossings vary in length | One more screen to learn |
@@ -85,12 +86,18 @@ towards a path, were preferred to a voice, with as many errors.
 | **One side of the street at a time**: changing side means crossing | Following the middle of the streets | Otherwise a route could go straight over a large road without meeting its light | Three times more places to look at, still 6 ms a route on a computer |
 | **Test in simulation first**, on the real streets of Pohang with made-up lights | Waiting for enough measured lights | The true waits are known, so the gain can be measured | Does not prove anything about real lights |
 
-The screen, in the *Suivi* tab:
+The screen, in the *Parcours* tab:
 
 | Choice | Instead of | Why | Limit |
 | --- | --- | --- | --- |
 | **Tap the map** to place the arrival and the points to go through | Searching places by name | Works offline, sends nothing, and suits loops | One has to find the place on the map |
-| **In the tracking tab** | A tab of its own | The map and the position are already there, and lights are still recorded during the run | Two uses on one screen: while choosing, taps place points instead of picking crossings |
+| **A tab of its own, *Parcours*, with the same map** | In the tracking tab | Taps place points there and nothing else, and running gets the room of a sports tracker. The map and the position are the same | Recording a light during a run means going back to *Suivi*. The next light of the route stays shown there |
+| **Recording a run first**, like a sports tracker: the path, distance, time and pace, with a pause | Only planning routes | Runners keep a few training routes, and new ones are a struggle [1]. A run recorded once can be run again with its waits | One more mode for GPS |
+| **GPS every second while recording**, screen off too | The rates of the session, which slow down to 10 s or 30 s far from lights | The path would cut corners, and its distance and lights would be wrong | More battery during a run. Paused, the session's rates come back |
+| **Keep a position only 5 m from the last one**, and drop jumps faster than 7 m/s until three more confirm them | Every position | GPS drifts around a runner waiting at a light, and jumps between buildings: both would add distance | A turn sharper than 5 m is rounded off |
+| **Find the lights of a habit route from its line**, each time it is run: from beyond one side of the middle of the road to beyond the other, close to the crossing | Matching the line to the streets of the planner, or keeping the crossings the session detected | The runner's own way is kept, and a light added later is found. Walking past on the pavement does not count | GPS off by 10 m or more between buildings can miss a crossing |
+| **Follow a habit route as it was run**, never planned again | Planning the same points again | It is the runner's own route: only the waits change with the time and pace | Off it, the runner is only told so |
+| **Keep the runs on the phone** | Sending them with the logs | They are location traces | Lost with the phone, and with a change of the database |
 | **Plan again when leaving** | Keeping the route that was shown | The waits hold for one departure time only | The route can change when one leaves |
 | **Show "?"** at a light whose cycle is not known | The average wait that is counted | An average must not look like a forecast | |
 | **Plan a loop one part after the other** | The best loop as a whole | Simple and fast | A part does not know what comes next |
@@ -118,7 +125,7 @@ The map of the *Suivi* tab can also turn, so that what is ahead is at the top:
 | **Turning with two fingers past 15°**, and a small needle to put the north back up | Turning at once | Two fingers twist a little while zooming | A small turn needs a wider twist first |
 | **Momentum after a turn or a pinch**, half a second | Stopping as the fingers lift | Feels like other maps | Hard to stop exactly on a zoom level |
 | **A + over the map to record by hand**, opening on two labelled choices: a light seen red or green, a light the map is missing | A banner always under the map | The map keeps the room. Each choice says what it does | |
-| **What the session is about in a pill at the top of the map**, the route as an icon beside the + | A banner, a Parcours button | All the buttons in one place, the map in full | Two lines at most in the pill |
+| **What the session is about in a pill at the top of the map** | A banner | The map in full | Two lines of fixed width, so that it stays still: the state and its detail take turns every 4 s, under them always GPS (waiting, accuracy, or lost) and the heading, rounded to 5° |
 | **Settings on their own screen; the lights list fully open, one light half open with a back arrow** | One sheet of two heights for all | The list needs room, a light needs the map beside it | |
 | **Deleting the list at its bottom, in red outline, and again in the settings** | A bin by the title | Away from what is tapped often, still asked again | |
 | **Only one thing asked at a time**: the + hides while a light is being placed or added | Several cards at once | Two half-finished entries would be confusing | |
