@@ -44,7 +44,7 @@ class SensingTextTest {
             detail(Mode.Detecting(Match.Ambiguous(listOf(candidate, candidate))))
         )
         assertEquals("Faites-y face, téléphone à plat, ou touchez-le.", detail(Mode.Detecting(Match.None)))
-        assertEquals("Faites-y face, téléphone à plat, ou touchez-le.", detail(Mode.Unmapped(null)))
+        assertEquals("Ajoutez-le avec le bouton +", detail(Mode.Unmapped(null)))
         assertEquals(
             "La carte indique un passage sans feu.",
             detail(Mode.Unmapped(candidate.copy(crossing = plain)))

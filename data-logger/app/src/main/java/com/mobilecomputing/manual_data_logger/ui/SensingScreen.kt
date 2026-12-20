@@ -431,14 +431,5 @@ private fun Question(state: SensingState, viewModel: TrafficLightViewModel) {
                 }
             }
         }
-    } else if (mode is Mode.Unmapped) Prompt {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Vous attendez à un feu ?", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            OutlinedButton(onClick = viewModel::confirmCrossingHere) { Text("Il y a un feu ici") }
-        }
     }
 }
