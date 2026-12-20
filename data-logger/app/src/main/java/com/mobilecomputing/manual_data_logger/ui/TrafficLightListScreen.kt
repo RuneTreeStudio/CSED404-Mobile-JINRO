@@ -45,6 +45,7 @@ private val GREEN = Color(0xFF2E7D32)
 fun LightsList(
     viewModel: TrafficLightViewModel,
     focusId: String?,
+    onBack: () -> Unit,
     onShowLight: (crossingId: String) -> Unit,
     onShowPoint: (TrafficLightPoint) -> Unit
 ) {
@@ -66,15 +67,20 @@ fun LightsList(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         state = listState,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp),
+        contentPadding = PaddingValues(start = 8.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item(key = "title") {
-            Text(
-                "Feux enregistrés (${log.lights.size})",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Revenir aux réglages")
+                }
+                Text(
+                    "Feux enregistrés (${log.lights.size})",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
         }
         if (isEmpty) {
             item(key = "empty") {

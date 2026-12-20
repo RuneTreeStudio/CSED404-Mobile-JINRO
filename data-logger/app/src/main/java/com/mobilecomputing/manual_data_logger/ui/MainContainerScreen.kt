@@ -58,13 +58,14 @@ import com.mobilecomputing.manual_data_logger.data.location.GpsClock
 import kotlinx.coroutines.delay
 import org.osmdroid.util.GeoPoint
 
-enum class AppTab(val title: String, val icon: ImageVector) {
+/** @property inBar false for one light on the map, reached from the list in the settings or from the map */
+enum class AppTab(val title: String, val icon: ImageVector, val inBar: Boolean = true) {
     SENSING("Suivi", Icons.AutoMirrored.Rounded.DirectionsWalk),
-    LIGHTS("Feux", Icons.Rounded.Traffic),
+    LIGHTS("Feux", Icons.Rounded.Traffic, inBar = false),
     SETTINGS("Réglages", Icons.Rounded.Settings)
 }
 
-/** What the Feux sheet shows: the list, one light, or one state the user logged. */
+/** What the sheet over the map shows: one light, or one state the user logged. */
 private sealed interface Shown {
     data class Light(val crossingId: String) : Shown
     data class Point(val pointId: Long) : Shown
@@ -86,6 +87,9 @@ fun MainContainerScreen(
     var full by remember { mutableStateOf(false) }
     // The light the list should bring into view, when coming back from it.
     var listFocus by remember { mutableStateOf<String?>(null) }
+    // The lights list, a page of the settings, and whether the light shown came from it.
+    var listOpen by remember { mutableStateOf(false) }
+    var fromList by remember { mutableStateOf(false) }
     var askedId by remember { mutableStateOf<String?>(null) }
     var dialOpen by remember { mutableStateOf(false) }
     var recording by rememberSaveable { mutableStateOf(false) }
@@ -133,7 +137,6 @@ fun MainContainerScreen(
     val shownLightId = (shown as? Shown.Light)?.crossingId
     val shownPoint = (shown as? Shown.Point)?.let { s -> log.points().find { it.id == s.pointId } }
     // A state deleted from its own sheet is gone: back to the list.
-    LaunchedEffect(shown, shownPoint) { if (shown is Shown.Point && shownPoint == null) shown = null }
 
     val toLog = remember(crossings, mapLights) { lightsToLog(crossings, mapLights) }
     val marks = LightMarks(
@@ -150,36 +153,39 @@ fun MainContainerScreen(
     }
 
     fun open(next: AppTab) {
-        if (next == tab && next != AppTab.SENSING) {
-            tab = AppTab.SENSING // the same button again puts the sheet away
-        } else {
-            tab = next
-            full = next == AppTab.LIGHTS
-        }
+        tab = next
         shown = null
+        listOpen = false
         listFocus = null
+    }
+    /** Shows one light or state on the map, over which its sheet opens. */
+    fun show(next: Shown, fromTheList: Boolean) {
+        tab = AppTab.LIGHTS
+        shown = next
+        fromList = fromTheList
+        full = false
     }
     fun back() {
         when {
-            shown != null -> {
+            tab == AppTab.LIGHTS -> {
                 listFocus = shownLightId
                 shown = null
+                tab = if (fromList) AppTab.SETTINGS else AppTab.SENSING
             }
-            full && tab != AppTab.LIGHTS -> full = false
+            listOpen -> listOpen = false
             else -> tab = AppTab.SENSING
         }
     }
     BackHandler(enabled = tab != AppTab.SENSING) { back() }
     BackHandler(enabled = dialOpen) { dialOpen = false }
-    // In the list the whole sheet is used; one light leaves half of it to the map, to see where it is.
-    LaunchedEffect(shown) { if (tab == AppTab.LIGHTS) full = shown == null }
+    LaunchedEffect(shown, shownPoint) { if (shown is Shown.Point && shownPoint == null) back() }
 
     Scaffold(
         bottomBar = {
             NavigationBar {
-                for (item in AppTab.entries) {
+                for (item in AppTab.entries.filter { it.inBar }) {
                     NavigationBarItem(
-                        selected = tab == item,
+                        selected = tab == item || (item == AppTab.SETTINGS && tab == AppTab.LIGHTS && fromList),
                         onClick = { open(item) },
                         icon = { Icon(item.icon, contentDescription = item.title) },
                         label = { Text(item.title) }
@@ -210,11 +216,7 @@ fun MainContainerScreen(
                                     askedId = null
                                     viewModel.pickCrossing(tap.candidate)
                                 }
-                                is MapTap.Open -> {
-                                    tab = AppTab.LIGHTS
-                                    shown = Shown.Light(tap.crossing.id)
-                                    full = false
-                                }
+                                is MapTap.Open -> show(Shown.Light(tap.crossing.id), fromTheList = false)
                             }
                         },
                         route = route,
@@ -249,11 +251,7 @@ fun MainContainerScreen(
                         },
                         picking = tab == AppTab.SENSING,
                         lights = marks,
-                        onLightTap = { id ->
-                            tab = AppTab.LIGHTS
-                            shown = Shown.Light(id)
-                            full = false
-                        },
+                        onLightTap = { id -> show(Shown.Light(id), fromTheList = false) },
                         points = PointMarks(log.unassigned, shownPoint),
                         focus = focus,
                         modifier = Modifier.fillMaxSize()
@@ -291,12 +289,12 @@ fun MainContainerScreen(
                         onCloseRecording = { recording = false }
                     )
                     AppTab.SETTINGS -> Unit
-                    AppTab.LIGHTS -> Sheet(
-                        // One light takes only the room it needs; pulled up, it grows like the list.
-                        height = if (shown != null && !full) null else sheetHeight,
+                    AppTab.LIGHTS -> if (shown != null) Sheet(
+                        // One light takes only the room it needs; pulled up, it grows.
+                        height = if (!full) null else sheetHeight,
                         maxHeight = halfHeight,
                         onUp = { full = true },
-                        onDown = { if (full && shown != null) full = false else back() }
+                        onDown = { if (full) full = false else back() }
                     ) {
                         run {
                             val light = mapLights.find { it.crossing.id == shownLightId }
@@ -319,12 +317,6 @@ fun MainContainerScreen(
                                     ),
                                     onBack = ::back
                                 )
-                                else -> LightsList(
-                                    viewModel,
-                                    focusId = listFocus,
-                                    onShowLight = { shown = Shown.Light(it) },
-                                    onShowPoint = { shown = Shown.Point(it.id) }
-                                )
                             }
                         }
                     }
@@ -333,7 +325,24 @@ fun MainContainerScreen(
             // Its own screen: the map stays behind it, as it was, for when the user comes back.
             if (tab == AppTab.SETTINGS) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-                    SettingsScreen(onDeleteLights = viewModel::deleteAllEntries)
+                    if (listOpen) {
+                        LightsList(
+                            viewModel,
+                            focusId = listFocus,
+                            onBack = ::back,
+                            onShowLight = { show(Shown.Light(it), fromTheList = true) },
+                            onShowPoint = { show(Shown.Point(it.id), fromTheList = true) }
+                        )
+                    } else {
+                        SettingsScreen(
+                            onOpenLights = { listOpen = true },
+                            sensing = state.running,
+                            onStopSensing = {
+                                viewModel.stopSensing()
+                                open(AppTab.SENSING) // where it starts again
+                            }
+                        )
+                    }
                 }
             }
         }
