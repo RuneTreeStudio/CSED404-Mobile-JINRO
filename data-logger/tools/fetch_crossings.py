@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build app/src/main/assets/pohang_crossings.tsv from OpenStreetMap (ODbL).
 
-Usage: python3 tools/fetch_crossings.py [--input saved_overpass.json] [--output file.tsv]
+Usage: python3 tools/fetch_crossings.py [--input saved_overpass.json] [--output file.tsv] [--extra file.tsv]
 
 Columns: id, latA, lonA, latB, lonB, signal, geometry
   A and B are the two kerb ends.
@@ -10,6 +10,8 @@ Columns: id, latA, lonA, latB, lonB, signal, geometry
             NONE    neither
   geometry: MAPPED  drawn as a line in OSM
             DERIVED only a point in OSM; drawn perpendicular to its road
+            IMAGERY missing from OSM, traced from satellite imagery (tools/imagery_crossings.tsv, written once by
+                    tools/trace_crossings.py). Left out where OSM has a crossing within 12 m: OSM wins once mapped.
 """
 import argparse
 import json
@@ -28,6 +30,7 @@ out body geom;"""
 
 SIGNAL_RADIUS_M = 35
 DUPLICATE_RADIUS_M = 8
+TRACED_DUPLICATE_M = 12  # OSM is drawn 2-4 m off the imagery the traced crossings come from
 NOT_ROADS = {"footway", "path", "cycleway", "steps", "pedestrian", "corridor", "track"}
 LANES_BY_CLASS = {"trunk": 6, "primary": 6, "secondary": 4, "tertiary": 2}
 LANE_WIDTH_M = 3.25
@@ -84,7 +87,26 @@ def derive_ends(node, roads):
     return (x - nx, y - ny), (x + nx, y + ny)
 
 
-def build(elements):
+def near_crossing(a, b, crossings, radius):
+    """Whether one of [crossings], given by their ends, comes within [radius] of the crossing a-b."""
+    middle = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+    return any(
+        min(distance_to_segment(middle, c, d), distance_to_segment(c, a, b), distance_to_segment(d, a, b)) <= radius
+        for c, d in crossings
+    )
+
+
+def read_traced(path):
+    """The crossings of tools/imagery_crossings.tsv, as (id, A, B) in metres."""
+    traced = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line and not line.startswith("#"):
+            f = line.split("\t")
+            traced.append((f[0], xy({"lat": float(f[1]), "lon": float(f[2])}), xy({"lat": float(f[3]), "lon": float(f[4])})))
+    return traced
+
+
+def build(elements, traced=()):
     nodes = [e for e in elements if e["type"] == "node"]
     ways = [e for e in elements if e["type"] == "way"]
     signals = [xy(n) for n in nodes if n["tags"].get("highway") == "traffic_signals"]
@@ -108,6 +130,11 @@ def build(elements):
         if ends:
             crossings.append((f"osm:node/{node['id']}", *ends, node["tags"], "DERIVED"))
 
+    in_osm = [(a, b) for _, a, b, _, _ in crossings]
+    for id_, a, b in traced:
+        if not near_crossing(a, b, in_osm, TRACED_DUPLICATE_M):
+            crossings.append((id_, a, b, {}, "IMAGERY"))
+
     rows = []
     for id_, a, b, tags, geometry in sorted(crossings, key=lambda c: c[0]):
         if "traffic_signals" in tags.get("crossing", "") or tags.get("crossing:signals") == "yes":
@@ -126,6 +153,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--input", type=pathlib.Path, help="use a saved Overpass response")
     parser.add_argument("--output", type=pathlib.Path, default=default_output)
+    parser.add_argument("--extra", type=pathlib.Path, default=pathlib.Path(__file__).parent / "imagery_crossings.tsv",
+                        help="crossings traced from imagery, added where OSM has none")
     args = parser.parse_args()
 
     if args.input:
@@ -141,7 +170,7 @@ def main():
     if data.get("remark"):  # Overpass reports timeouts here, with HTTP 200 and partial data
         raise SystemExit(f"Overpass: {data['remark']}")
 
-    rows = build(data["elements"])
+    rows = build(data["elements"], read_traced(args.extra) if args.extra.exists() else ())
     if not rows:
         raise SystemExit("No crossings returned; leaving the existing file untouched.")
     header = [

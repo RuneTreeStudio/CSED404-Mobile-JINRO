@@ -99,7 +99,8 @@ The distance to the nearest crossing with a light sets the sampling rate, to sav
 
 ### 1.3 Identify the crossing
 
-Crossings come from OpenStreetMap, as segments between two kerbs. Those with a light within 30 m are
+Crossings come from OpenStreetMap, as segments between two kerbs, plus 669 that it lacked, traced once from
+satellite imagery (see [Design choices](docs/design-choices.md#1-detecting-a-crossing)). Those with a light within 30 m are
 scored on the distance to their near kerb, given the GPS accuracy, and on how well they line up with the
 heading.
 
@@ -158,7 +159,7 @@ nothing in the walk shows it.
 - **A crossing the user picks on the map** takes the next taps as long as they stay within about 10 m. Tapping it
   again opens its light in *Feux*.
 - **Taps without an identified crossing** are kept apart until the user picks their light.
-- **Probable lights:** of the 505 crossings with a light, 349 are only assumed to have one because a traffic
+- **Probable lights:** of the 726 crossings with a light, 569 are only assumed to have one because a traffic
   signal is within 35 m. Walking across does not prove it. Matching gives them less weight than sure lights,
   and the user can mark one "Pas de feu à ce passage".
 
@@ -305,3 +306,6 @@ python3 tools/estimate_cycles.py copy-of-database.sqlite    # --help for the opt
 Crossings and map tiles are © [OpenStreetMap](https://www.openstreetmap.org/copyright)
 contributors, available under the ODbL. To refresh the crossing list, run
 `python3 tools/fetch_crossings.py` from `data-logger/`, then `python3 tools/fetch_streets.py` for the streets.
+The crossings OpenStreetMap lacked were traced from Esri World Imagery (Esri, Maxar, Earthstar Geographics and the GIS
+User Community) by `tools/trace_crossings.py`, once, into `tools/imagery_crossings.tsv`, which `fetch_crossings.py`
+merges.

@@ -74,7 +74,7 @@ Motorways, roads reserved for cars, private ways, driveways and the aisles of ca
 
 ## 3. The map: streets, sides and crossings
 
-`tools/fetch_streets.py` turns OpenStreetMap into 19,963 junctions and 28,709 streets between them.
+`tools/fetch_streets.py` turns OpenStreetMap into 20,002 junctions and 28,751 streets between them.
 
 **A place is a corner, not a junction.** OpenStreetMap mostly draws the middle of the streets. Following it, a runner could go
 straight over a large road without meeting its light. So the planner follows **one side** of each street. Around a junction
@@ -87,10 +87,13 @@ of four streets, there are four corners, called a to d here:
 - **Turning right on the same pavement** needs no crossing. Going straight on from west to east means crossing either the north
   or the south street, depending on the side.
 
-This gives 57,418 corners: as many around a junction as there are streets.
+This gives 57,502 corners: as many around a junction as there are streets.
 
 **Which light is it?** For each end of a street, the script looks for a crossing drawn over it, within 45 m of the junction. It
-uses the same list as the rest of the app (`pohang_crossings.tsv`), so the ids of the lights match those of the cycles.
+uses the same list as the rest of the app (`pohang_crossings.tsv`), so the ids of the lights match those of the cycles. That
+list includes the crossings OpenStreetMap lacks, traced from satellite imagery
+([Design choices](design-choices.md#1-detecting-a-crossing)): without them, half of the junctions with traffic lights had no
+crossing, and their main road could not be crossed at all.
 
 When the crossing is set back and drawn as a path of its own, it meets the street at another junction. The street is then crossed
 there only, with its light, and no longer in the middle of the main junction: the route makes the detour to the crossing, as a
@@ -103,7 +106,7 @@ pedestrian does. A quiet street without a light can still be crossed at the corn
 | Nothing, on a `MAIN` street | `Impossible` |
 | Nothing, on another street | `Free`: no cost |
 
-487 of the 505 lights of Pohang are used this way. The two halves of a wide road have the same light, so it is only waited for
+689 of the 726 lights of Pohang are used this way. The two halves of a wide road have the same light, so it is only waited for
 once if met again within 60 m.
 
 ## 4. The formulas
@@ -380,6 +383,14 @@ still be crossed in the middle of a junction:
 
 | | Wait |
 | --- | --- |
+| Everything right | 72 s |
+| Pace off by 5% | 96 s (130 s if the first plan is kept) |
+| Pace off by 10% | 96 s (140 s if the first plan is kept) |
+| Half of the lights known | 108 s |
+| A quarter of the lights known | 120 s |
+| Cycles shifted by about 3 s | 88 s |
+| Cycles shifted by about 10 s | 122 s |
+| Cycles shifted by about 30 s | 189 s |
 | Everything right | 122 s |
 | Pace off by 5% | 133 s (138 s if the first plan is kept) |
 | Pace off by 10% | 139 s (157 s if the first plan is kept) |
