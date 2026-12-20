@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material.icons.rounded.Traffic
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -48,7 +49,12 @@ private val TapGreen = Color(0xFF2E7D32)
 
 /** Settings: the exchanges with the cloud, and the rows still waiting to be uploaded. */
 @Composable
-fun SettingsScreen(onOpenLights: () -> Unit, viewModel: SettingsViewModel = viewModel()) {
+fun SettingsScreen(
+    onOpenLights: () -> Unit,
+    sensing: Boolean,
+    onStopSensing: () -> Unit,
+    viewModel: SettingsViewModel = viewModel()
+) {
     val pending by viewModel.pending.collectAsState()
     val lastSync by viewModel.lastSync.collectAsState()
     val deviceId by viewModel.deviceId.collectAsState()
@@ -76,6 +82,15 @@ fun SettingsScreen(onOpenLights: () -> Unit, viewModel: SettingsViewModel = view
                 trailingContent = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null) },
                 modifier = Modifier.clickable(onClick = onOpenLights)
             )
+            // Only while it runs: it starts again from the Suivi screen.
+            if (sensing) {
+                ListItem(
+                    headlineContent = { Text("Arrêter le suivi") },
+                    supportingContent = { Text("La position n'est plus suivie, même écran éteint") },
+                    leadingContent = { Icon(Icons.Rounded.StopCircle, contentDescription = null) },
+                    modifier = Modifier.clickable(onClick = onStopSensing)
+                )
+            }
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
         }
         if (viewModel.configured) {

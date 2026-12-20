@@ -334,7 +334,14 @@ fun MainContainerScreen(
                             onShowPoint = { show(Shown.Point(it.id), fromTheList = true) }
                         )
                     } else {
-                        SettingsScreen(onOpenLights = { listOpen = true })
+                        SettingsScreen(
+                            onOpenLights = { listOpen = true },
+                            sensing = state.running,
+                            onStopSensing = {
+                                viewModel.stopSensing()
+                                open(AppTab.SENSING) // where it starts again
+                            }
+                        )
                     }
                 }
             }
