@@ -14,10 +14,12 @@ routes that wait as little as possible at the lights.
 
 The main decisions and their reasons are in [Design choices](docs/design-choices.md).
 
-| On the way | At the crossing | Manual entry | Light history | Light map |
-| --- | --- | --- | --- | --- |
-| ![Tracking screen announcing the next crossing](docs/screenshots/tracking-approach.png) | ![Tracking screen showing the identified light](docs/screenshots/tracking-at-crossing.png) | ![Keypad open under the map, with a countdown value](docs/screenshots/keypad.png) | ![States of each light, under its cycle pattern](docs/screenshots/lights-list.png) | ![Map with one marker per light](docs/screenshots/lights-map.png) |
-| Next crossing and arrival time | Crossing identified, ready to log | Before 20 December, from a banner; now from the + over the map: countdown, then red or green | Tapped (*Saisi*) and inferred (*Déduit*) states by day, under the light's cycle | One marker per light, before it showed the estimated cycle |
+| On the way | Logging by hand | A light's cycle | Recording a run | Running it again | Planning a route |
+| --- | --- | --- | --- | --- | --- |
+| ![Walking up to a crossroads: the pill announces the crossing ahead and the arrival time](docs/screenshots/approach.png) | ![The keypad with a countdown typed, above the green and red buttons](docs/screenshots/keypad.png) | ![The cycle panel of a light: its logs folded onto one cycle, with the uncertain margins hatched](docs/screenshots/cycle-panel.png) | ![A run being recorded: the path in orange, with distance, time and pace](docs/screenshots/run-recording.png) | ![A habit route run again: the next light and the wait expected there](docs/screenshots/habit-running.png) | ![A planned route with the wait expected at each light, and ? where the cycle is unknown](docs/screenshots/plan-route.png) |
+| The next crossing, how far, and when | Countdown, then red or green, from the + over the map | This phone's logs on the cycle estimated from everyone's | Path, distance, time and pace, as a sports tracker | The next light and its expected wait, at the runner's own pace | The wait at each light, "?" where the cycle is unknown |
+
+[Walkthrough](docs/walkthrough.md) follows a simulated walk and run at one crossroads, screen by screen.
 
 ## How it works
 
@@ -26,7 +28,7 @@ The project has three parts. Each one only knows what the previous one gives it,
 ```mermaid
 flowchart LR
     A["1. Detect<br/>on the phone"] -->|"a log: which light, when, which colour"| B["2. Estimate<br/>in the cloud"]
-    B -->|"a cycle, and how sure it is"| C["3. Plan<br/>on the phone, not in the app yet"]
+    B -->|"a cycle, and how sure it is"| C["3. Plan<br/>on the phone"]
     C -->|"a route, and the expected waits"| D["Runner"]
 ```
 
@@ -157,7 +159,7 @@ nothing in the walk shows it.
   crossing within 60 m. Without a crossing, the user can tap one or draw one from their position and heading,
   then drag its ends from kerb to kerb.
 - **A crossing the user picks on the map** takes the next taps as long as they stay within about 10 m. Tapping it
-  again opens its light in *Feux*.
+  again opens its light.
 - **Taps without an identified crossing** are kept apart until the user picks their light.
 - **Probable lights:** of the 726 crossings with a light, 569 are only assumed to have one because a traffic
   signal is within 35 m. Walking across does not prove it. Matching gives them less weight than sure lights,
@@ -206,7 +208,7 @@ walk, departures were foreseen to about 1 s once the cycle was known, on seven o
 ### 2.2 Show it on the map
 
 The map shows what each light should be showing now, the seconds left and how reliable that is, for the lights
-logged by anyone. These are estimates, so the *Feux* sheet always reminds the user to look at the light. Touching a light opens its cycle.
+logged by anyone. These are estimates, so while a light is open the map reminds the user to look at the light. Touching a light opens its cycle.
 The lights nobody logged yet are small grey dots, seen when zoomed in, and hollow if the light is only probable.
 
 - **Below 90% confidence in the cycle, the light shows "?"** with the likeliest values, not a countdown.
