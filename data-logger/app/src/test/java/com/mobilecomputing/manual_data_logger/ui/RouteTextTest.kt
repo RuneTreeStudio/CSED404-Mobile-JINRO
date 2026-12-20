@@ -46,6 +46,8 @@ class RouteTextTest {
         assertEquals("Feu dans 60 m · cycle inconnu", state(stop(55.0, known = false)).progressTitle())
         assertEquals("Plus de feu sur le parcours", state().progressTitle())
         assertEquals("Hors du parcours, nouveau calcul…", state(stop(20.0), off = true).progressTitle())
+        assertEquals("a saved run is never planned again", "Hors du parcours habituel",
+            state(stop(20.0), off = true).copy(habit = "Tour du port").progressTitle())
         assertEquals("Parcours terminé", state(arrived = true).progressTitle())
         assertEquals("Reste 2,3 km, environ 15 min", state().progressDetail())
         assertEquals("Parcours recalculé · Reste 2,3 km, environ 15 min", state().copy(replanned = true).progressDetail())

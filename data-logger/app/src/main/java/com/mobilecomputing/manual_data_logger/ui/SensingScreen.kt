@@ -7,22 +7,32 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Dialpad
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.GpsFixed
+import androidx.compose.material.icons.rounded.GpsNotFixed
+import androidx.compose.material.icons.rounded.GpsOff
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -34,14 +44,17 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -54,6 +67,13 @@ import com.mobilecomputing.manual_data_logger.data.db.SignalStatus
 import com.mobilecomputing.manual_data_logger.sensing.Match
 import com.mobilecomputing.manual_data_logger.sensing.Mode
 import com.mobilecomputing.manual_data_logger.sensing.SensingState
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+
+private const val PILL_LINE_MS = 4_000L // each line of the pill stays this long
+private const val PILL_FADE_MS = 600
+private val PILL_WIDTH = 320.dp
+private val GPS_ACTIVE_COLOR = Color(0xFF2E7D32)
 
 private val SESSION_PERMISSIONS = buildList {
     add(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -87,8 +107,8 @@ fun SensingPanel(
     val toAdd = adding
     when {
         !state.running -> StartPanel(viewModel)
-        route.choosing -> RoutePanel(route, routeViewModel)
-        else -> Column {
+        else -> PanelStack {
+            // Routes are chosen in the Parcours tab; a runner who logs a light here still sees the next one.
             RouteProgressBar(route, onClose = routeViewModel::clear)
             when {
                 shown != null -> EntryCard(shown, state, viewModel)
@@ -128,7 +148,7 @@ private fun RecordPanel(state: SensingState, viewModel: TrafficLightViewModel, o
     val lightLog by viewModel.lightLog.collectAsState()
     val counterValue by viewModel.counterValue.collectAsState()
     BackHandler(onBack = onClose)
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 8.dp) {
+    FloatingPanel {
         Column {
             // Says which crossing the light goes to, so a wrong one can be changed first.
             Banner(state, state.detail(lightLog.numbers), pendingCounter = "", open = true, onClick = onClose)
@@ -172,43 +192,123 @@ private fun Card(title: String, detail: String, buttons: @Composable () -> Unit)
 }
 
 @Composable
-private fun Prompt(content: @Composable () -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shadowElevation = 8.dp
-    ) { content() }
-}
+private fun Prompt(content: @Composable () -> Unit) = FloatingPanel(content = content)
 
-/** Over the map during a session. */
-/** What the session is about, in a pill over the map. */
+/**
+ * What the session is about, in a pill over the map, always two lines and always as wide, so that it stays still. The
+ * first line goes slowly from the state to its detail and back; the second always says how GPS is doing, and the
+ * heading: the same one as the map's, rounded to 5° so that the compass does not make it flicker.
+ */
 @Composable
 fun StatusPill(state: SensingState, viewModel: TrafficLightViewModel, modifier: Modifier = Modifier) {
     val lightLog by viewModel.lightLog.collectAsState()
     val lost = state.fix != null && isStale(state.fix)
-    val detail = if (lost) "Signal GPS perdu" else state.detail(lightLog.numbers)
+    val summary = state.summary()
+    // Once GPS is lost, what it said about the crossings is out of date.
+    val detail = (if (lost) null else state.detail(lightLog.numbers))?.takeIf { it.isNotEmpty() }
+    var showDetail by remember { mutableStateOf(false) }
+    // A new state is shown first; only the switch from one line to the other fades, not each new distance.
+    LaunchedEffect(summary, detail != null) {
+        showDetail = false
+        while (detail != null) {
+            delay(PILL_LINE_MS)
+            showDetail = !showDetail
+        }
+    }
+    val compass = viewModel.compass.collectAsState() // read only below, so the pill does not recompose 30 times a second
+    val declination = remember(state.fix?.latitude?.toInt(), state.fix?.longitude?.toInt()) {
+        state.fix?.let { declinationAt(it.latitude, it.longitude) } ?: 0f
+    }
+    val heading by remember(state.heading, declination) {
+        derivedStateOf {
+            shownHeading(state.heading, compass.value, declination)?.let { (it.degrees / 5).roundToInt() * 5 % 360 }
+        }
+    }
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    val gpsColor = when {
+        state.fix == null -> quiet
+        lost -> MaterialTheme.colorScheme.error
+        else -> GPS_ACTIVE_COLOR
+    }
+    val figures = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum") // digits all as wide
     Surface(
-        modifier = modifier.widthIn(max = 320.dp),
+        modifier = modifier
+            .widthIn(max = PILL_WIDTH)
+            .fillMaxWidth(),
         shape = RoundedCornerShape(50),
         color = MaterialTheme.colorScheme.surface,
         shadowElevation = 4.dp
     ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                state.summary(),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (!detail.isNullOrEmpty()) {
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
+            Crossfade(targetState = showDetail && detail != null, animationSpec = tween(PILL_FADE_MS), label = "pill") {
                 Text(
-                    detail,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (lost) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    if (it) detail.orEmpty() else summary,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (it) FontWeight.Medium else FontWeight.Bold,
+                    textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+            }
+            // Each half keeps its place: a new figure only moves its own end.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        when {
+                            state.fix == null -> Icons.Rounded.GpsNotFixed
+                            lost -> Icons.Rounded.GpsOff
+                            else -> Icons.Rounded.GpsFixed
+                        },
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp),
+                        tint = gpsColor
+                    )
+                    Text(gpsLabel(state.fix, lost), style = figures, color = gpsColor, maxLines = 1)
+                }
+                Spacer(Modifier.width(16.dp))
+                Row(
+                    Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.Start),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.Explore, contentDescription = null, modifier = Modifier.size(14.dp), tint = quiet)
+                    Text(headingLabel(heading), style = figures, color = quiet, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Runs what needs a session, starting it first if needed, after asking for the permissions if they are missing. Only
+ * location is required: without it, nothing is done.
+ */
+@OptIn(ExperimentalPermissionsApi::class)
+@Composable
+fun rememberSessionStarter(viewModel: TrafficLightViewModel, running: Boolean): (then: () -> Unit) -> Unit {
+    var waiting by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val permissions = rememberMultiplePermissionsState(SESSION_PERMISSIONS) { results ->
+        if (results[Manifest.permission.ACCESS_FINE_LOCATION] == true) {
+            viewModel.startSensing()
+            waiting?.invoke()
+        }
+        waiting = null
+    }
+    return { then ->
+        when {
+            running -> then()
+            permissions.allPermissionsGranted -> {
+                viewModel.startSensing()
+                then()
+            }
+            else -> {
+                waiting = then
+                permissions.launchMultiplePermissionRequest()
             }
         }
     }
@@ -223,33 +323,27 @@ private fun StartPanel(viewModel: TrafficLightViewModel) {
     val locationGranted = permissions.permissions
         .first { it.permission == Manifest.permission.ACCESS_FINE_LOCATION }.status.isGranted
 
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 8.dp) {
-        Column(
+    // The button lies straight on the map; what must be read before it gets a panel, only when there is any.
+    PanelStack {
+        if (!locationGranted) FloatingPanel {
+            Text(
+                "La position précise est nécessaire.",
+                modifier = Modifier.padding(16.dp),
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+        BatteryExemptionPanel()
+        Button(
+            onClick = {
+                // Asks again for whatever is missing; only location is required.
+                if (permissions.allPermissionsGranted) viewModel.startSensing()
+                else permissions.launchMultiplePermissionRequest()
+            },
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                "Le suivi repère le passage piéton où vous êtes et celui vers lequel vous allez, " +
-                    "même écran éteint. Il s'arrête quand vous le décidez.",
-                style = MaterialTheme.typography.bodyMedium
-            )
-            if (!locationGranted) {
-                Text("La position précise est nécessaire.", color = MaterialTheme.colorScheme.error)
-            }
-            BatteryExemption()
-            Button(
-                onClick = {
-                    // Asks again for whatever is missing; only location is required.
-                    if (permissions.allPermissionsGranted) viewModel.startSensing()
-                    else permissions.launchMultiplePermissionRequest()
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp)
-            ) { Text("Démarrer le suivi") }
-        }
+                .height(56.dp),
+            elevation = floatingButtonElevation()
+        ) { ButtonLabel(Icons.Rounded.PlayArrow, "Démarrer le suivi") }
     }
 }
 
@@ -259,7 +353,7 @@ private fun StartPanel(viewModel: TrafficLightViewModel) {
  */
 @SuppressLint("BatteryLife") // sensing with the screen off is what a session is for
 @Composable
-private fun BatteryExemption() {
+fun BatteryExemptionPanel() {
     val context = LocalContext.current
     val powerManager = remember { context.getSystemService(PowerManager::class.java) }
     var exempt by remember {
@@ -271,21 +365,25 @@ private fun BatteryExemption() {
     }
     if (exempt) return
 
-    Text(
-        "Écran éteint, le téléphone peut interrompre le suivi après quelques minutes. " +
-            "Autorisez l'application à fonctionner sans restriction de batterie."
-    )
-    OutlinedButton(
-        onClick = {
-            context.startActivity(
-                Intent(
-                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                    "package:${context.packageName}".toUri()
-                )
+    FloatingPanel {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                "Écran éteint, le téléphone peut interrompre le suivi après quelques minutes. " +
+                    "Autorisez l'application à fonctionner sans restriction de batterie."
             )
-        },
-        modifier = Modifier.fillMaxWidth()
-    ) { Text("Autoriser en arrière-plan") }
+            OutlinedButton(
+                onClick = {
+                    context.startActivity(
+                        Intent(
+                            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            "package:${context.packageName}".toUri()
+                        )
+                    )
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Autoriser en arrière-plan") }
+        }
+    }
 }
 
 /**
@@ -295,7 +393,7 @@ private fun BatteryExemption() {
 @Composable
 private fun EntryCard(entry: LastEntry, state: SensingState, viewModel: TrafficLightViewModel) {
     BackHandler(onBack = viewModel::backFromEntry)
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 8.dp) {
+    FloatingPanel {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

@@ -1,6 +1,7 @@
 package com.mobilecomputing.manual_data_logger.ui
 
 import android.graphics.Canvas
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Point
@@ -17,6 +18,7 @@ import kotlin.math.abs
 
 val ROUTE_COLOR = Color(0xFFD81B60)
 private val DONE_COLOR = Color(0xFFBDA7AF)
+val TRACK_COLOR = Color(0xFFF4511E)
 
 /** What to write at a light of the route. */
 class WaitMark(val place: GeoPoint, val text: String)
@@ -71,6 +73,39 @@ class RouteLineOverlay(private val density: Float) : Overlay() {
         for ((color, width) in listOf(Color.White to 9f, lineColor to 5f)) {
             paint.color = color.toArgb()
             paint.strokeWidth = width * density
+            canvas.drawPath(path, paint)
+        }
+    }
+}
+
+/** The run being recorded, one line per stretch between pauses, and the saved run the user looks at, dashed. */
+class TrackLineOverlay(private val density: Float) : Overlay() {
+    var track = emptyList<List<GeoPoint>>()
+    var preview: List<GeoPoint>? = null
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val dashes = DashPathEffect(floatArrayOf(10 * density, 6 * density), 0f)
+
+    override fun draw(canvas: Canvas, projection: Projection) {
+        preview?.let { drawLine(canvas, projection, it, ROUTE_COLOR, dashed = true) }
+        track.forEach { drawLine(canvas, projection, it, TRACK_COLOR, dashed = false) }
+    }
+
+    private fun drawLine(canvas: Canvas, projection: Projection, line: List<GeoPoint>, color: Color, dashed: Boolean) {
+        if (line.size < 2) return
+        val path = Path()
+        line.forEachIndexed { i, point ->
+            val at = projection.toPixels(MapPoint(point.lat, point.lon), null)
+            if (i == 0) path.moveTo(at.x.toFloat(), at.y.toFloat()) else path.lineTo(at.x.toFloat(), at.y.toFloat())
+        }
+        for ((ink, width) in listOf(Color.White to 8f, color to 4f)) {
+            paint.color = ink.toArgb()
+            paint.strokeWidth = width * density
+            paint.pathEffect = if (dashed && ink == color) dashes else null
             canvas.drawPath(path, paint)
         }
     }

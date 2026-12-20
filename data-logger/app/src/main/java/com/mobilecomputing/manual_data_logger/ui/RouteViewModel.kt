@@ -4,11 +4,14 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.mobilecomputing.manual_data_logger.data.cloud.CycleDownload
+import com.mobilecomputing.manual_data_logger.data.db.AppDatabase
+import com.mobilecomputing.manual_data_logger.data.db.Crossing
 import com.mobilecomputing.manual_data_logger.data.location.GpsClock
 import com.mobilecomputing.manual_data_logger.routing.Ahead
 import com.mobilecomputing.manual_data_logger.routing.CycleWaits
 import com.mobilecomputing.manual_data_logger.routing.Departure
 import com.mobilecomputing.manual_data_logger.routing.GeoPoint
+import com.mobilecomputing.manual_data_logger.routing.LightLine
 import com.mobilecomputing.manual_data_logger.routing.LightWaits
 import com.mobilecomputing.manual_data_logger.routing.PaceMeter
 import com.mobilecomputing.manual_data_logger.routing.Route
@@ -20,6 +23,9 @@ import com.mobilecomputing.manual_data_logger.routing.RunRequest
 import com.mobilecomputing.manual_data_logger.routing.StartupMeter
 import com.mobilecomputing.manual_data_logger.routing.WithStartup
 import com.mobilecomputing.manual_data_logger.routing.StreetGraph
+import com.mobilecomputing.manual_data_logger.routing.fixedRoute
+import com.mobilecomputing.manual_data_logger.routing.lightsAlong
+import com.mobilecomputing.manual_data_logger.routing.timed
 import com.mobilecomputing.manual_data_logger.sensing.Fix
 import com.mobilecomputing.manual_data_logger.sensing.SensingSession
 import kotlinx.coroutines.Deferred
@@ -49,6 +55,7 @@ import kotlin.math.abs
  * @property plannedSpeed what [route] was planned with, in metres per second: the chosen pace, then the real one
  * @property replanned true for a moment after the runner left the route or changed pace, and got another one
  * @property problem why there is no route
+ * @property habit the name of the saved run being run again, which is followed as it is, never planned again
  */
 data class RouteState(
     val choosing: Boolean = false,
@@ -64,7 +71,8 @@ data class RouteState(
     val progress: RouteProgress? = null,
     val replanned: Boolean = false,
     val busy: Boolean = false,
-    val problem: String? = null
+    val problem: String? = null,
+    val habit: String? = null
 ) {
     val speed: Double get() = 1000.0 / secondsPerKm
 }
@@ -107,7 +115,7 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
 
     /** To choose a first route, or to change the one being followed. The points already reached are dropped. */
     fun choose() {
-        if (_state.value.progress?.hasArrived == true) clear()
+        if (_state.value.progress?.hasArrived == true || _state.value.habit != null) clear()
         follower = null
         change {
             it.copy(choosing = true, points = it.points.drop(it.passed), passed = 0, progress = null, replanned = false)
@@ -126,6 +134,36 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Plans again, since the waits depend on the moment of the departure, and the user may have moved. */
     fun leaveNow() = change { it.copy(choosing = false) }
+
+    /** Changing one's mind about a run under way must not lose it. */
+    fun stopChoosing() {
+        val state = _state.value
+        if (!state.choosing) return
+        if (state.running && state.route != null) leaveNow() else clear()
+    }
+
+    /**
+     * Follows a saved run as it was recorded, with the waits foreseen at the lights it goes across, from the best moment
+     * to leave in the next minute.
+     */
+    fun runSaved(name: String, line: List<GeoPoint>) {
+        clear()
+        if (line.size < 2) return
+        pace = PaceMeter()
+        _state.update { it.copy(running = true, busy = true, habit = name) }
+        planning = viewModelScope.launch {
+            val crossings = AppDatabase.getDatabase(getApplication()).crossingDao().getAllFlow().first()
+            loadWaits()
+            val speed = _state.value.speed
+            val (departureMs, route) = withContext(Dispatchers.Default) {
+                val route = fixedRoute(line, lightsAlong(line, crossings.lightLines()))
+                Departure.best(GpsClock.nowMs(), { timed(route, it, speed, waits) }, { it })!!
+            }
+            plannedAtMs = departureMs
+            _state.update { it.copy(busy = false, plannedSpeed = speed, route = route, departureMs = departureMs) }
+            startFollowing(route, reached = emptyList())
+        }
+    }
 
     /** Forgets the route, but not the pace. */
     fun clear() {
@@ -157,7 +195,7 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
                     show(plan, departureMs)
                     if (!asked.choosing) {
                         _state.update { it.copy(running = true, departed = asked.running && it.departed) }
-                        startFollowing(plan)
+                        startFollowing(plan.route, plan.reached)
                     }
                 }
                 RunPlan.OffTheMap -> fail("Un des points, ou vous, êtes trop loin des rues connues.")
@@ -179,8 +217,7 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(busy = true) }
         planning = viewModelScope.launch {
             val planner = planner()
-            cycles = CycleWaits(CycleDownload.get(getApplication()).cycles.first().orEmpty().values.toList())
-            waits = WithStartup(cycles, startup.seconds)
+            loadWaits()
             val nowMs = GpsClock.nowMs()
             // Once the runner has set off, how fast they really go.
             val speed = pace.speed?.takeIf { asked.running } ?: asked.speed
@@ -194,6 +231,11 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private suspend fun loadWaits() {
+        cycles = CycleWaits(CycleDownload.get(getApplication()).cycles.first().orEmpty().values.toList())
+        waits = WithStartup(cycles, startup.seconds)
+    }
+
     private fun show(plan: RunPlan.Found, departureMs: Long) =
         _state.update { it.copy(route = plan.route, departureMs = departureMs) }
 
@@ -201,9 +243,9 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
     private fun fail(problem: String) =
         _state.update { it.copy(choosing = true, route = null, busy = false, problem = problem) }
 
-    private fun startFollowing(plan: RunPlan.Found) {
-        follower = RouteFollower(plan.route)
-        reached = plan.reached
+    private fun startFollowing(route: Route, reached: List<Double>) {
+        follower = RouteFollower(route)
+        this.reached = reached
         SensingSession.state.value.fix?.let(::follow)
     }
 
@@ -238,7 +280,8 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
                 )
             )
         }
-        if (_state.value.busy) return
+        // A saved run is followed as it is: off it, the runner gets back to it, and the waits ahead follow their pace.
+        if (_state.value.busy || _state.value.habit != null) return
         val planned = _state.value.plannedSpeed
         val paceChanged = measured != null && planned != null && PaceMeter.differs(measured, planned) &&
             GpsClock.nowMs() - plannedAtMs >= RoutingConfig.PACE_REPLAN_MS
@@ -265,7 +308,7 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
         plan(request, state) { plan, departureMs ->
             if (plan !is RunPlan.Found) return@plan // tried again at the next position
             show(plan, departureMs)
-            startFollowing(plan)
+            startFollowing(plan.route, plan.reached)
             notice?.cancel()
             notice = viewModelScope.launch {
                 _state.update { it.copy(replanned = true) }
@@ -292,3 +335,7 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
         const val NOTICE_MS = 8_000L
     }
 }
+
+/** The crossings with a light, as the planner of a saved run sees them. */
+fun List<Crossing>.lightLines(): List<LightLine> =
+    filter { it.hasSignal }.map { LightLine(it.id, GeoPoint(it.latA, it.lonA), GeoPoint(it.latB, it.lonB)) }

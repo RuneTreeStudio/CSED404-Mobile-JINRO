@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -62,6 +63,7 @@ import com.mobilecomputing.manual_data_logger.data.sensor.CompassReading
 import com.mobilecomputing.manual_data_logger.geo.angleBetween
 import com.mobilecomputing.manual_data_logger.geo.normalizeDegrees
 import com.mobilecomputing.manual_data_logger.routing.cutAt
+import com.mobilecomputing.manual_data_logger.routing.GeoPoint as RoutePoint
 import com.mobilecomputing.manual_data_logger.sensing.Fix
 import com.mobilecomputing.manual_data_logger.sensing.Heading
 import com.mobilecomputing.manual_data_logger.sensing.SensingConfig
@@ -75,6 +77,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
@@ -99,13 +102,17 @@ private const val MOVE_MS = 400L // shorter than the time between two fixes
 private const val CHOOSING_ZOOM = 15.0
 private const val DRAWING_ZOOM = 20.0
 private const val TAP_TOLERANCE_DP = 28f
+private const val PREVIEW_ROOM_BELOW = 0.8 // of the height of a saved run, left free under it for the sheet
+private val PREVIEW_MARGIN = 32.dp
+private val CREDITS_ABOVE = 4.dp // from the bottom of the map, or the top of the panels, to the line of the credits
 
 /**
  * The user's live position among the crossings, with the one(s) the session is about highlighted.
  *
  * @param compass of the screen, only to draw where the user is facing
  * @param asked the crossing without a signal that the user is being asked about after tapping it
- * @param onPlace gets the latitude and longitude of every tap while a route is being chosen, instead of [onTap]
+ * @param placing true while the user places the points of a route: taps then go to [onPlace]
+ * @param onPlace gets the latitude and longitude of every tap while [placing], instead of [onTap]
  * @param entry the light just recorded: its crossing blinks, and while it is being chosen taps go to [onEntryTap]
  * @param onMoveEnd gets each move of an end of the crossing the user is drawing
  * @param picking whether taps near the user are about the session: false while the list or the settings are open
@@ -114,6 +121,9 @@ private const val TAP_TOLERANCE_DP = 28f
  * @param focus where to look: the map stops following the user to show it
  * @param adding a light the user is adding: taps then show its crossing, or move the ends of a new one
  * @param actions buttons above the position button
+ * @param track the run being recorded, one line per stretch between pauses
+ * @param preview a saved run the user looks at: the map shows it whole
+ * @param bottomInset how high the panels floating over the bottom of the map reach: its buttons and credits stay above
  */
 @OptIn(ExperimentalPermissionsApi::class)
 @Composable
@@ -124,6 +134,7 @@ fun SensingMap(
     asked: Crossing?,
     onTap: (MapTap) -> Unit,
     route: RouteState,
+    placing: Boolean,
     onPlace: (Double, Double) -> Unit,
     entry: LastEntry? = null,
     onEntryTap: (Double, Double, Double) -> Unit = { _, _, _ -> },
@@ -136,6 +147,9 @@ fun SensingMap(
     adding: EntryStep? = null,
     onAddTap: (Double, Double, Double) -> Unit = { _, _, _ -> },
     actions: @Composable () -> Unit = {},
+    track: List<List<RoutePoint>> = emptyList(),
+    preview: List<RoutePoint>? = null,
+    bottomInset: Dp = 0.dp,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -158,7 +172,7 @@ fun SensingMap(
     val handleTap by rememberUpdatedState { latitude: Double, longitude: Double, tolerance: Double ->
         if (!picking) {
             false
-        } else if (route.choosing) {
+        } else if (placing) {
             onPlace(latitude, longitude)
             true
         } else if (adding != null) {
@@ -177,6 +191,7 @@ fun SensingMap(
     val crossingLayer = remember { FolderOverlay() }
     val routeLine = remember { RouteLineOverlay(context.resources.displayMetrics.density) }
     val routeMarks = remember { RouteMarksOverlay(context.resources.displayMetrics.density) }
+    val trackLine = remember { TrackLineOverlay(context.resources.displayMetrics.density) }
     val live = remember {
         LiveOverlay(context.resources.displayMetrics.density) { lat, lon, m -> handleTap(lat, lon, m) }
     }
@@ -185,6 +200,7 @@ fun SensingMap(
     }
     val cycleLayer = remember { CycleOverlay(context.resources.displayMetrics.density) { onLightTap(it) } }
     val pointLayer = remember { PointOverlay(context.resources.displayMetrics.density) }
+    val credits = remember { CopyrightOverlay(context) }
     val mapView = remember {
         createMapView(context).apply {
             isTilesScaledToDpi = true
@@ -195,8 +211,8 @@ fun SensingMap(
             // Taps go to the top first: the session's crossings near the user before the lights.
             overlays.addAll(
                 listOf(
-                    routeLine, crossingLayer, cycleLayer, pointLayer, live, routeMarks, entryLayer,
-                    CopyrightOverlay(context)
+                    routeLine, trackLine, crossingLayer, cycleLayer, pointLayer, live, routeMarks, entryLayer,
+                    credits
                 )
             )
             val gestures = MapGestures(this) {
@@ -324,6 +340,31 @@ fun SensingMap(
         mapView.invalidate()
     }
 
+    LaunchedEffect(track, preview) {
+        trackLine.track = track
+        trackLine.preview = preview
+        mapView.invalidate()
+    }
+    val creditsOffset = with(LocalDensity.current) { Pair(PANEL_MARGIN.roundToPx(), (bottomInset + CREDITS_ABOVE).roundToPx()) }
+    LaunchedEffect(creditsOffset) {
+        credits.setOffset(creditsOffset.first, creditsOffset.second)
+        mapView.invalidate()
+    }
+
+    // The whole saved run, in the upper part of the map, which the sheet does not cover.
+    val previewMargin = with(LocalDensity.current) { PREVIEW_MARGIN.roundToPx() }
+    LaunchedEffect(preview) {
+        val line = preview?.takeIf { it.size >= 2 } ?: return@LaunchedEffect
+        following = false
+        val box = BoundingBox.fromGeoPoints(line.map { GeoPoint(it.lat, it.lon) })
+        val tall = box.latNorth - box.latSouth
+        mapView.zoomToBoundingBox(
+            BoundingBox(box.latNorth, box.lonEast, box.latSouth - tall * PREVIEW_ROOM_BELOW, box.lonWest),
+            true,
+            previewMargin
+        )
+    }
+
     // Zooms only when the tier changes, so the user's own zoom is kept in between.
     val zoom = state.tier.zoom
     var appliedZoom by remember { mutableStateOf<Double?>(null) }
@@ -354,15 +395,17 @@ fun SensingMap(
         Legend(
             open = legendOpen,
             withRoute = route.route != null,
+            withTrack = track.any { it.size >= 2 },
+            withPreview = preview != null,
             onToggle = { legendOpen = !legendOpen },
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = 8.dp, end = 8.dp, bottom = 24.dp) // above the map's credits
+                .padding(start = PANEL_MARGIN, end = 8.dp, bottom = bottomInset + 24.dp) // above the map's credits
         )
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(8.dp),
+                .padding(top = 8.dp, end = PANEL_MARGIN, bottom = bottomInset + PANEL_MARGIN),
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -462,7 +505,14 @@ fun isStale(fix: Fix?): Boolean {
 }
 
 @Composable
-private fun Legend(open: Boolean, withRoute: Boolean, onToggle: () -> Unit, modifier: Modifier) {
+private fun Legend(
+    open: Boolean,
+    withRoute: Boolean,
+    withTrack: Boolean,
+    withPreview: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier
+) {
     Surface(
         onClick = onToggle,
         modifier = modifier,
@@ -478,6 +528,8 @@ private fun Legend(open: Boolean, withRoute: Boolean, onToggle: () -> Unit, modi
                 LegendRow(CROSSING_COLOR, "Feu probable", dashed = true)
                 LegendRow(NO_SIGNAL_COLOR, "Sans feu connu", thickness = 2.dp)
                 if (withRoute) LegendRow(ROUTE_COLOR, "Parcours, et attente aux feux")
+                if (withPreview) LegendRow(ROUTE_COLOR, "Parcours habituel", dashed = true)
+                if (withTrack) LegendRow(TRACK_COLOR, "Parcours enregistré")
             }
         } else {
             Icon(Icons.Rounded.Info, contentDescription = "Légende", modifier = Modifier.padding(8.dp))

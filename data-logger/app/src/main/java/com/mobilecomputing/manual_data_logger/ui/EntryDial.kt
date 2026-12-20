@@ -15,7 +15,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddLocationAlt
 import androidx.compose.material.icons.rounded.Dialpad
-import androidx.compose.material.icons.rounded.TurnRight
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -66,16 +65,6 @@ fun EntryDial(
             }
         }
     }
-}
-
-/** To plan a new route, among the buttons over the map. */
-@Composable
-fun RouteButton(onClick: () -> Unit) {
-    SmallFloatingActionButton(
-        onClick = onClick,
-        containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.primary
-    ) { Icon(Icons.Rounded.TurnRight, contentDescription = "Nouveau parcours") }
 }
 
 /** A label to read, and a button to tap: either does it. */

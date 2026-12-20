@@ -1,0 +1,417 @@
+package com.mobilecomputing.manual_data_logger.ui
+
+import android.os.SystemClock
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.FiberManualRecord
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.TurnRight
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.mobilecomputing.manual_data_logger.data.db.RunRoute
+import com.mobilecomputing.manual_data_logger.routing.LineCodec
+import com.mobilecomputing.manual_data_logger.routing.TrackState
+import com.mobilecomputing.manual_data_logger.sensing.SensingState
+import kotlinx.coroutines.delay
+
+private val RECORD_COLOR = Color(0xFFD84315) // the track's orange, dark enough for white text
+
+/**
+ * The Parcours sheet, under the full map. Recording a run comes first, then the runs kept to run again, then planning
+ * a route. Only one thing at a time.
+ *
+ * @param selected the saved run the user looks at, shown whole on the map
+ * @param selectedLights how many lights [selected] goes across, once counted
+ * @param listMaxHeight how high the list of saved runs may grow, so the map keeps most of the screen
+ */
+@Composable
+fun RunsPanel(
+    state: SensingState,
+    viewModel: TrafficLightViewModel,
+    runs: RunsViewModel,
+    routeViewModel: RouteViewModel,
+    selected: RunRoute?,
+    selectedLights: Int?,
+    onSelect: (RunRoute?) -> Unit,
+    listMaxHeight: Dp
+) {
+    val track by runs.track.collectAsState()
+    val route by routeViewModel.state.collectAsState()
+    val saved by runs.saved.collectAsState()
+    val start = rememberSessionStarter(viewModel, state.running)
+    val shown = track
+    when {
+        shown != null && shown.finished -> SaveRunCard(shown, runs, onResume = { start(runs::reopen) })
+        shown != null -> PanelStack {
+            if (route.running || route.busy) FollowCard(route, routeViewModel, onRecord = null)
+            RecordingCard(shown, state, runs)
+        }
+        route.choosing -> RoutePanel(route, routeViewModel)
+        route.running || route.busy -> FollowCard(route, routeViewModel, onRecord = { start(runs::startRecording) })
+        selected != null -> SavedRunCard(
+            selected,
+            selectedLights,
+            onRun = {
+                start { routeViewModel.runSaved(selected.name, LineCodec.decode(selected.line)) }
+                onSelect(null)
+            },
+            onRename = { runs.rename(selected, it) },
+            onDelete = {
+                runs.delete(selected)
+                onSelect(null)
+            },
+            onBack = { onSelect(null) }
+        )
+        else -> RunsHome(
+            saved,
+            listMaxHeight,
+            onRecord = { start(runs::startRecording) },
+            onPlan = { start(routeViewModel::choose) },
+            onSelect = onSelect
+        )
+    }
+}
+
+/**
+ * Where to start: recording first, as a sports tracker does. The buttons lie straight on the map, nearest the thumb; the
+ * saved runs get a panel above them once there are some.
+ */
+@Composable
+private fun RunsHome(
+    saved: List<RunRoute>,
+    listMaxHeight: Dp,
+    onRecord: () -> Unit,
+    onPlan: () -> Unit,
+    onSelect: (RunRoute) -> Unit
+) {
+    PanelStack {
+        // In a pocket, the phone may freeze the app a couple of minutes into the run.
+        BatteryExemptionPanel()
+        if (saved.isNotEmpty()) FloatingPanel {
+            Column(Modifier.padding(top = 12.dp, bottom = 4.dp)) {
+                Text(
+                    "Parcours habituels",
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    style = MaterialTheme.typography.titleSmall
+                )
+                LazyColumn(Modifier.heightIn(max = listMaxHeight)) {
+                    items(saved, key = { it.id }) { run ->
+                        ListItem(
+                            headlineContent = { Text(run.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            supportingContent = { Text(savedRunDetail(run.metres, null, run.createdAt)) },
+                            modifier = Modifier.clickable { onSelect(run) },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                        )
+                    }
+                }
+            }
+        }
+        Button(
+            onClick = onRecord,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = RECORD_COLOR, contentColor = Color.White),
+            elevation = floatingButtonElevation()
+        ) {
+            ButtonLabel(Icons.Rounded.FiberManualRecord, "Enregistrer un parcours")
+        }
+        // Filled like the map's own buttons: an outline alone would not read over the streets.
+        Button(
+            onClick = onPlan,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.primary
+            ),
+            elevation = floatingButtonElevation()
+        ) {
+            ButtonLabel(Icons.Rounded.TurnRight, "Planifier un parcours")
+        }
+    }
+}
+
+/** What a sports tracker shows during a run, and how to pause or end it. */
+@Composable
+private fun RecordingCard(track: TrackState, state: SensingState, runs: RunsViewModel) {
+    var nowMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(track.recording) {
+        while (track.recording) {
+            nowMs = SystemClock.elapsedRealtime()
+            delay(250)
+        }
+    }
+    val stale = isStale(state.fix)
+    val activeMs = track.activeMs(nowMs)
+    RunCard {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            Stat(formatKm(track.metres), "Distance")
+            Stat(formatDuration(activeMs), if (track.paused) "En pause" else "Durée")
+            Stat(averagePace(track.metres, activeMs) ?: "–", "Allure moyenne")
+        }
+        when {
+            state.fix == null -> Note("Recherche de la position…")
+            stale -> Note("Signal GPS perdu", error = true)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (track.paused) {
+                Button(onClick = runs::resume) { ButtonLabel(Icons.Rounded.PlayArrow, "Reprendre") }
+            } else {
+                OutlinedButton(onClick = runs::pause) { ButtonLabel(Icons.Rounded.Pause, "Pause") }
+            }
+            Spacer(Modifier.weight(1f))
+            Button(
+                onClick = runs::finish,
+                colors = ButtonDefaults.buttonColors(containerColor = RECORD_COLOR, contentColor = Color.White)
+            ) { ButtonLabel(Icons.Rounded.Stop, "Terminer") }
+        }
+    }
+}
+
+/** A finished run: kept as a habit route, or not. Until then it is not lost, even if the session stops. */
+@Composable
+private fun SaveRunCard(track: TrackState, runs: RunsViewModel, onResume: () -> Unit) {
+    var name by rememberSaveable { mutableStateOf(defaultRunName(runs.startedAt)) }
+    var discarding by remember { mutableStateOf(false) }
+    val savable = track.segments.sumOf { it.size } >= 2
+    RunCard(Modifier.imePadding()) {
+        Text("Course terminée", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(
+            runSummary(track.metres, track.activeBeforeMs),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (savable) {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Nom du parcours") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Button(onClick = { runs.save(name) }, modifier = Modifier.fillMaxWidth()) {
+                Text("Enregistrer comme parcours habituel")
+            }
+        } else {
+            // A run needs two positions at least 5 m apart: standing still, or without GPS, there are not.
+            Note("Aucun déplacement n'a été enregistré : il n'y a rien à garder.", error = true)
+        }
+        Row {
+            TextButton(onClick = onResume) { Text("Reprendre") }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { if (savable) discarding = true else runs.discard() }) {
+                Text("Supprimer", color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+    if (discarding) {
+        Confirm(
+            title = "Supprimer cette course ?",
+            text = "Elle n'a pas été gardée : elle ne pourra pas être retrouvée.",
+            onConfirm = {
+                discarding = false
+                runs.discard()
+            },
+            onDismiss = { discarding = false }
+        )
+    }
+}
+
+/**
+ * A planned or saved route being followed, and what can be done meanwhile.
+ *
+ * @param onRecord null while the run is already recorded
+ */
+@Composable
+private fun FollowCard(route: RouteState, viewModel: RouteViewModel, onRecord: (() -> Unit)?) {
+    val arrived = route.progress?.hasArrived == true
+    PanelStack {
+        RouteProgressBar(route, onClose = viewModel::clear)
+        FloatingPanel {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    when {
+                        route.route == null && route.habit != null -> "Calcul des attentes aux feux…"
+                        route.route == null -> "Calcul du parcours…"
+                        else -> route.habit.orEmpty()
+                    },
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (route.habit == null && !arrived) TextButton(onClick = viewModel::choose) { Text("Changer") }
+                if (onRecord != null) TextButton(onClick = onRecord) { Text("Enregistrer") }
+                if (!arrived) TextButton(onClick = viewModel::clear) { Text("Arrêter") }
+            }
+        }
+    }
+}
+
+/** One saved run, shown whole on the map. */
+@Composable
+private fun SavedRunCard(
+    route: RunRoute,
+    lights: Int?,
+    onRun: () -> Unit,
+    onRename: (String) -> Unit,
+    onDelete: () -> Unit,
+    onBack: () -> Unit
+) {
+    BackHandler(onBack = onBack)
+    var renaming by remember(route.id) { mutableStateOf(false) }
+    var deleting by remember(route.id) { mutableStateOf(false) }
+    RunCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Retour") }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    route.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    savedRunDetail(route.metres, lights, route.createdAt),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        Button(onClick = onRun, modifier = Modifier.fillMaxWidth()) {
+            ButtonLabel(Icons.Rounded.PlayArrow, "Courir ce parcours")
+        }
+        Row {
+            TextButton(onClick = { renaming = true }) { Text("Renommer") }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { deleting = true }) { Text("Supprimer", color = MaterialTheme.colorScheme.error) }
+        }
+    }
+    if (renaming) {
+        var name by rememberSaveable { mutableStateOf(route.name) }
+        AlertDialog(
+            onDismissRequest = { renaming = false },
+            title = { Text("Renommer le parcours") },
+            text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true) },
+            confirmButton = {
+                TextButton(onClick = {
+                    onRename(name)
+                    renaming = false
+                }, enabled = name.isNotBlank()) { Text("Renommer") }
+            },
+            dismissButton = { TextButton(onClick = { renaming = false }) { Text("Annuler") } }
+        )
+    }
+    if (deleting) {
+        Confirm(
+            title = "Supprimer « ${route.name} » ?",
+            text = "Ce parcours habituel ne pourra pas être retrouvé.",
+            onConfirm = {
+                deleting = false
+                onDelete()
+            },
+            onDismiss = { deleting = false }
+        )
+    }
+}
+
+@Composable
+private fun RunCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    FloatingPanel(modifier) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            content = content
+        )
+    }
+}
+
+@Composable
+private fun Stat(value: String, label: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun Note(text: String, error: Boolean = false) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+/** What a button of a panel shows: an icon, then what it does. */
+@Composable
+fun ButtonLabel(icon: ImageVector, text: String) {
+    Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+    Spacer(Modifier.width(8.dp))
+    Text(text)
+}
+
+@Composable
+private fun Confirm(title: String, text: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(text) },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Supprimer") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } }
+    )
+}

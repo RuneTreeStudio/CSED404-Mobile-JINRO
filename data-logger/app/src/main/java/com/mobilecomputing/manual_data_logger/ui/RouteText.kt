@@ -37,7 +37,7 @@ fun RouteState.progressTitle(): String? {
     val light = progress.ahead.lights.firstOrNull()
     return when {
         progress.hasArrived -> "Parcours terminé"
-        progress.isOff -> "Hors du parcours, nouveau calcul…"
+        progress.isOff -> if (habit != null) "Hors du parcours habituel" else "Hors du parcours, nouveau calcul…"
         light == null -> "Plus de feu sur le parcours"
         else -> "Feu dans ${formatDistance(light.metres - progress.metres)} · ${light.waitText()}"
     }

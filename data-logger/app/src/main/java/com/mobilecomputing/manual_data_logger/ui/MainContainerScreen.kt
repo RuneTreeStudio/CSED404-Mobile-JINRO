@@ -11,6 +11,7 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,8 +21,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
+import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Traffic
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -34,16 +38,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.coerceAtMost
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -55,12 +63,17 @@ import com.mobilecomputing.manual_data_logger.cycle.at
 import com.mobilecomputing.manual_data_logger.data.db.SignalStatus
 import com.mobilecomputing.manual_data_logger.data.db.TrafficLightPoint
 import com.mobilecomputing.manual_data_logger.data.location.GpsClock
+import com.mobilecomputing.manual_data_logger.routing.LineCodec
+import com.mobilecomputing.manual_data_logger.routing.lightsAlong
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import org.osmdroid.util.GeoPoint
 
 /** @property inBar false for one light on the map, reached from the list in the settings or from the map */
 enum class AppTab(val title: String, val icon: ImageVector, val inBar: Boolean = true) {
     SENSING("Suivi", Icons.AutoMirrored.Rounded.DirectionsWalk),
+    ROUTES("Parcours", Icons.Rounded.Route),
     LIGHTS("Feux", Icons.Rounded.Traffic, inBar = false),
     SETTINGS("Réglages", Icons.Rounded.Settings)
 }
@@ -80,7 +93,8 @@ private const val DRAG_DP = 40 // further than this, a drag on the handle change
 @Composable
 fun MainContainerScreen(
     viewModel: TrafficLightViewModel = viewModel(),
-    routeViewModel: RouteViewModel = viewModel()
+    routeViewModel: RouteViewModel = viewModel(),
+    runs: RunsViewModel = viewModel()
 ) {
     var tab by remember { mutableStateOf(AppTab.SENSING) }
     var shown by remember { mutableStateOf<Shown?>(null) }
@@ -90,6 +104,9 @@ fun MainContainerScreen(
     // The lights list, a page of the settings, and whether the light shown came from it.
     var listOpen by remember { mutableStateOf(false) }
     var fromList by remember { mutableStateOf(false) }
+    var lightFrom by remember { mutableStateOf(AppTab.SENSING) } // where back goes from one light
+    var selectedRunId by remember { mutableStateOf<Long?>(null) }
+    var panelsHeight by remember { mutableIntStateOf(0) } // in pixels, 0 when no panel is shown
     var askedId by remember { mutableStateOf<String?>(null) }
     var dialOpen by remember { mutableStateOf(false) }
     var recording by rememberSaveable { mutableStateOf(false) }
@@ -116,6 +133,17 @@ fun MainContainerScreen(
     val log by viewModel.lightLog.collectAsState()
     val cycles by viewModel.cycles.collectAsState()
     val mapLights by viewModel.mapLights.collectAsState()
+    val runTrack by runs.track.collectAsState()
+    val savedRuns by runs.saved.collectAsState()
+
+    val selectedRun = savedRuns.find { it.id == selectedRunId }
+    val selectedLine = remember(selectedRun?.line) { selectedRun?.let { LineCodec.decode(it.line) } }
+    val selectedLights by produceState<Int?>(null, selectedLine, crossings) {
+        value = null
+        val line = selectedLine ?: return@produceState
+        value = withContext(Dispatchers.Default) { lightsAlong(line, crossings.lightLines()).size }
+    }
+    val placing = tab == AppTab.ROUTES && route.choosing
 
     val asked = crossings.find { it.id == askedId && !it.hasSignal && state.isWithinReach(it) }
     // Once answered or left behind, the question must not come back by itself.
@@ -153,6 +181,7 @@ fun MainContainerScreen(
     }
 
     fun open(next: AppTab) {
+        if (tab == AppTab.ROUTES && next != AppTab.ROUTES) routeViewModel.stopChoosing()
         tab = next
         shown = null
         listOpen = false
@@ -160,6 +189,7 @@ fun MainContainerScreen(
     }
     /** Shows one light or state on the map, over which its sheet opens. */
     fun show(next: Shown, fromTheList: Boolean) {
+        if (tab != AppTab.LIGHTS) lightFrom = tab
         tab = AppTab.LIGHTS
         shown = next
         fromList = fromTheList
@@ -170,10 +200,10 @@ fun MainContainerScreen(
             tab == AppTab.LIGHTS -> {
                 listFocus = shownLightId
                 shown = null
-                tab = if (fromList) AppTab.SETTINGS else AppTab.SENSING
+                tab = lightFrom
             }
             listOpen -> listOpen = false
-            else -> tab = AppTab.SENSING
+            else -> open(AppTab.SENSING)
         }
     }
     BackHandler(enabled = tab != AppTab.SENSING) { back() }
@@ -187,7 +217,12 @@ fun MainContainerScreen(
                     NavigationBarItem(
                         selected = tab == item || (item == AppTab.SETTINGS && tab == AppTab.LIGHTS && fromList),
                         onClick = { open(item) },
-                        icon = { Icon(item.icon, contentDescription = item.title) },
+                        icon = {
+                            // A run is being recorded, whichever tab is open.
+                            BadgedBox(badge = { if (item == AppTab.ROUTES && runTrack?.recording == true) Badge() }) {
+                                Icon(item.icon, contentDescription = item.title)
+                            }
+                        },
                         label = { Text(item.title) }
                     )
                 }
@@ -198,8 +233,16 @@ fun MainContainerScreen(
             Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .consumeWindowInsets(innerPadding) // so that a field over the keyboard only adds what is left
         ) {
             val halfHeight = maxHeight * 0.5f
+            // The map's buttons and credits rise above the panels, no higher than the middle: a sheet pulled up hides them.
+            val panelsHeightDp = with(LocalDensity.current) { panelsHeight.toDp() }
+            val panelsTop by animateDpAsState(
+                if (panelsHeight == 0) 0.dp else (panelsHeightDp + PANEL_MARGIN).coerceAtMost(halfHeight),
+                label = "panels"
+            )
+            val runListHeight = maxHeight * 0.3f
             val sheetHeight by animateDpAsState(if (full) maxHeight * 0.85f else maxHeight * 0.5f, label = "sheet")
             // The panels lie over the map, which keeps its size and its buttons where they are.
             Box(Modifier.fillMaxSize()) {
@@ -220,6 +263,7 @@ fun MainContainerScreen(
                             }
                         },
                         route = route,
+                        placing = placing,
                         onPlace = routeViewModel::addPoint,
                         entry = entry,
                         onEntryTap = viewModel::tapForEntry,
@@ -232,7 +276,6 @@ fun MainContainerScreen(
                             // Only while nothing else is asked of the user, so one thing is done at a time.
                             val free = entry == null && adding == null && !recording && !route.choosing
                             if (tab == AppTab.SENSING && state.running && free) {
-                                if (!dialOpen) RouteButton(routeViewModel::choose)
                                 EntryDial(
                                     open = dialOpen,
                                     pending = counterValue,
@@ -249,11 +292,14 @@ fun MainContainerScreen(
                                 )
                             }
                         },
-                        picking = tab == AppTab.SENSING,
+                        picking = tab == AppTab.SENSING || placing,
                         lights = marks,
                         onLightTap = { id -> show(Shown.Light(id), fromTheList = false) },
                         points = PointMarks(log.unassigned, shownPoint),
                         focus = focus,
+                        track = runTrack?.segments.orEmpty(),
+                        preview = selectedLine.takeIf { tab == AppTab.ROUTES },
+                        bottomInset = panelsTop,
                         modifier = Modifier.fillMaxSize()
                     )
                     if (tab == AppTab.SENSING && state.running && !route.choosing) {
@@ -281,12 +327,26 @@ fun MainContainerScreen(
                         }
                     }
                 }
-                Box(Modifier.align(Alignment.BottomCenter)) { when (tab) {
+                // The panels float over the map, clear of the edges of the screen and of the bottom bar.
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(PANEL_MARGIN)
+                        .onSizeChanged { panelsHeight = it.height }
+                ) { when (tab) {
                     AppTab.SENSING -> SensingPanel(
                         state, viewModel, routeViewModel, asked,
                         onCancelAsked = { askedId = null },
                         recording = recording,
                         onCloseRecording = { recording = false }
+                    )
+                    AppTab.ROUTES -> RunsPanel(
+                        state, viewModel, runs, routeViewModel,
+                        selected = selectedRun,
+                        selectedLights = selectedLights,
+                        onSelect = { selectedRunId = it?.id },
+                        listMaxHeight = runListHeight
                     )
                     AppTab.SETTINGS -> Unit
                     AppTab.LIGHTS -> if (shown != null) Sheet(
@@ -360,13 +420,8 @@ private fun Sheet(
 ) {
     val threshold = with(LocalDensity.current) { DRAG_DP.dp.toPx() }
     var dragged by remember { mutableFloatStateOf(0f) }
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(if (height != null) Modifier.height(height) else Modifier.heightIn(max = maxHeight)),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shadowElevation = 8.dp,
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+    FloatingPanel(
+        Modifier.then(if (height != null) Modifier.height(height) else Modifier.heightIn(max = maxHeight))
     ) {
         Column {
             Box(

@@ -44,11 +44,25 @@ class SensingTextTest {
             detail(Mode.Detecting(Match.Ambiguous(listOf(candidate, candidate))))
         )
         assertEquals("Faites-y face, téléphone à plat, ou touchez-le.", detail(Mode.Detecting(Match.None)))
-        assertEquals("Ajoutez-le avec le bouton +", detail(Mode.Unmapped(null)))
-        assertEquals(
-            "La carte indique un passage sans feu.",
-            detail(Mode.Unmapped(candidate.copy(crossing = plain)))
-        )
+    }
+
+    @Test
+    fun aStopWithoutAMappedLight_readsLikeNoCrossing() {
+        val unmapped = SensingState(running = true, fix = fix(0.0, 0.0), mode = Mode.Unmapped(candidate.copy(crossing = plain)))
+        assertEquals("Aucun passage à proximité", unmapped.summary())
+        assertEquals("Feu le plus proche : 2 m", detail(Mode.Unmapped(null)))
+        assertEquals("Feu le plus proche : 2 m", detail(Mode.Unmapped(candidate.copy(crossing = plain))))
+    }
+
+    @Test
+    fun gpsAndHeading_areAlwaysSaid() {
+        assertEquals("GPS en attente", gpsLabel(null, lost = false))
+        assertEquals("GPS ±6 m", gpsLabel(fix(0.0, 0.0, accuracy = 5.6f), lost = false))
+        assertEquals("Signal GPS perdu", gpsLabel(fix(0.0, 0.0), lost = true))
+        assertEquals("Cap 45° NE", headingLabel(45))
+        assertEquals("Cap 0° N", headingLabel(0))
+        assertEquals("Cap 340° N", headingLabel(340))
+        assertEquals("Cap inconnu", headingLabel(null))
     }
 
     @Test

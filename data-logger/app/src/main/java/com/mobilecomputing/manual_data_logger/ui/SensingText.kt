@@ -26,8 +26,8 @@ fun SensingState.summary(): String = if (inVehicle) "En véhicule" else when (va
     }
     // No distance here: the notification would be reposted on every fix.
     is Mode.Predicting -> "En route vers un passage piéton"
-    is Mode.Unmapped -> "Passage non répertorié ?"
-    Mode.Idle -> if (fix == null) "Recherche de la position…" else "Aucun passage à proximité"
+    // A stop where the map has no crossing with a light reads like no crossing at all.
+    is Mode.Unmapped, Mode.Idle -> if (fix == null) "Recherche de la position…" else "Aucun passage à proximité"
 }
 
 /** The line under [summary]: which light it is about, or what the user should do. */
@@ -46,12 +46,20 @@ fun SensingState.detail(lightNumbers: Map<String, Long>): String? {
         is Mode.Predicting ->
             "À ${formatDistance(mode.distanceMetres)}, dans ${formatEta(mode.etaSeconds)} · " +
                 mode.crossing.label(mode.direction, fix)
-        is Mode.Unmapped ->
-            if (mode.known != null) "La carte indique un passage sans feu."
-            else "Ajoutez-le avec le bouton +"
-        Mode.Idle -> nearest?.let { "Feu le plus proche : ${formatDistance(it.distanceMetres)}" }
+        is Mode.Unmapped, Mode.Idle -> nearest?.let { "Feu le plus proche : ${formatDistance(it.distanceMetres)}" }
     }
 }
+
+/** The state of GPS, always shown in the pill over the map. */
+fun gpsLabel(fix: Fix?, lost: Boolean): String = when {
+    fix == null -> "GPS en attente"
+    lost -> "Signal GPS perdu"
+    else -> "GPS ±${fix.accuracy.roundToInt()} m"
+}
+
+/** e.g. "Cap 45° NE", from true north. Null when no direction is known. */
+fun headingLabel(degrees: Int?): String =
+    degrees?.let { "Cap $it° ${compassPoint(it.toDouble())}" } ?: "Cap inconnu"
 
 fun formatEta(seconds: Double): String {
     val total = seconds.roundToInt()

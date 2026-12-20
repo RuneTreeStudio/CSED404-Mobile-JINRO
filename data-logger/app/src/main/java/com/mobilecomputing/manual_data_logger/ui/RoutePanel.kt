@@ -15,7 +15,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -40,10 +39,9 @@ private const val PACE_STEP_S = 15
 /** Under the map while the user chooses a route, in place of the panel to record lights. */
 @Composable
 fun RoutePanel(state: RouteState, viewModel: RouteViewModel) {
-    // Changing one's mind about a run under way must not lose it.
-    BackHandler { if (state.running && state.route != null) viewModel.leaveNow() else viewModel.clear() }
+    BackHandler(onBack = viewModel::stopChoosing)
 
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 8.dp) {
+    FloatingPanel {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
             Summary(state)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -78,7 +76,7 @@ fun RoutePanel(state: RouteState, viewModel: RouteViewModel) {
     }
 }
 
-/** Above the panel to record lights, while the user runs along a route. */
+/** A status strip above the other panels, while the user runs along a route. */
 @Composable
 fun RouteProgressBar(state: RouteState, onClose: () -> Unit) {
     var nowMs by remember { mutableLongStateOf(GpsClock.nowMs()) }
@@ -90,7 +88,7 @@ fun RouteProgressBar(state: RouteState, onClose: () -> Unit) {
         }
     }
     val title = state.countdownTitle(nowMs) ?: state.progressTitle() ?: return
-    Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
+    FloatingPanel(shape = STATUS_PANEL, color = MaterialTheme.colorScheme.secondaryContainer) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
