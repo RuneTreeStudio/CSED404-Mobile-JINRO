@@ -45,7 +45,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.sqrt
@@ -132,14 +134,16 @@ class SensingService : Service(), SensorEventListener {
             }
         }
         collectLocation()
+        scope.launch { recordingTrack().drop(1).collect { notify(notificationText) } }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun collectLocation() {
         val locationService = LocationService(this)
         scope.launch {
-            combine(tier, SensingSession.watched) { tier, watched ->
-                if (watched) SensingConfig.WATCHED_INTERVAL_MS else tier.intervalMs
+            // A run is drawn from its positions: far from crossings, the tiers would cut its corners, screen off too.
+            combine(tier, SensingSession.watched, recordingTrack()) { tier, watched, recording ->
+                if (watched || recording) SensingConfig.WATCHED_INTERVAL_MS else tier.intervalMs
             }.distinctUntilChanged().flatMapLatest {
                 locationService.locationUpdates(it)
             }.catch {
@@ -148,6 +152,8 @@ class SensingService : Service(), SensorEventListener {
             }.collect(::onLocation)
         }
     }
+
+    private fun recordingTrack() = SensingSession.track.map { it?.recording == true }.distinctUntilChanged()
 
     private fun onLocation(location: Location) {
         val now = SystemClock.elapsedRealtime()
@@ -180,6 +186,7 @@ class SensingService : Service(), SensorEventListener {
         readCompass(now)
         val state = engine.onFix(fix, now)
         recorder?.fix(fix, state)
+        SensingSession.onFix(fix)
         onStateChanged()
     }
 
@@ -276,7 +283,7 @@ class SensingService : Service(), SensorEventListener {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_sensing)
-            .setContentTitle("Suivi en cours")
+            .setContentTitle(if (SensingSession.track.value?.recording == true) "Enregistrement du parcours" else "Suivi en cours")
             .setContentText(text)
             .setContentIntent(open)
             .setOngoing(true)

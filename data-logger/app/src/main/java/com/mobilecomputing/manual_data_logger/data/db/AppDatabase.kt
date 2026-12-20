@@ -7,8 +7,8 @@ import androidx.room.RoomDatabase
 import androidx.room.withTransaction
 
 @Database(
-    entities = [TrafficLightPoint::class, Crossing::class, InferredGreen::class, TrafficLight::class],
-    version = 3,
+    entities = [TrafficLightPoint::class, Crossing::class, InferredGreen::class, TrafficLight::class, RunRoute::class],
+    version = 4,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -16,6 +16,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun trafficLightDao(): TrafficLightDao
 
     abstract fun crossingDao(): CrossingDao
+
+    abstract fun runRouteDao(): RunRouteDao
 
     /** Saves or updates an observation. Returns the number of its light, if it has one. */
     /** Returns its id, and the number of its light if it has a crossing. */
