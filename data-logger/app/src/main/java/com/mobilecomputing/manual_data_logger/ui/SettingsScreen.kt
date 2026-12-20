@@ -236,7 +236,7 @@ private fun PendingRow(item: PendingEvent, onDelete: () -> Unit) {
                 Text(
                     when {
                         item.crossingId == null -> "Aucun carrefour"
-                        item.crossingId.startsWith("local:") -> "Carrefour créé sur ce téléphone"
+                        item.crossingId.startsWith("local:") -> "Carrefour hors OpenStreetMap"
                         else -> item.crossingId
                     },
                     style = MaterialTheme.typography.bodySmall,

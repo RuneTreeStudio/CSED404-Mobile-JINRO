@@ -13,6 +13,7 @@ enum class SignalStatus {
 enum class CrossingGeometry {
     MAPPED, // drawn as a line in OSM
     DERIVED, // a point in OSM, drawn perpendicular to its road
+    IMAGERY, // missing from OSM, traced once from satellite imagery (tools/trace_crossings.py)
     USER // added in the app from position and heading
 }
 
@@ -22,7 +23,7 @@ enum class CrossingDirection { A_TO_B, B_TO_A }
 @Entity(tableName = "crossings")
 data class Crossing(
     @PrimaryKey
-    val id: String, // osm:way/…, osm:node/… or local:…
+    val id: String, // osm:way/…, osm:node/… or local:… (added in the app, or traced from imagery)
     val latA: Double,
     val lonA: Double,
     val latB: Double,
