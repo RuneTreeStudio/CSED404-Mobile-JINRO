@@ -50,6 +50,15 @@ object RoutingConfig {
     const val DEPARTED_M = 20.0 // this far along the route, the runner has left, even if GPS gave no speed
 
     const val TURN_BACK_S = 20.0 // what turning round must save at least, when planning again
+
+    // Recording a run, see TrackRecorder.
+    const val TRACK_MIN_STEP_M = 5.0 // closer to the last position kept, GPS is drifting around a runner who waits
+    const val TRACK_MAX_JUMPS = 3 // positions too far to have been run to, before they are believed
+
+    // The lights a recorded run went across, see lightsAlong.
+    const val TRACK_LIGHT_ALONG_M = 12.0 // further from the crossing along the road, the run did not use it
+    const val TRACK_LIGHT_SIDE_M = 3.0 // how far beyond the middle of the road each side must be, at least
+    const val TRACK_LIGHT_SIDE_SHARE = 0.35 // and as a share of the length of the crossing
 }
 
 /** What a street is like to run along. [weight] multiplies the time spent on it; 1 is the best. */
