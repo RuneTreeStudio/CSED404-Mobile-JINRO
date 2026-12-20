@@ -23,7 +23,7 @@ data class CycleMarker(
 data class PlainMarker(val lightId: String, val position: GeoPoint, val probable: Boolean, val selected: Boolean)
 
 private const val PLAIN_ZOOM = 16.5 // closer out, hundreds of grey dots would hide the map
-private const val DETAIL_ZOOM = 17.9 // closer out, the lights of one intersection would overlap
+private const val DETAIL_ZOOM = 17.0 // closer out, the lights of one intersection overlap too much
 private const val TAP_RADIUS_DP = 28f
 
 private const val GREEN = 0xFF2E7D32.toInt()
@@ -33,8 +33,8 @@ private const val INK = 0xFF212121.toInt()
 private const val WHITE = android.graphics.Color.WHITE
 
 /**
- * Each light with its expected colour and countdown. Round is green and square is red, so that the
- * colours are not needed to tell them apart. The less reliable, the paler. A small grey dot is a light to log,
+ * Each light with its expected colour and countdown, and an arc that empties as the colour runs out: closer out,
+ * the arc alone. The less reliable, the paler. A small grey dot is a light to log,
  * hollow if it is only probable.
  */
 class CycleOverlay(private val density: Float, private val onTap: (String) -> Unit) : Overlay() {
@@ -57,7 +57,11 @@ class CycleOverlay(private val density: Float, private val onTap: (String) -> Un
             val centre = projection.toPixels(marker.position, null)
             val x = centre.x.toFloat()
             val y = centre.y.toFloat()
+            // Turned back against the map: the countdown reads upright and the arc starts at the top of the screen.
+            canvas.save()
+            canvas.rotate(-projection.orientation, x, y)
             if (detailed) drawDetailed(canvas, x, y, marker) else drawDot(canvas, x, y, marker)
+            canvas.restore()
         }
     }
 
@@ -75,13 +79,23 @@ class CycleOverlay(private val density: Float, private val onTap: (String) -> Un
         }
     }
 
+    /** A pale disc, and the part of the colour still to come as a slice that shrinks to nothing. */
     private fun drawDot(canvas: Canvas, x: Float, y: Float, marker: CycleMarker) {
         val known = marker.forecast as? Forecast.Known
         val radius = (if (marker.selected) 9 else 7) * density
-        shape(canvas, x, y, radius + 2 * density, known, WHITE)
-        shape(canvas, x, y, radius, known, known.background())
-        outline(canvas, x, y, radius, known, known.color(), 2 * density)
+        fill.color = if (marker.selected) INK else WHITE
+        canvas.drawCircle(x, y, radius + 2 * density, fill)
+        fill.color = if (known == null) UNKNOWN else (known.color() and 0xFFFFFF) or 0x40000000
+        canvas.drawCircle(x, y, radius, fill)
+        if (known == null) return
+        // The less reliable, the paler, as in the detailed marker.
+        val alpha = when (known.trust) { Trust.HIGH -> 0xFF; Trust.MEDIUM -> 0xB0; Trust.LOW -> 0x70 }
+        fill.color = (known.color() and 0xFFFFFF) or (alpha shl 24)
+        box.set(x - radius, y - radius, x + radius, y + radius)
+        canvas.drawArc(box, -90f, (360 * known.left()).toFloat(), true, fill)
     }
+
+    private fun Forecast.Known.left(): Double = (secondsLeft / phaseSeconds).coerceIn(0.0, 1.0)
 
     private fun drawDetailed(canvas: Canvas, x: Float, y: Float, marker: CycleMarker) {
         val known = marker.forecast as? Forecast.Known
@@ -96,11 +110,10 @@ class CycleOverlay(private val density: Float, private val onTap: (String) -> Un
             line.strokeWidth = 3 * density
             val reach = 16.5f * density
             box.set(x - reach, y - reach, x + reach, y + reach)
-            val left = (known.secondsLeft / known.phaseSeconds).coerceIn(0.0, 1.0)
-            canvas.drawArc(box, -90f, (360 * left).toFloat(), false, line)
+            canvas.drawArc(box, -90f, (360 * known.left()).toFloat(), false, line)
         }
-        shape(canvas, x, y, radius, known, known.background())
-        if (known != null && known.trust != Trust.HIGH) outline(canvas, x, y, radius, known, known.color(), density)
+        shape(canvas, x, y, radius, known.background())
+        if (known != null && known.trust != Trust.HIGH) outline(canvas, x, y, radius, known.color(), density)
 
         val label = marker.forecast.markerText()
         text.color = if (known == null || known.trust == Trust.HIGH) WHITE else known.color()
@@ -120,25 +133,15 @@ class CycleOverlay(private val density: Float, private val onTap: (String) -> Un
         Trust.LOW -> WHITE
     }
 
-    private fun shape(canvas: Canvas, x: Float, y: Float, radius: Float, known: Forecast.Known?, color: Int) {
+    private fun shape(canvas: Canvas, x: Float, y: Float, radius: Float, color: Int) {
         fill.color = color
-        draw(canvas, x, y, radius, known, fill)
+        canvas.drawCircle(x, y, radius, fill)
     }
 
-    private fun outline(canvas: Canvas, x: Float, y: Float, radius: Float, known: Forecast.Known?, color: Int, width: Float) {
+    private fun outline(canvas: Canvas, x: Float, y: Float, radius: Float, color: Int, width: Float) {
         line.color = color
         line.strokeWidth = width
-        draw(canvas, x, y, radius, known, line)
-    }
-
-    private fun draw(canvas: Canvas, x: Float, y: Float, radius: Float, known: Forecast.Known?, paint: Paint) {
-        if (known == null || known.isGreen) {
-            canvas.drawCircle(x, y, radius, paint)
-        } else {
-            val half = radius * 0.85f
-            box.set(x - half, y - half, x + half, y + half)
-            canvas.drawRoundRect(box, radius / 4, radius / 4, paint)
-        }
+        canvas.drawCircle(x, y, radius, line)
     }
 
     override fun onSingleTapConfirmed(event: MotionEvent, mapView: MapView): Boolean {

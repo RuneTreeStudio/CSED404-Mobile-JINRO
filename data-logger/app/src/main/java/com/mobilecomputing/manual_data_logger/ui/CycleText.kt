@@ -23,7 +23,6 @@ fun lightToLogText(logged: Boolean, downloaded: Boolean): String = when {
     else -> "Pas encore relevé. Traversez-le au vert ou notez ses couleurs, puis envoyez vos logs."
 }
 
-private const val PRECISE_MARGIN_S = 5.0
 
 /** How much to believe a countdown. */
 enum class Trust { HIGH, MEDIUM, LOW }
@@ -37,11 +36,10 @@ val Forecast.Known.trust: Trust
 
 fun percent(share: Double) = "${(share.coerceAtMost(0.99) * 100).roundToInt()} %"
 
-/** What fits in a marker. */
+/** What fits in a marker. How much to trust it is told by how pale the marker is. */
 fun Forecast.markerText(): String = when (this) {
     is Forecast.Unknown -> "?"
-    is Forecast.Known ->
-        if (trust == Trust.HIGH && margin <= PRECISE_MARGIN_S) "$secondsLeft" else "~$secondsLeft"
+    is Forecast.Known -> "$secondsLeft"
 }
 
 /** Why there is no countdown, if there is none. */
