@@ -68,6 +68,7 @@ private val RECORD_COLOR = Color(0xFFD84315) // the track's orange, dark enough 
  * @param selected the saved run the user looks at, shown whole on the map
  * @param selectedLights how many lights [selected] goes across, once counted
  * @param listMaxHeight how high the list of saved runs may grow, so the map keeps most of the screen
+ * @param onRecord called as a run starts being recorded, once the session is started
  */
 @Composable
 fun RunsPanel(
@@ -78,12 +79,19 @@ fun RunsPanel(
     selected: RunRoute?,
     selectedLights: Int?,
     onSelect: (RunRoute?) -> Unit,
-    listMaxHeight: Dp
+    listMaxHeight: Dp,
+    onRecord: () -> Unit
 ) {
     val track by runs.track.collectAsState()
     val route by routeViewModel.state.collectAsState()
     val saved by runs.saved.collectAsState()
     val start = rememberSessionStarter(viewModel, state.running)
+    val record = {
+        start {
+            runs.startRecording()
+            onRecord()
+        }
+    }
     val shown = track
     when {
         shown != null && shown.finished -> SaveRunCard(shown, runs, onResume = { start(runs::reopen) })
@@ -92,7 +100,7 @@ fun RunsPanel(
             RecordingCard(shown, state, runs)
         }
         route.choosing -> RoutePanel(route, routeViewModel)
-        route.running || route.busy -> FollowCard(route, routeViewModel, onRecord = { start(runs::startRecording) })
+        route.running || route.busy -> FollowCard(route, routeViewModel, onRecord = record)
         selected != null -> SavedRunCard(
             selected,
             selectedLights,
@@ -110,7 +118,7 @@ fun RunsPanel(
         else -> RunsHome(
             saved,
             listMaxHeight,
-            onRecord = { start(runs::startRecording) },
+            onRecord = record,
             onPlan = { start(routeViewModel::choose) },
             onSelect = onSelect
         )

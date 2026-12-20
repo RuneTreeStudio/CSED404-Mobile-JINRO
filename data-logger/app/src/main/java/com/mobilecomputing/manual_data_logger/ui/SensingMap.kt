@@ -124,6 +124,7 @@ private val CREDITS_ABOVE = 4.dp // from the bottom of the map, or the top of th
  * @param track the run being recorded, one line per stretch between pauses
  * @param preview a saved run the user looks at: the map shows it whole
  * @param bottomInset how high the panels floating over the bottom of the map reach: its buttons and credits stay above
+ * @param recentre each new value centres the map on the user, who it then follows, as the position button does
  */
 @OptIn(ExperimentalPermissionsApi::class)
 @Composable
@@ -150,6 +151,7 @@ fun SensingMap(
     track: List<List<RoutePoint>> = emptyList(),
     preview: List<RoutePoint>? = null,
     bottomInset: Dp = 0.dp,
+    recentre: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -377,6 +379,16 @@ fun SensingMap(
         appliedZoom = null
         following = !route.choosing
         if (route.choosing) turnedByHand = false
+    }
+    // Asked from outside the map, when a run starts being recorded. Right away, even before the session's first fix.
+    LaunchedEffect(recentre) {
+        if (recentre == 0) return@LaunchedEffect
+        following = true
+        val here = fix?.let { GeoPoint(it.latitude, it.longitude) }
+            ?: LocationService(context).getCurrentLocation()?.let { GeoPoint(it.latitude, it.longitude) }
+            ?: return@LaunchedEffect
+        mapView.controller.animateTo(here, zoom, MOVE_MS)
+        appliedZoom = zoom
     }
     LaunchedEffect(fix, zoom, following) {
         if (fix == null || !following || touching.get()) return@LaunchedEffect

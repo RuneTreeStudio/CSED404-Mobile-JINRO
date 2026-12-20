@@ -106,6 +106,7 @@ fun MainContainerScreen(
     var fromList by remember { mutableStateOf(false) }
     var lightFrom by remember { mutableStateOf(AppTab.SENSING) } // where back goes from one light
     var selectedRunId by remember { mutableStateOf<Long?>(null) }
+    var recentre by remember { mutableIntStateOf(0) } // a new value centres the map on the user
     var panelsHeight by remember { mutableIntStateOf(0) } // in pixels, 0 when no panel is shown
     var askedId by remember { mutableStateOf<String?>(null) }
     var dialOpen by remember { mutableStateOf(false) }
@@ -300,6 +301,7 @@ fun MainContainerScreen(
                         track = runTrack?.segments.orEmpty(),
                         preview = selectedLine.takeIf { tab == AppTab.ROUTES },
                         bottomInset = panelsTop,
+                        recentre = recentre,
                         modifier = Modifier.fillMaxSize()
                     )
                     if (tab == AppTab.SENSING && state.running && !route.choosing) {
@@ -346,7 +348,8 @@ fun MainContainerScreen(
                         selected = selectedRun,
                         selectedLights = selectedLights,
                         onSelect = { selectedRunId = it?.id },
-                        listMaxHeight = runListHeight
+                        listMaxHeight = runListHeight,
+                        onRecord = { recentre++ }
                     )
                     AppTab.SETTINGS -> Unit
                     AppTab.LIGHTS -> if (shown != null) Sheet(
