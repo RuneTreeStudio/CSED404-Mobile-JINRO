@@ -116,6 +116,8 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         is Check.Answered -> Freshness.Known(check.latest, downloadedAt)
     }
 
+    fun setLanguage(language: Language) = LanguagePrefs.save(getApplication(), language)
+
     /** Deletes the row from the phone for good. It was not uploaded, so the cloud never sees it. */
     fun delete(item: PendingEvent) {
         viewModelScope.launch {

@@ -73,10 +73,13 @@ fun LightsList(
         item(key = "title") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Revenir aux réglages")
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = tr(
+                        "Back to settings",
+                        "Revenir aux réglages"
+                    ))
                 }
                 Text(
-                    "Feux enregistrés (${log.lights.size})",
+                    tr("Recorded lights (${log.lights.size})", "Feux enregistrés (${log.lights.size})"),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -85,7 +88,7 @@ fun LightsList(
         if (isEmpty) {
             item(key = "empty") {
                 Text(
-                    "Aucun feu enregistré pour le moment.",
+                    tr("No lights recorded yet.", "Aucun feu enregistré pour le moment."),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -122,20 +125,27 @@ fun DeleteLightsButton(onDelete: () -> Unit, modifier: Modifier = Modifier) {
         modifier = modifier.fillMaxWidth(),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = red),
         border = BorderStroke(1.dp, red)
-    ) { Text("Supprimer la liste des feux") }
+    ) { Text(tr("Delete the light list", "Supprimer la liste des feux")) }
     if (confirming) {
         AlertDialog(
             onDismissRequest = { confirming = false },
-            title = { Text("Supprimer la liste des feux ?") },
-            text = { Text("Tous les états saisis et déduits seront effacés. Les feux gardent leur numéro.") },
+            title = { Text(tr("Delete the light list?", "Supprimer la liste des feux ?")) },
+            text = {
+                Text(
+                    tr(
+                        "All tapped and inferred states will be erased. The lights keep their numbers.",
+                        "Tous les états saisis et déduits seront effacés. Les feux gardent leur numéro."
+                    )
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     onDelete()
                     confirming = false
-                }) { Text("Supprimer", color = red) }
+                }) { Text(deleteLabel(), color = red) }
             },
             dismissButton = {
-                TextButton(onClick = { confirming = false }) { Text("Annuler") }
+                TextButton(onClick = { confirming = false }) { Text(cancelLabel()) }
             }
         )
     }
@@ -168,26 +178,33 @@ private fun LightCard(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
-                val count = light.entries.size
                 Detail(
-                    "Axe ${light.crossing.axisLabel()} · $count ${if (count > 1) "états" else "état"} · " +
+                    listOf(
+                        axis(light.crossing),
+                        count(light.entries.size, tr("state", "état"), tr("states", "états")),
                         formatShortDateTime(light.latest.datetime)
+                    ).joinToString(" · ")
                 )
             }
             StateBadge(light.latest)
             IconButton(onClick = { expanded = !expanded }) {
                 Icon(
                     if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = if (expanded) "Réduire" else "Voir les états"
+                    contentDescription = if (expanded) tr("Collapse", "Réduire") else tr("Show the states", "Voir les états")
                 )
             }
         }
         if (uncertain) {
             Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp)) {
-                Detail("Feu probable : la carte n'en est pas sûre.")
+                Detail(likelyLight())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { viewModel.setHasSignal(light.crossing, true) }) { Text("Il y a un feu") }
-                    TextButton(onClick = { viewModel.setHasSignal(light.crossing, false) }) { Text("Pas de feu") }
+                    TextButton(onClick = { viewModel.setHasSignal(light.crossing, true) }) {
+                        Text(tr("There is a light", "Il y a un feu"))
+                    }
+                    TextButton(onClick = { viewModel.setHasSignal(light.crossing, false) }) { Text(tr(
+                        "No light",
+                        "Pas de feu"
+                    )) }
                 }
             }
         }
@@ -231,11 +248,14 @@ private fun UnassignedCard(
     LogCard {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                "Sans feu identifié (${points.size})",
+                noLightIdentified() + " (${points.size})",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
-            Detail("Touchez un état pour le voir sur la carte et choisir son feu.")
+            Detail(tr(
+                "Tap a state to see it on the map and choose its light.",
+                "Touchez un état pour le voir sur la carte et choisir son feu."
+            ))
         }
         HorizontalDivider()
         EntryRows(
@@ -304,7 +324,7 @@ private fun EntryRow(entry: LightEntry, crossing: Crossing?, onClick: (() -> Uni
         IconButton(onClick = onDelete) {
             Icon(
                 Icons.Rounded.Delete,
-                contentDescription = "Supprimer",
+                contentDescription = deleteLabel(),
                 modifier = Modifier.size(20.dp),
                 tint = MaterialTheme.colorScheme.error
             )
@@ -325,12 +345,17 @@ fun AssignDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (point.crossingId == null) "Quel feu ?" else "Déplacer vers un autre feu") },
+        title = {
+            Text(if (point.crossingId == null) tr("Which light?", "Quel feu ?") else tr("Move to another light", "Déplacer vers un autre feu"))
+        },
         text = {
             if (choices.isEmpty()) {
                 Text(
-                    if (point.latitude == 0.0 && point.longitude == 0.0) "La position de cet état est inconnue."
-                    else "Aucun autre feu à proximité."
+                    if (point.latitude == 0.0 && point.longitude == 0.0) {
+                        tr("The position of this state is unknown.", "La position de cet état est inconnue.")
+                    } else {
+                        tr("No other light nearby.", "Aucun autre feu à proximité.")
+                    }
                 )
             } else {
                 LazyColumn {
@@ -342,16 +367,19 @@ fun AssignDialog(
                                 .padding(vertical = 12.dp)
                         ) {
                             Text(
-                                numbers[crossing.id]?.let(::lightName) ?: "Nouveau feu",
+                                numbers[crossing.id]?.let(::lightName) ?: tr("New light", "Nouveau feu"),
                                 fontWeight = FontWeight.Bold
                             )
-                            Detail("Axe ${crossing.axisLabel()} · à ${formatDistance(metres)}")
+                            Detail(axis(crossing) + " · " + tr(
+                                "${formatDistance(metres)} away",
+                                "à ${formatDistance(metres)}"
+                            ))
                         }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Annuler") } }
+        confirmButton = { TextButton(onClick = onDismiss) { Text(cancelLabel()) } }
     )
 }
 
@@ -375,11 +403,11 @@ fun StateBadge(entry: LightEntry) {
     ) {
         when {
             turnedGreen -> {
-                BadgePart("Rouge", RED)
-                BadgePart("Vert", GREEN)
+                BadgePart(colourName(true), RED)
+                BadgePart(colourName(false), GREEN)
             }
-            entry.isRed -> BadgePart("Rouge", RED)
-            else -> BadgePart("Vert", GREEN)
+            entry.isRed -> BadgePart(colourName(true), RED)
+            else -> BadgePart(colourName(false), GREEN)
         }
     }
 }
@@ -403,24 +431,37 @@ fun Detail(text: String) = Text(
 )
 
 private fun LightEntry.detail(): String? = when (this) {
-    is LightEntry.Tapped -> point.counterValue?.let { "compteur $it" }
+    is LightEntry.Tapped -> point.counterValue?.let { countdownLabel(it) }
     is LightEntry.Inferred -> {
         val end = formatTime(green.endDatetime)
-        val what = if (turnedGreen) "attente ${green.waitDurationMs / 1000}\u00A0s, vert ≥ $end" else "traversée → $end"
-        if (contradicted) "$what · contredit : traversée au rouge ?" else what
+        val wait = green.waitDurationMs / 1000
+        val what = if (turnedGreen) tr("waited $wait\u00A0s, green ≥ $end", "attente $wait\u00A0s, vert ≥ $end")
+        else tr("crossed → $end", "traversée → $end")
+        if (contradicted) what + tr(" · contradicted: crossed on red?", " · contredit : traversée au rouge ?") else what
     }
 }
 
-private fun formatTime(millis: Long): String = SimpleDateFormat("HH:mm:ss", Locale.FRANCE).format(Date(millis))
+private fun countdownLabel(value: String) = tr("countdown $value", "compteur $value")
 
+private fun axis(crossing: Crossing) = tr("Axis", "Axe") + " ${crossing.axisLabel()}"
+
+private fun noLightIdentified() = tr("No light identified", "Sans feu identifié")
+
+fun likelyLight() = tr("Likely light: the map is not sure.", "Feu probable : la carte n'en est pas sûre.")
+
+private fun formatTime(millis: Long): String = SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(Date(millis))
+
+/** e.g. "Sunday 20 December 2026" or "Dimanche 20 décembre 2026" */
 private fun formatDay(millis: Long): String =
-    SimpleDateFormat("EEEE d MMMM yyyy", Locale.FRANCE).format(Date(millis)).replaceFirstChar { it.uppercase() }
+    SimpleDateFormat("EEEE d MMMM yyyy", uiLocale).format(Date(millis)).replaceFirstChar { it.uppercase() }
 
+/** e.g. "20 Dec 07:30" or "20/12 07:30" */
 private fun formatShortDateTime(millis: Long): String =
-    SimpleDateFormat("dd/MM HH:mm", Locale.FRANCE).format(Date(millis))
+    SimpleDateFormat(tr("d MMM HH:mm", "dd/MM HH:mm"), uiLocale).format(Date(millis))
 
+/** e.g. "20 Dec 2026 07:30:15" or "20/12/2026 07:30:15" */
 fun formatDateTime(millis: Long): String =
-    SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.FRANCE).format(Date(millis))
+    SimpleDateFormat(tr("d MMM yyyy HH:mm:ss", "dd/MM/yyyy HH:mm:ss"), uiLocale).format(Date(millis))
 
 /** A state the user logged, shown on the map where they were: its light can be changed, or it can be deleted. */
 @Composable
@@ -443,32 +484,39 @@ fun PointPanel(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Revenir à la liste")
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = backToListLabel())
             }
             Text(formatTime(point.datetime), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             StateBadge(entry)
         }
         Column(Modifier.padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                crossing?.let { c -> listOfNotNull(log.numbers[c.id]?.let(::lightName), "axe ${c.axisLabel()}").joinToString(" · ") }
-                    ?: "Sans feu identifié",
+                crossing?.let { c ->
+                    listOfNotNull(log.numbers[c.id]?.let(::lightName), tr(
+                        "axis",
+                        "axe"
+                    ) + " ${c.axisLabel()}").joinToString(" · ")
+                } ?: noLightIdentified(),
                 style = MaterialTheme.typography.bodyMedium
             )
             Detail(
                 listOfNotNull(
                     formatDay(point.datetime),
-                    "compteur ${point.counterValue ?: "non saisi"}",
-                    point.locationAccuracy?.let { "position à ${it.toInt()}\u00A0m près" }
+                    countdownLabel(point.counterValue ?: tr("not entered", "non saisi")),
+                    point.locationAccuracy?.let { tr(
+                        "position within ${it.toInt()}\u00A0m",
+                        "position à ${it.toInt()}\u00A0m près"
+                    ) }
                 ).joinToString(" · ")
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { assigning = true }) {
-                    Text(if (crossing == null) "Choisir son feu" else "Changer de feu")
+                    Text(if (crossing == null) tr("Choose its light", "Choisir son feu") else tr("Change light", "Changer de feu"))
                 }
                 TextButton(onClick = {
                     viewModel.deletePoint(point)
                     onBack()
-                }) { Text("Supprimer", color = MaterialTheme.colorScheme.error) }
+                }) { Text(deleteLabel(), color = MaterialTheme.colorScheme.error) }
             }
         }
     }

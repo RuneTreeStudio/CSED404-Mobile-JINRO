@@ -48,15 +48,15 @@ fun RoutePanel(state: RouteState, viewModel: RouteViewModel) {
                 FilterChip(
                     selected = state.loop,
                     onClick = { viewModel.setLoop(!state.loop) },
-                    label = { Text("Revenir au départ") }
+                    label = { Text(tr("Back to the start", "Revenir au départ")) }
                 )
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick = { viewModel.changePace(-PACE_STEP_S) }) {
-                    Icon(Icons.Rounded.Remove, contentDescription = "Plus vite")
+                    Icon(Icons.Rounded.Remove, contentDescription = tr("Faster", "Plus vite"))
                 }
                 Text(formatPace(state.secondsPerKm))
                 IconButton(onClick = { viewModel.changePace(PACE_STEP_S) }) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Moins vite")
+                    Icon(Icons.Rounded.Add, contentDescription = tr("Slower", "Moins vite"))
                 }
             }
             Row(
@@ -64,13 +64,15 @@ fun RoutePanel(state: RouteState, viewModel: RouteViewModel) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(onClick = viewModel::clear) {
-                    Text(if (state.points.isEmpty()) "Annuler" else "Effacer")
+                    Text(if (state.points.isEmpty()) cancelLabel() else tr("Clear", "Effacer"))
                 }
                 TextButton(onClick = viewModel::removeLastPoint, enabled = state.points.isNotEmpty()) {
-                    Text("Retirer le point")
+                    Text(tr("Remove the point", "Retirer le point"))
                 }
                 Spacer(Modifier.weight(1f))
-                Button(onClick = viewModel::leaveNow, enabled = state.route != null && !state.busy) { Text("Partir") }
+                Button(onClick = viewModel::leaveNow, enabled = state.route != null && !state.busy) {
+                    Text(tr("Start", "Partir"))
+                }
             }
         }
     }
@@ -105,7 +107,7 @@ fun RouteProgressBar(state: RouteState, onClose: () -> Unit) {
                     Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            if (state.progress?.hasArrived == true) TextButton(onClick = onClose) { Text("Terminer") }
+            if (state.progress?.hasArrived == true) TextButton(onClick = onClose) { Text(finishLabel()) }
         }
     }
 }
@@ -115,17 +117,20 @@ fun RouteProgressBar(state: RouteState, onClose: () -> Unit) {
 private fun Summary(state: RouteState) {
     val route = state.route
     val (title, detail, note) = when {
-        state.problem != null -> Triple("Pas de parcours", state.problem, "")
-        route != null -> Triple(
-            route.summary(),
-            route.lightsDetail(),
-            "Pour un départ à ${clock(state.departureMs)}, recalculé quand vous partez"
-        )
-        state.busy -> Triple("Calcul du parcours…", "", "")
+        state.problem != null -> Triple(tr("No route", "Pas de parcours"), state.problem.text(), "")
+        route != null -> {
+            val at = clock(state.departureMs)
+            Triple(
+                route.summary(),
+                route.lightsDetail(),
+                tr("For a start at $at, replanned when you leave", "Pour un départ à $at, recalculé quand vous partez")
+            )
+        }
+        state.busy -> Triple(planningRoute(), "", "")
         else -> Triple(
-            "Où voulez-vous courir ?",
-            "Touchez la carte pour placer l'arrivée.",
-            "Touchez encore pour passer par d'autres points."
+            tr("Where do you want to run?", "Où voulez-vous courir ?"),
+            tr("Tap the map to place the finish.", "Touchez la carte pour placer l'arrivée."),
+            tr("Tap again to go through other points.", "Touchez encore pour passer par d'autres points.")
         )
     }
     Text(
@@ -147,4 +152,8 @@ private fun Summary(state: RouteState) {
     }
 }
 
-private fun clock(epochMs: Long) = SimpleDateFormat("HH:mm", Locale.FRANCE).format(Date(epochMs))
+private fun clock(epochMs: Long) = SimpleDateFormat("HH:mm", Locale.ROOT).format(Date(epochMs))
+
+fun planningRoute() = tr("Planning the route…", "Calcul du parcours…")
+
+fun finishLabel() = tr("Finish", "Terminer")

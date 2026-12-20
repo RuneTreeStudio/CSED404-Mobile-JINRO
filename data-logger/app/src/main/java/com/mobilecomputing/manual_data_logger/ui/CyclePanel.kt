@@ -55,7 +55,7 @@ fun CyclePanel(
                 BackToList(onBack)
                 Column(Modifier.weight(1f).padding(top = 12.dp)) {
                     Text(
-                        "${light.logged?.let { lightName(it.number) } ?: "Feu"} · ${light.crossing.axisLabel()}",
+                        "${light.logged?.let { lightName(it.number) } ?: aLight()} · ${light.crossing.axisLabel()}",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -76,7 +76,10 @@ fun CyclePanel(
             }
             if (light.logged == null) {
                 Text(
-                    "Aucun relevé sur ce téléphone : ce cycle vient des relevés partagés.",
+                    tr(
+                        "No logs on this phone: this cycle comes from shared logs.",
+                        "Aucun relevé sur ce téléphone : ce cycle vient des relevés partagés."
+                    ),
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
@@ -92,12 +95,12 @@ fun LightToLogPanel(crossing: Crossing, text: String, onBack: () -> Unit) {
             BackToList(onBack)
             Column(Modifier.weight(1f).padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    "Feu · ${crossing.axisLabel()}",
+                    "${aLight()} · ${crossing.axisLabel()}",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
                 if (crossing.signal == SignalStatus.NEAR) {
-                    Text("Feu probable : la carte n'en est pas sûre.", style = MaterialTheme.typography.bodyMedium)
+                    Text(likelyLight(), style = MaterialTheme.typography.bodyMedium)
                 }
                 Text(text, style = MaterialTheme.typography.bodyMedium)
             }
@@ -109,7 +112,7 @@ fun LightToLogPanel(crossing: Crossing, text: String, onBack: () -> Unit) {
 @Composable
 private fun BackToList(onBack: () -> Unit) {
     IconButton(onBack, Modifier.padding(top = 4.dp)) {
-        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Revenir à la liste")
+        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = backToListLabel())
     }
 }
 
@@ -122,4 +125,7 @@ private fun Section(title: String, lines: List<String>) {
 }
 
 /** One log on one line. */
-fun LightEntry.line() = "${formatDateTime(datetime)} : ${stateLabel()} (${sourceLabel().lowercase()})"
+fun LightEntry.line() = formatDateTime(datetime) + tr(": ", " : ") + "${stateLabel()} (${sourceLabel().lowercase()})"
+
+/** A light that has no number yet. */
+private fun aLight() = tr("Light", "Feu")

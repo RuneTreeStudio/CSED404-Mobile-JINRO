@@ -2,7 +2,7 @@
 
 This follows the app screen by screen: a walk up to a crossroads, the lights logged there, then a run recorded,
 kept as a habit route and run again, and a route planned. How each part works and why is in the [README](../README.md)
-and in [Design choices](design-choices.md). The labels of the app are in French; they are quoted in *italics*.
+and in [Design choices](design-choices.md). The screenshots were taken with the app in French (it is in English unless French is chosen in the settings); its labels are quoted in *italics* as they appear there.
 
 **How these screens were made.** The app ran in the Android emulator, on the night of 20 to 21 December 2026, from
 00:06 to 00:37. The walk and the run were simulated: a script gave the phone one position a second, at 1.8 m/s for the

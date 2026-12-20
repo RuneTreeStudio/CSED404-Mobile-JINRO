@@ -71,11 +71,14 @@ data class RouteState(
     val progress: RouteProgress? = null,
     val replanned: Boolean = false,
     val busy: Boolean = false,
-    val problem: String? = null,
+    val problem: RouteProblem? = null,
     val habit: String? = null
 ) {
     val speed: Double get() = 1000.0 / secondsPerKm
 }
+
+/** Why there is no route. Worded only when shown, by [text]. */
+enum class RouteProblem { NO_POSITION, OFF_THE_MAP, NO_WAY }
 
 /**
  * @property metres from the start of the route
@@ -182,12 +185,12 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(route = null) }
             return
         }
-        val fix = SensingSession.state.value.fix ?: return fail("Votre position n'est pas encore connue.")
+        val fix = SensingSession.state.value.fix ?: return fail(RouteProblem.NO_POSITION)
         if (!asked.running) {
             home = fix.place // a loop changed on the way still ends where it started
             pace = PaceMeter()
         }
-        // At "Partir", the best moment to leave in the next minute.
+        // At "Start", the best moment to leave in the next minute.
         val search = !asked.choosing && !asked.running
         plan(RunRequest(fix.place, stops(asked)), asked, search) { plan, departureMs ->
             when (plan) {
@@ -198,8 +201,8 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
                         startFollowing(plan.route, plan.reached)
                     }
                 }
-                RunPlan.OffTheMap -> fail("Un des points, ou vous, êtes trop loin des rues connues.")
-                RunPlan.NoWay -> fail("Aucun chemin trouvé jusqu'à ce point.")
+                RunPlan.OffTheMap -> fail(RouteProblem.OFF_THE_MAP)
+                RunPlan.NoWay -> fail(RouteProblem.NO_WAY)
             }
         }
     }
@@ -240,7 +243,7 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(route = plan.route, departureMs = departureMs) }
 
     /** Back to choosing, where the problem is shown. */
-    private fun fail(problem: String) =
+    private fun fail(problem: RouteProblem) =
         _state.update { it.copy(choosing = true, route = null, busy = false, problem = problem) }
 
     private fun startFollowing(route: Route, reached: List<Double>) {

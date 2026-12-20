@@ -135,7 +135,7 @@ fun CycleDiagram(
                 drawReading(reading, chart.cycleSeconds.toDouble(), g, palette, chosen = (selection as? Selection.Of)?.reading == reading)
             }
             if (nextNames.isNotEmpty()) chart.next?.let {
-                drawNext(it.x, "n° ${nextNames.joinToString(" · ")}", g, palette, measurer, labels, selection == Selection.Next)
+                drawNext(it.x, nextLabel(nextNames), g, palette, measurer, labels, selection == Selection.Next)
             }
             drawCursor(g.px(cursor), g, (if (forecast.isGreen) palette.green else palette.red).copy(alpha = cursorAlpha))
         }
@@ -345,3 +345,7 @@ private fun CycleDiagramPreview() = ManualDataLoggerTheme {
         )
     }
 }
+
+/** The numbers of the lights that turn green next, e.g. "#2 · #3" or "n° 2 · 3". */
+private fun nextLabel(numbers: List<Long>) =
+    tr(numbers.joinToString(" · ") { "#$it" }, "n° ${numbers.joinToString(" · ")}")

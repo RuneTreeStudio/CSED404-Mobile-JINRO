@@ -58,9 +58,22 @@ class LastEntryTest {
     fun title_saysWhatWasRecordedAndWhere() {
         val point = TrafficLightPoint(latitude = 0.0, longitude = 0.0, orientation = 0f, datetime = 0, counterValue = null, isRed = true)
         val saved = LastEntry(point, near, 3, null, EntryStep.Saved)
-        assertEquals("Rouge enregistré · Feu n°\u00A03", saved.title())
+        assertEquals("Red recorded · Light\u00A0#3", saved.title())
         val lost = LastEntry(point.copy(isRed = false), null, null, null, EntryStep.Choosing)
-        assertEquals("Vert enregistré, sans passage", lost.title())
-        assertTrue(lost.detail(null).startsWith("Touchez son passage"))
+        assertEquals("Green recorded, no crossing", lost.title())
+        assertTrue(lost.detail(null).startsWith("Tap its crossing"))
+        inFrench {
+            assertEquals("Rouge enregistré · Feu n°\u00A03", saved.title())
+            assertEquals("Vert enregistré, sans passage", lost.title())
+            assertTrue(lost.detail(null).startsWith("Touchez son passage"))
+        }
+    }
+
+    @Test
+    fun aRefusal_isWordedInTheLanguageOfTheMoment() {
+        val point = TrafficLightPoint(latitude = 0.0, longitude = 0.0, orientation = 0f, datetime = 0, counterValue = null, isRed = true)
+        val refused = LastEntry(point, null, null, null, EntryStep.Choosing, problem = EntryProblem.TOO_FAR)
+        assertEquals("This crossing is more than 60 m from you.", refused.detail(null))
+        assertEquals("Ce passage est à plus de 60 m de vous.", inFrench { refused.detail(null) })
     }
 }

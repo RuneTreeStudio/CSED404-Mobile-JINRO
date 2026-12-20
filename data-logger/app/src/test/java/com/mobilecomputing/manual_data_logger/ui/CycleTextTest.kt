@@ -50,35 +50,59 @@ class CycleTextTest {
     @Test
     fun panel_explainsTheForecast() {
         assertNull("the marker shows the countdown", sure.status())
-        assertEquals("Cycle encore inconnu", Forecast.Unknown(null).status())
-        assertEquals("Cycle de 120 s, dont 43 s ± 14 de vert (estimé)", pattern.summary().plain())
-        assertEquals("Dimanche 19:02–19:35 · 3 relevés au total", pattern.origin())
-        assertEquals("Cycle probable : 120 s (79 %), 150 s (12 %)", pattern.copy(confidence = 0.79).summary().plain())
+        assertEquals("Cycle not known yet", Forecast.Unknown(null).status())
+        assertEquals("120 s cycle with 43 s ± 14 of green (estimated)", pattern.summary().plain())
+        assertEquals("Sunday 19:02–19:35 · 3 logs in total", pattern.origin())
+        assertEquals("Likely cycle: 120 s (79%), 150 s (12%)", pattern.copy(confidence = 0.79).summary().plain())
+        inFrench {
+            assertEquals("Cycle encore inconnu", Forecast.Unknown(null).status())
+            assertEquals("Cycle de 120 s, dont 43 s ± 14 de vert (estimé)", pattern.summary().plain())
+            assertEquals("Dimanche 19:02–19:35 · 3 relevés au total", pattern.origin())
+            assertEquals("Cycle probable : 120 s (79 %), 150 s (12 %)", pattern.copy(confidence = 0.79).summary().plain())
+        }
     }
 
     @Test
     fun chart_saysWhatIsOnlyEstimated() {
         val chart = cycleChart(pattern, listOf(Observation.Green(0)))
-        assertEquals("rouge ~77 s", chart.redLabel())
-        assertEquals("vert ~43 s", chart.greenLabel())
-        assertEquals("vert 43 s", cycleChart(pattern.copy(greenMeasured = true), emptyList()).greenLabel())
-        assertEquals("Cycle de 120 s : rouge environ 77 s, puis vert environ 43 s. 1 relevé sur 1 passage.", chart.description())
+        assertEquals("red ~77 s", chart.redLabel())
+        assertEquals("green ~43 s", chart.greenLabel())
+        assertEquals("green 43 s", cycleChart(pattern.copy(greenMeasured = true), emptyList()).greenLabel())
+        assertEquals("120 s cycle: red about 77 s, then green about 43 s. 1 log over 1 visit.", chart.description())
         assertNull(chart.hiddenNote())
 
         val others = cycleChart(pattern, emptyList()) // a light only other people logged
-        assertEquals("Cycle de 120 s : rouge environ 77 s, puis vert environ 43 s.", others.description())
-        assertEquals("Hachures : incertain", others.legend())
+        assertEquals("120 s cycle: red about 77 s, then green about 43 s.", others.description())
+        assertEquals("Hatched: uncertain", others.legend())
+        inFrench {
+            assertEquals("rouge ~77 s", chart.redLabel())
+            assertEquals("vert 43 s", cycleChart(pattern.copy(greenMeasured = true), emptyList()).greenLabel())
+            assertEquals("Cycle de 120 s : rouge environ 77 s, puis vert environ 43 s. 1 relevé sur 1 passage.", chart.description())
+            assertEquals("Hachures : incertain", others.legend())
+        }
     }
 
     @Test
     fun chart_explainsEachLog() {
         fun ends(expected: String, observation: Observation) =
             assertTrue(observation.detail(), observation.detail().endsWith(expected))
-        ends(" · Déduit · Parti après 42 s d'attente", Observation.SetOff(50_000, 8_000))
-        ends(" · Déduit · Traversée sans attendre", Observation.Green(0))
-        ends(" · Saisi · Rouge, compteur 23 s", Observation.Seen(0, isRed = true, countdown = 23))
-        ends(" · Saisi · Vert, juste après le rouge", Observation.Seen(0, isRed = false, changed = true))
-        ends(" · Saisi · Rouge", Observation.Seen(0, isRed = true))
-        assertEquals("Feu n° 3 passe au vert ici : celui-ci doit être rouge avant.", nextGreenDetail(listOf("Feu n° 3")).plain())
+        ends(" · Inferred · Left after a 42 s wait", Observation.SetOff(50_000, 8_000))
+        ends(" · Inferred · Crossed without waiting", Observation.Green(0))
+        ends(" · Tapped · Red, countdown 23 s", Observation.Seen(0, isRed = true, countdown = 23))
+        ends(" · Tapped · Green, just after the red", Observation.Seen(0, isRed = false, changed = true))
+        ends(" · Tapped · Red", Observation.Seen(0, isRed = true))
+        assertEquals("Light #3 turns green here: this one must be red before.", nextGreenDetail(listOf(lightName(3))).plain())
+        assertEquals(
+            "Light #2 and Light #3 turn green here: this one must be red before.",
+            nextGreenDetail(listOf(lightName(2), lightName(3))).plain()
+        )
+        inFrench {
+            ends(" · Déduit · Parti après 42 s d'attente", Observation.SetOff(50_000, 8_000))
+            ends(" · Déduit · Traversée sans attendre", Observation.Green(0))
+            ends(" · Saisi · Rouge, compteur 23 s", Observation.Seen(0, isRed = true, countdown = 23))
+            ends(" · Saisi · Vert, juste après le rouge", Observation.Seen(0, isRed = false, changed = true))
+            ends(" · Saisi · Rouge", Observation.Seen(0, isRed = true))
+            assertEquals("Feu n° 3 passe au vert ici : celui-ci doit être rouge avant.", nextGreenDetail(listOf(lightName(3))).plain())
+        }
     }
 }

@@ -8,7 +8,7 @@ but the phone also works it out alone: it senses which crossing the user is at, 
 when they walk across. From these logs, it estimates when each light turns green. The next step is to plan running
 routes that wait as little as possible at the lights.
 
-- [`data-logger/`](data-logger): the app described here (Kotlin, Jetpack Compose, French UI).
+- [`data-logger/`](data-logger): the app described here (Kotlin, Jetpack Compose, UI in English or French).
 - [`cloud/`](cloud): the AWS side, which estimates the cycles from everyone's logs.
 - [`prototype/`](prototype): an earlier prototype, kept for reference only.
 

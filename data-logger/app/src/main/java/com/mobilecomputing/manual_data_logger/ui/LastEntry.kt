@@ -41,8 +41,28 @@ data class LastEntry(
     val previousSignal: SignalStatus?,
     val step: EntryStep,
     val blink: Int = 0,
-    val problem: String? = null
+    val problem: EntryProblem? = null
 )
+
+/** Why a tap or a new crossing was refused. Worded only when shown, in the language of the moment. */
+enum class EntryProblem {
+    TOO_FAR, TOO_SHORT, TOO_LONG;
+
+    fun text(): String = when (this) {
+        TOO_FAR -> tr(
+            "This crossing is more than ${ASSIGN_RADIUS_M.toInt()} m from you.",
+            "Ce passage est à plus de ${ASSIGN_RADIUS_M.toInt()} m de vous."
+        )
+        TOO_SHORT -> tr(
+            "This crossing is too short: put one end on each pavement.",
+            "Ce passage est trop court : placez un bout sur chaque trottoir."
+        )
+        TOO_LONG -> tr(
+            "This crossing is too long: put one end on each pavement.",
+            "Ce passage est trop long : placez un bout sur chaque trottoir."
+        )
+    }
+}
 
 sealed interface EntryTap {
     data class Found(val crossing: Crossing) : EntryTap
@@ -74,32 +94,39 @@ fun draftCrossing(latitude: Double, longitude: Double, headingDegrees: Double): 
 }
 
 /** Null if the crossing can be kept, otherwise why not. */
-fun EntryStep.Drawing.problem(): String? {
+fun EntryStep.Drawing.problem(): EntryProblem? {
     val metres = offsetMetres(a.lat, a.lon, b.lat, b.lon).length
     return when {
-        metres < MIN_CROSSING_M -> "Ce passage est trop court : placez un bout sur chaque trottoir."
-        metres > MAX_CROSSING_M -> "Ce passage est trop long : placez un bout sur chaque trottoir."
+        metres < MIN_CROSSING_M -> EntryProblem.TOO_SHORT
+        metres > MAX_CROSSING_M -> EntryProblem.TOO_LONG
         else -> null
     }
 }
 
 fun LastEntry.title(): String {
-    val colour = if (point.isRed) "Rouge" else "Vert"
+    val recorded = colourName(point.isRed) + tr(" recorded", " enregistré")
     return when (step) {
-        is EntryStep.Drawing -> "Nouveau passage"
-        EntryStep.Choosing -> if (crossing == null) "$colour enregistré, sans passage" else "Quel passage ?"
-        EntryStep.Saved -> listOfNotNull("$colour enregistré", lightNumber?.let(::lightName)).joinToString(" · ")
+        is EntryStep.Drawing -> tr("New crossing", "Nouveau passage")
+        EntryStep.Choosing -> if (crossing == null) recorded + tr(", no crossing", ", sans passage")
+        else tr("Which crossing?", "Quel passage ?")
+        EntryStep.Saved -> listOfNotNull(recorded, lightNumber?.let(::lightName)).joinToString(" · ")
     }
 }
 
 /** The line under [title]: what to check, or what to do. */
-fun LastEntry.detail(fix: Fix?): String = problem ?: when (step) {
-    is EntryStep.Drawing -> "Glissez ses deux bouts, d'un trottoir à l'autre."
-    EntryStep.Choosing -> "Touchez son passage sur la carte, à ${ASSIGN_RADIUS_M.toInt()} m au plus."
+fun LastEntry.detail(fix: Fix?): String = problem?.text() ?: when (step) {
+    is EntryStep.Drawing -> tr(
+        "Drag its two ends, from one pavement to the other.",
+        "Glissez ses deux bouts, d'un trottoir à l'autre."
+    )
+    EntryStep.Choosing -> tr(
+        "Tap its crossing on the map, ${ASSIGN_RADIUS_M.toInt()} m away at most.",
+        "Touchez son passage sur la carte, à ${ASSIGN_RADIUS_M.toInt()} m au plus."
+    )
     EntryStep.Saved -> {
         val where = crossing?.let { c ->
             fix?.let { c.label(c.directedFrom(it.latitude, it.longitude).minBy { d -> d.near.length }.direction, it) }
         }
-        listOfNotNull(where, "Vérifiez le passage qui clignote.").joinToString(" · ")
+        listOfNotNull(where, tr("Check the blinking crossing.", "Vérifiez le passage qui clignote.")).joinToString(" · ")
     }
 }

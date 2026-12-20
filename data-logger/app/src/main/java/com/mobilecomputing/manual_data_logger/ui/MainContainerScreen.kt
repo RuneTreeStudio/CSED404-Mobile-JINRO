@@ -71,11 +71,19 @@ import kotlinx.coroutines.withContext
 import org.osmdroid.util.GeoPoint
 
 /** @property inBar false for one light on the map, reached from the list in the settings or from the map */
-enum class AppTab(val title: String, val icon: ImageVector, val inBar: Boolean = true) {
-    SENSING("Suivi", Icons.AutoMirrored.Rounded.DirectionsWalk),
-    ROUTES("Parcours", Icons.Rounded.Route),
-    LIGHTS("Feux", Icons.Rounded.Traffic, inBar = false),
-    SETTINGS("Réglages", Icons.Rounded.Settings)
+enum class AppTab(val icon: ImageVector, val inBar: Boolean = true) {
+    SENSING(Icons.AutoMirrored.Rounded.DirectionsWalk),
+    ROUTES(Icons.Rounded.Route),
+    LIGHTS(Icons.Rounded.Traffic, inBar = false),
+    SETTINGS(Icons.Rounded.Settings);
+
+    val title: String
+        get() = when (this) {
+            SENSING -> tr("Tracking", "Suivi")
+            ROUTES -> tr("Routes", "Parcours")
+            LIGHTS -> tr("Lights", "Feux")
+            SETTINGS -> tr("Settings", "Réglages")
+        }
 }
 
 /** What the sheet over the map shows: one light, or one state the user logged. */

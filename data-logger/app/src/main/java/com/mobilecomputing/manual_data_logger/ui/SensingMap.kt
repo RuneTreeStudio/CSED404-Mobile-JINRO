@@ -466,7 +466,7 @@ private fun NorthButton(mapOrientation: FloatState, onClick: () -> Unit) {
     ) {
         Icon(
             Icons.Rounded.Navigation,
-            contentDescription = "Remettre le nord en haut",
+            contentDescription = northUp(),
             tint = Color(0xFFD32F2F),
             modifier = Modifier.padding(6.dp).graphicsLayer { rotationZ = mapOrientation.floatValue }
         )
@@ -477,10 +477,11 @@ private fun NorthButton(mapOrientation: FloatState, onClick: () -> Unit) {
 private fun LocateFab(button: LocateButton, enabled: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val (icon, description) = when (button) {
-        LocateButton.NO_PERMISSION -> Icons.Rounded.LocationDisabled to "Autoriser la position"
-        LocateButton.CENTER -> Icons.Rounded.MyLocation to "Centrer sur ma position"
-        LocateButton.COMPASS_OFF -> Icons.Rounded.Explore to "Tourner la carte selon ma direction"
-        LocateButton.COMPASS_ON -> Icons.Rounded.Explore to "Remettre le nord en haut"
+        LocateButton.NO_PERMISSION -> Icons.Rounded.LocationDisabled to tr("Allow location", "Autoriser la position")
+        LocateButton.CENTER -> Icons.Rounded.MyLocation to tr("Centre on my position", "Centrer sur ma position")
+        LocateButton.COMPASS_OFF ->
+            Icons.Rounded.Explore to tr("Turn the map with my heading", "Tourner la carte selon ma direction")
+        LocateButton.COMPASS_ON -> Icons.Rounded.Explore to northUp()
     }
     val active = button == LocateButton.CENTER || button == LocateButton.COMPASS_ON
     SmallFloatingActionButton(
@@ -533,18 +534,21 @@ private fun Legend(
     ) {
         if (open) {
             Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-                LegendDot("Cycle estimé : l'arc se vide jusqu'au changement")
-                LegendRow(CURRENT_COLOR, "Actuel ou le plus proche")
-                LegendRow(VALIDATE_COLOR, "À valider")
-                LegendRow(CROSSING_COLOR, "Avec feu")
-                LegendRow(CROSSING_COLOR, "Feu probable", dashed = true)
-                LegendRow(NO_SIGNAL_COLOR, "Sans feu connu", thickness = 2.dp)
-                if (withRoute) LegendRow(ROUTE_COLOR, "Parcours, et attente aux feux")
-                if (withPreview) LegendRow(ROUTE_COLOR, "Parcours habituel", dashed = true)
-                if (withTrack) LegendRow(TRACK_COLOR, "Parcours enregistré")
+                LegendDot(tr(
+                    "Estimated cycle: the arc empties until the change",
+                    "Cycle estimé : l'arc se vide jusqu'au changement"
+                ))
+                LegendRow(CURRENT_COLOR, tr("Current or nearest", "Actuel ou le plus proche"))
+                LegendRow(VALIDATE_COLOR, tr("To confirm", "À valider"))
+                LegendRow(CROSSING_COLOR, tr("With a light", "Avec feu"))
+                LegendRow(CROSSING_COLOR, tr("Likely light", "Feu probable"), dashed = true)
+                LegendRow(NO_SIGNAL_COLOR, tr("No known light", "Sans feu connu"), thickness = 2.dp)
+                if (withRoute) LegendRow(ROUTE_COLOR, tr("Route, and waits at lights", "Parcours, et attente aux feux"))
+                if (withPreview) LegendRow(ROUTE_COLOR, tr("Usual route", "Parcours habituel"), dashed = true)
+                if (withTrack) LegendRow(TRACK_COLOR, tr("Recorded run", "Parcours enregistré"))
             }
         } else {
-            Icon(Icons.Rounded.Info, contentDescription = "Légende", modifier = Modifier.padding(8.dp))
+            Icon(Icons.Rounded.Info, contentDescription = tr("Legend", "Légende"), modifier = Modifier.padding(8.dp))
         }
     }
 }
@@ -718,3 +722,5 @@ fun crossingLine(crossing: Crossing, color: Int, width: Float) = Polyline().appl
     outlinePaint.strokeWidth = width
     setOnClickListener { _, _, _ -> false } // let taps reach the map
 }
+
+private fun northUp() = tr("Put north back up", "Remettre le nord en haut")

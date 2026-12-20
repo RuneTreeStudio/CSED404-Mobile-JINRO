@@ -84,7 +84,7 @@ private val SESSION_PERMISSIONS = buildList {
 }
 
 /**
- * The Suivi sheet: how to start a session, then only what needs the user, so the map keeps the room. Recording a light
+ * The Tracking sheet: how to start a session, then only what needs the user, so the map keeps the room. Recording a light
  * starts from the button over the map.
  *
  * @param asked the crossing without a signal the user tapped, marked "?" on the map
@@ -108,7 +108,7 @@ fun SensingPanel(
     when {
         !state.running -> StartPanel(viewModel)
         else -> PanelStack {
-            // Routes are chosen in the Parcours tab; a runner who logs a light here still sees the next one.
+            // Routes are chosen in the Routes tab; a runner who logs a light here still sees the next one.
             RouteProgressBar(route, onClose = routeViewModel::clear)
             when {
                 shown != null -> EntryCard(shown, state, viewModel)
@@ -129,16 +129,22 @@ private fun AddLightCard(step: EntryStep, viewModel: TrafficLightViewModel) {
     BackHandler(onBack = viewModel::backFromAddingLight)
     val drawing = step is EntryStep.Drawing
     Card(
-        title = if (drawing) "Placez le passage" else "Ajouter un feu manquant",
-        detail = if (drawing) "Faites glisser ses deux bouts, un sur chaque trottoir."
-        else "Touchez le passage qui a un feu sur la carte. S'il n'y est pas, créez-le là où vous êtes."
+        title = if (drawing) tr("Place the crossing", "Placez le passage") else addMissingLight(),
+        detail = if (drawing) tr(
+            "Drag its two ends, one onto each pavement.",
+            "Faites glisser ses deux bouts, un sur chaque trottoir."
+        )
+        else tr(
+            "Tap the crossing with the light on the map. If it is not there, create it where you stand.",
+            "Touchez le passage qui a un feu sur la carte. S'il n'y est pas, créez-le là où vous êtes."
+        )
     ) {
         if (drawing) {
-            Button(onClick = viewModel::confirmLight) { Text("Valider") }
+            Button(onClick = viewModel::confirmLight) { Text(confirmLabel()) }
         } else {
-            OutlinedButton(onClick = viewModel::drawLight) { Text("Créer un passage ici") }
+            OutlinedButton(onClick = viewModel::drawLight) { Text(createCrossingHere()) }
         }
-        TextButton(onClick = viewModel::backFromAddingLight) { Text("Annuler") }
+        TextButton(onClick = viewModel::backFromAddingLight) { Text(cancelLabel()) }
     }
 }
 
@@ -160,14 +166,17 @@ private fun RecordPanel(state: SensingState, viewModel: TrafficLightViewModel, o
             ) {
                 state.matched?.let { matched ->
                     Text(
-                        "Ce n'est pas le bon ? Touchez le bon passage sur la carte.",
+                        tr(
+                            "Wrong one? Tap the right crossing on the map.",
+                            "Ce n'est pas le bon ? Touchez le bon passage sur la carte."
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     // Around a junction the small crossings often have none, yet the map only says "probably".
                     if (matched.crossing.signal == SignalStatus.NEAR) {
                         TextButton(onClick = { viewModel.setHasSignal(matched.crossing, false) }) {
-                            Text("Pas de feu à ce passage")
+                            Text(tr("No light at this crossing", "Pas de feu à ce passage"))
                         }
                     }
                 }
@@ -327,7 +336,7 @@ private fun StartPanel(viewModel: TrafficLightViewModel) {
     PanelStack {
         if (!locationGranted) FloatingPanel {
             Text(
-                "La position précise est nécessaire.",
+                tr("Precise location is required.", "La position précise est nécessaire."),
                 modifier = Modifier.padding(16.dp),
                 color = MaterialTheme.colorScheme.error
             )
@@ -343,7 +352,7 @@ private fun StartPanel(viewModel: TrafficLightViewModel) {
                 .fillMaxWidth()
                 .height(56.dp),
             elevation = floatingButtonElevation()
-        ) { ButtonLabel(Icons.Rounded.PlayArrow, "Démarrer le suivi") }
+        ) { ButtonLabel(Icons.Rounded.PlayArrow, tr("Start tracking", "Démarrer le suivi")) }
     }
 }
 
@@ -368,8 +377,12 @@ fun BatteryExemptionPanel() {
     FloatingPanel {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
-                "Écran éteint, le téléphone peut interrompre le suivi après quelques minutes. " +
-                    "Autorisez l'application à fonctionner sans restriction de batterie."
+                tr(
+                    "With the screen off, the phone may stop tracking after a few minutes. " +
+                        "Let the app run without battery restrictions.",
+                    "Écran éteint, le téléphone peut interrompre le suivi après quelques minutes. " +
+                        "Autorisez l'application à fonctionner sans restriction de batterie."
+                )
             )
             OutlinedButton(
                 onClick = {
@@ -381,7 +394,7 @@ fun BatteryExemptionPanel() {
                     )
                 },
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("Autoriser en arrière-plan") }
+            ) { Text(tr("Allow in the background", "Autoriser en arrière-plan")) }
         }
     }
 }
@@ -418,18 +431,18 @@ private fun EntryCard(entry: LastEntry, state: SensingState, viewModel: TrafficL
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 when (entry.step) {
                     EntryStep.Saved -> {
-                        OutlinedButton(onClick = viewModel::changeEntryCrossing) { Text("Changer") }
-                        Button(onClick = viewModel::dismissEntry) { Text("C'est le bon") }
+                        OutlinedButton(onClick = viewModel::changeEntryCrossing) { Text(tr("Change", "Changer")) }
+                        Button(onClick = viewModel::dismissEntry) { Text(tr("That's the one", "C'est le bon")) }
                     }
                     EntryStep.Choosing -> {
-                        OutlinedButton(onClick = viewModel::drawEntryCrossing) { Text("Créer un passage ici") }
+                        OutlinedButton(onClick = viewModel::drawEntryCrossing) { Text(createCrossingHere()) }
                         TextButton(onClick = viewModel::backFromEntry) {
-                            Text(if (entry.crossing == null) "Plus tard" else "Annuler")
+                            Text(if (entry.crossing == null) tr("Later", "Plus tard") else cancelLabel())
                         }
                     }
                     is EntryStep.Drawing -> {
-                        Button(onClick = viewModel::confirmDraft) { Text("Valider") }
-                        TextButton(onClick = viewModel::backFromEntry) { Text("Annuler") }
+                        Button(onClick = viewModel::confirmDraft) { Text(confirmLabel()) }
+                        TextButton(onClick = viewModel::backFromEntry) { Text(cancelLabel()) }
                     }
                 }
             }
@@ -464,7 +477,7 @@ private fun Banner(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    if (lost) "Signal GPS perdu" else detail.orEmpty(),
+                    if (lost) gpsLost() else detail.orEmpty(),
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (lost) MaterialTheme.colorScheme.error
                     else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -483,7 +496,7 @@ private fun Banner(
             }
             Icon(
                 if (open) Icons.Rounded.KeyboardArrowDown else Icons.Rounded.Dialpad,
-                contentDescription = if (open) "Fermer la saisie" else "Saisir un feu",
+                contentDescription = if (open) tr("Close the entry", "Fermer la saisie") else logALight(),
                 tint = MaterialTheme.colorScheme.primary
             )
         }
@@ -497,8 +510,8 @@ private fun AskedQuestion(onConfirm: () -> Unit, onCancel: () -> Unit) {
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        OutlinedButton(onClick = onConfirm) { Text("Il y a un feu à ce passage") }
-        TextButton(onClick = onCancel) { Text("Annuler") }
+        OutlinedButton(onClick = onConfirm) { Text(tr("There is a light at this crossing", "Il y a un feu à ce passage")) }
+        TextButton(onClick = onCancel) { Text(cancelLabel()) }
     }
 }
 
@@ -511,7 +524,7 @@ private fun Question(state: SensingState, viewModel: TrafficLightViewModel) {
     if (match is Match.Ambiguous) Prompt {
         Column(Modifier.padding(vertical = 8.dp)) {
             Text(
-                "À quel passage êtes-vous ?",
+                tr("Which crossing are you at?", "À quel passage êtes-vous ?"),
                 modifier = Modifier.padding(horizontal = 16.dp),
                 style = MaterialTheme.typography.titleSmall
             )
@@ -531,3 +544,9 @@ private fun Question(state: SensingState, viewModel: TrafficLightViewModel) {
         }
     }
 }
+
+fun addMissingLight() = tr("Add a missing light", "Ajouter un feu manquant")
+
+fun logALight() = tr("Log a light", "Saisir un feu")
+
+private fun createCrossingHere() = tr("Create a crossing here", "Créer un passage ici")

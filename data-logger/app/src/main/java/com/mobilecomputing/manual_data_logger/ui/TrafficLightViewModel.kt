@@ -149,7 +149,10 @@ class TrafficLightViewModel(application: Application) : AndroidViewModel(applica
         // The direction the user came from is too rough to draw a new crossing with.
         val heading = state.heading?.takeIf { it.source != HeadingSource.APPROACH }
         if (heading == null) {
-            _uiMessage.value = "Tenez le téléphone à plat, face au passage, puis réessayez."
+            _uiMessage.value = tr(
+                "Hold the phone flat, facing the crossing, then try again.",
+                "Tenez le téléphone à plat, face au passage, puis réessayez."
+            )
             return
         }
         val (latB, lonB) = destination(
@@ -166,7 +169,7 @@ class TrafficLightViewModel(application: Application) : AndroidViewModel(applica
         )
         viewModelScope.launch {
             crossingDao.insertMissing(listOf(crossing))
-            _uiMessage.value = "Passage ajouté."
+            _uiMessage.value = tr("Crossing added.", "Passage ajouté.")
         }
     }
 
@@ -179,21 +182,21 @@ class TrafficLightViewModel(application: Application) : AndroidViewModel(applica
         when (val tap = entryTapAt(latitude, longitude, toleranceMetres, sensing.value.fix, crossings.value)) {
             is EntryTap.Found -> {
                 if (tap.crossing.signal == SignalStatus.CONFIRMED || tap.crossing.signal == SignalStatus.TAGGED) {
-                    _uiMessage.value = "Ce passage a déjà un feu."
+                    _uiMessage.value = tr("This crossing already has a light.", "Ce passage a déjà un feu.")
                 } else {
                     setHasSignal(tap.crossing, true)
-                    _uiMessage.value = "Feu ajouté."
+                    _uiMessage.value = tr("Light added.", "Feu ajouté.")
                     _lightToAdd.value = null
                 }
             }
-            EntryTap.TooFar -> _uiMessage.value = "Ce passage est à plus de ${ASSIGN_RADIUS_M.toInt()} m de vous."
+            EntryTap.TooFar -> _uiMessage.value = EntryProblem.TOO_FAR.text()
             EntryTap.Nothing -> Unit
         }
     }
 
     /** No crossing on the map: a new one, from where the user stands and faces, to be placed by its ends. */
     fun drawLight() {
-        val fix = sensing.value.fix ?: return run { _uiMessage.value = "Votre position n'est pas encore connue." }
+        val fix = sensing.value.fix ?: return run { _uiMessage.value = positionUnknown() }
         val declination = declinationAt(fix.latitude, fix.longitude)
         val heading = shownHeading(sensing.value.heading, compass.value, declination)?.degrees ?: 0.0
         _lightToAdd.value = draftCrossing(fix.latitude, fix.longitude, heading)
@@ -207,7 +210,7 @@ class TrafficLightViewModel(application: Application) : AndroidViewModel(applica
 
     fun confirmLight() {
         val draft = _lightToAdd.value as? EntryStep.Drawing ?: return
-        draft.problem()?.let { _uiMessage.value = it; return }
+        draft.problem()?.let { _uiMessage.value = it.text(); return }
         val crossing = Crossing(
             id = "local:${UUID.randomUUID()}",
             latA = draft.a.lat,
@@ -220,7 +223,7 @@ class TrafficLightViewModel(application: Application) : AndroidViewModel(applica
         _lightToAdd.value = null
         viewModelScope.launch {
             crossingDao.insertMissing(listOf(crossing))
-            _uiMessage.value = "Passage et feu ajoutés."
+            _uiMessage.value = tr("Crossing and light added.", "Passage et feu ajoutés.")
         }
     }
 
@@ -313,7 +316,7 @@ class TrafficLightViewModel(application: Application) : AndroidViewModel(applica
     fun tapForEntry(latitude: Double, longitude: Double, toleranceMetres: Double) {
         when (val tap = entryTapAt(latitude, longitude, toleranceMetres, sensing.value.fix, crossings.value)) {
             is EntryTap.Found -> assignEntry(tap.crossing)
-            EntryTap.TooFar -> update { it.copy(problem = "Ce passage est à plus de ${ASSIGN_RADIUS_M.toInt()} m de vous.") }
+            EntryTap.TooFar -> update { it.copy(problem = EntryProblem.TOO_FAR) }
             EntryTap.Nothing -> Unit // a tap beside the crossings, or a slip
         }
     }

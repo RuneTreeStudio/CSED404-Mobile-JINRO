@@ -20,6 +20,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import androidx.compose.runtime.snapshotFlow
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -33,7 +34,11 @@ import com.mobilecomputing.manual_data_logger.data.db.InferredGreen
 import com.mobilecomputing.manual_data_logger.data.location.GpsClock
 import com.mobilecomputing.manual_data_logger.data.location.LocationService
 import com.mobilecomputing.manual_data_logger.data.sensor.CompassService
+import com.mobilecomputing.manual_data_logger.ui.AppLanguage
+import com.mobilecomputing.manual_data_logger.ui.findingPosition
+import com.mobilecomputing.manual_data_logger.ui.stopLabel
 import com.mobilecomputing.manual_data_logger.ui.summary
+import com.mobilecomputing.manual_data_logger.ui.tr
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -100,17 +105,22 @@ class SensingService : Service(), SensorEventListener {
         return START_NOT_STICKY
     }
 
-    private fun startSession() {
+    /** Again when the language changes: Android then renames the channel in its settings. */
+    private fun createChannel() {
         NotificationManagerCompat.from(this).createNotificationChannel(
             NotificationChannelCompat.Builder(CHANNEL_ID, NotificationManagerCompat.IMPORTANCE_LOW)
-                .setName("Suivi des passages piétons")
+                .setName(tr("Crossing tracking", "Suivi des passages piétons"))
                 .build()
         )
+    }
+
+    private fun startSession() {
+        createChannel()
         try {
             ServiceCompat.startForeground(
                 this,
                 NOTIFICATION_ID,
-                buildNotification("Recherche de la position…"),
+                buildNotification(findingPosition()),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
             )
         } catch (e: RuntimeException) { // permission revoked, or the app left the foreground
@@ -135,6 +145,14 @@ class SensingService : Service(), SensorEventListener {
         }
         collectLocation()
         scope.launch { recordingTrack().drop(1).collect { notify(notificationText) } }
+        // A language chosen in the settings shows at once, not at the next change of state.
+        scope.launch {
+            snapshotFlow { AppLanguage.current }.drop(1).collect {
+                createChannel()
+                notificationText = engine.state.summary()
+                notify(notificationText)
+            }
+        }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -283,13 +301,16 @@ class SensingService : Service(), SensorEventListener {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_sensing)
-            .setContentTitle(if (SensingSession.track.value?.recording == true) "Enregistrement du parcours" else "Suivi en cours")
+            .setContentTitle(
+                if (SensingSession.track.value?.recording == true) tr("Recording a run", "Enregistrement du parcours")
+                else tr("Tracking on", "Suivi en cours")
+            )
             .setContentText(text)
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .addAction(0, "Arrêter", stop)
+            .addAction(0, stopLabel(), stop)
             .build()
     }
 

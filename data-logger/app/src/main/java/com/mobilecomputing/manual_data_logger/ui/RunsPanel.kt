@@ -62,7 +62,7 @@ import kotlinx.coroutines.delay
 private val RECORD_COLOR = Color(0xFFD84315) // the track's orange, dark enough for white text
 
 /**
- * The Parcours sheet, under the full map. Recording a run comes first, then the runs kept to run again, then planning
+ * The Routes sheet, under the full map. Recording a run comes first, then the runs kept to run again, then planning
  * a route. Only one thing at a time.
  *
  * @param selected the saved run the user looks at, shown whole on the map
@@ -143,7 +143,7 @@ private fun RunsHome(
         if (saved.isNotEmpty()) FloatingPanel {
             Column(Modifier.padding(top = 12.dp, bottom = 4.dp)) {
                 Text(
-                    "Parcours habituels",
+                    tr("Usual routes", "Parcours habituels"),
                     modifier = Modifier.padding(horizontal = 16.dp),
                     style = MaterialTheme.typography.titleSmall
                 )
@@ -167,7 +167,7 @@ private fun RunsHome(
             colors = ButtonDefaults.buttonColors(containerColor = RECORD_COLOR, contentColor = Color.White),
             elevation = floatingButtonElevation()
         ) {
-            ButtonLabel(Icons.Rounded.FiberManualRecord, "Enregistrer un parcours")
+            ButtonLabel(Icons.Rounded.FiberManualRecord, tr("Record a run", "Enregistrer un parcours"))
         }
         // Filled like the map's own buttons: an outline alone would not read over the streets.
         Button(
@@ -179,7 +179,7 @@ private fun RunsHome(
             ),
             elevation = floatingButtonElevation()
         ) {
-            ButtonLabel(Icons.Rounded.TurnRight, "Planifier un parcours")
+            ButtonLabel(Icons.Rounded.TurnRight, tr("Plan a route", "Planifier un parcours"))
         }
     }
 }
@@ -199,16 +199,16 @@ private fun RecordingCard(track: TrackState, state: SensingState, runs: RunsView
     RunCard {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             Stat(formatKm(track.metres), "Distance")
-            Stat(formatDuration(activeMs), if (track.paused) "En pause" else "Durée")
-            Stat(averagePace(track.metres, activeMs) ?: "–", "Allure moyenne")
+            Stat(formatDuration(activeMs), if (track.paused) tr("Paused", "En pause") else tr("Time", "Durée"))
+            Stat(averagePace(track.metres, activeMs) ?: "–", tr("Average pace", "Allure moyenne"))
         }
         when {
-            state.fix == null -> Note("Recherche de la position…")
-            stale -> Note("Signal GPS perdu", error = true)
+            state.fix == null -> Note(findingPosition())
+            stale -> Note(gpsLost(), error = true)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (track.paused) {
-                Button(onClick = runs::resume) { ButtonLabel(Icons.Rounded.PlayArrow, "Reprendre") }
+                Button(onClick = runs::resume) { ButtonLabel(Icons.Rounded.PlayArrow, resumeLabel()) }
             } else {
                 OutlinedButton(onClick = runs::pause) { ButtonLabel(Icons.Rounded.Pause, "Pause") }
             }
@@ -216,7 +216,7 @@ private fun RecordingCard(track: TrackState, state: SensingState, runs: RunsView
             Button(
                 onClick = runs::finish,
                 colors = ButtonDefaults.buttonColors(containerColor = RECORD_COLOR, contentColor = Color.White)
-            ) { ButtonLabel(Icons.Rounded.Stop, "Terminer") }
+            ) { ButtonLabel(Icons.Rounded.Stop, finishLabel()) }
         }
     }
 }
@@ -228,7 +228,10 @@ private fun SaveRunCard(track: TrackState, runs: RunsViewModel, onResume: () -> 
     var discarding by remember { mutableStateOf(false) }
     val savable = track.segments.sumOf { it.size } >= 2
     RunCard(Modifier.imePadding()) {
-        Text("Course terminée", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(tr(
+            "Run finished",
+            "Course terminée"
+        ), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text(
             runSummary(track.metres, track.activeBeforeMs),
             style = MaterialTheme.typography.bodyMedium,
@@ -238,29 +241,38 @@ private fun SaveRunCard(track: TrackState, runs: RunsViewModel, onResume: () -> 
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("Nom du parcours") },
+                label = { Text(tr("Route name", "Nom du parcours")) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
             Button(onClick = { runs.save(name) }, modifier = Modifier.fillMaxWidth()) {
-                Text("Enregistrer comme parcours habituel")
+                Text(tr("Save as a usual route", "Enregistrer comme parcours habituel"))
             }
         } else {
             // A run needs two positions at least 5 m apart: standing still, or without GPS, there are not.
-            Note("Aucun déplacement n'a été enregistré : il n'y a rien à garder.", error = true)
+            Note(
+                tr(
+                    "No movement was recorded: there is nothing to keep.",
+                    "Aucun déplacement n'a été enregistré : il n'y a rien à garder."
+                ),
+                error = true
+            )
         }
         Row {
-            TextButton(onClick = onResume) { Text("Reprendre") }
+            TextButton(onClick = onResume) { Text(resumeLabel()) }
             Spacer(Modifier.weight(1f))
             TextButton(onClick = { if (savable) discarding = true else runs.discard() }) {
-                Text("Supprimer", color = MaterialTheme.colorScheme.error)
+                Text(deleteLabel(), color = MaterialTheme.colorScheme.error)
             }
         }
     }
     if (discarding) {
         Confirm(
-            title = "Supprimer cette course ?",
-            text = "Elle n'a pas été gardée : elle ne pourra pas être retrouvée.",
+            title = tr("Delete this run?", "Supprimer cette course ?"),
+            text = tr(
+                "It was not saved: it cannot be recovered.",
+                "Elle n'a pas été gardée : elle ne pourra pas être retrouvée."
+            ),
             onConfirm = {
                 discarding = false
                 runs.discard()
@@ -289,8 +301,9 @@ private fun FollowCard(route: RouteState, viewModel: RouteViewModel, onRecord: (
             ) {
                 Text(
                     when {
-                        route.route == null && route.habit != null -> "Calcul des attentes aux feux…"
-                        route.route == null -> "Calcul du parcours…"
+                        route.route == null && route.habit != null ->
+                            tr("Working out the waits at the lights…", "Calcul des attentes aux feux…")
+                        route.route == null -> planningRoute()
                         else -> route.habit.orEmpty()
                     },
                     modifier = Modifier.weight(1f),
@@ -299,9 +312,12 @@ private fun FollowCard(route: RouteState, viewModel: RouteViewModel, onRecord: (
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (route.habit == null && !arrived) TextButton(onClick = viewModel::choose) { Text("Changer") }
-                if (onRecord != null) TextButton(onClick = onRecord) { Text("Enregistrer") }
-                if (!arrived) TextButton(onClick = viewModel::clear) { Text("Arrêter") }
+                if (route.habit == null && !arrived) TextButton(onClick = viewModel::choose) { Text(tr(
+                    "Change",
+                    "Changer"
+                )) }
+                if (onRecord != null) TextButton(onClick = onRecord) { Text(tr("Record", "Enregistrer")) }
+                if (!arrived) TextButton(onClick = viewModel::clear) { Text(stopLabel()) }
             }
         }
     }
@@ -322,7 +338,10 @@ private fun SavedRunCard(
     var deleting by remember(route.id) { mutableStateOf(false) }
     RunCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Retour") }
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = tr(
+                "Back",
+                "Retour"
+            )) }
             Column(Modifier.weight(1f)) {
                 Text(
                     route.name,
@@ -339,33 +358,33 @@ private fun SavedRunCard(
             }
         }
         Button(onClick = onRun, modifier = Modifier.fillMaxWidth()) {
-            ButtonLabel(Icons.Rounded.PlayArrow, "Courir ce parcours")
+            ButtonLabel(Icons.Rounded.PlayArrow, tr("Run this route", "Courir ce parcours"))
         }
         Row {
-            TextButton(onClick = { renaming = true }) { Text("Renommer") }
+            TextButton(onClick = { renaming = true }) { Text(renameLabel()) }
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = { deleting = true }) { Text("Supprimer", color = MaterialTheme.colorScheme.error) }
+            TextButton(onClick = { deleting = true }) { Text(deleteLabel(), color = MaterialTheme.colorScheme.error) }
         }
     }
     if (renaming) {
         var name by rememberSaveable { mutableStateOf(route.name) }
         AlertDialog(
             onDismissRequest = { renaming = false },
-            title = { Text("Renommer le parcours") },
+            title = { Text(tr("Rename the route", "Renommer le parcours")) },
             text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true) },
             confirmButton = {
                 TextButton(onClick = {
                     onRename(name)
                     renaming = false
-                }, enabled = name.isNotBlank()) { Text("Renommer") }
+                }, enabled = name.isNotBlank()) { Text(renameLabel()) }
             },
-            dismissButton = { TextButton(onClick = { renaming = false }) { Text("Annuler") } }
+            dismissButton = { TextButton(onClick = { renaming = false }) { Text(cancelLabel()) } }
         )
     }
     if (deleting) {
         Confirm(
-            title = "Supprimer « ${route.name} » ?",
-            text = "Ce parcours habituel ne pourra pas être retrouvé.",
+            title = tr("Delete “${route.name}”?", "Supprimer « ${route.name} » ?"),
+            text = tr("This usual route cannot be recovered.", "Ce parcours habituel ne pourra pas être retrouvé."),
             onConfirm = {
                 deleting = false
                 onDelete()
@@ -419,7 +438,11 @@ private fun Confirm(title: String, text: String, onConfirm: () -> Unit, onDismis
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { Text(text) },
-        confirmButton = { TextButton(onClick = onConfirm) { Text("Supprimer") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } }
+        confirmButton = { TextButton(onClick = onConfirm) { Text(deleteLabel()) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(cancelLabel()) } }
     )
 }
+
+private fun resumeLabel() = tr("Resume", "Reprendre")
+
+private fun renameLabel() = tr("Rename", "Renommer")

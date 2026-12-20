@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material.icons.rounded.Traffic
 import androidx.compose.material3.AlertDialog
@@ -26,6 +27,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -71,22 +75,28 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
-            Text("Réglages", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Text(tr("Settings", "Réglages"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             HorizontalDivider(Modifier.padding(top = 16.dp, bottom = 4.dp))
         }
+        item { LanguageChoice(onChoose = viewModel::setLanguage) }
         item {
             ListItem(
-                headlineContent = { Text("Liste des feux") },
-                supportingContent = { Text("Les feux enregistrés et leurs états") },
+                headlineContent = { Text(tr("Light list", "Liste des feux")) },
+                supportingContent = { Text(tr("Recorded lights and their states", "Les feux enregistrés et leurs états")) },
                 leadingContent = { Icon(Icons.Rounded.Traffic, contentDescription = null) },
                 trailingContent = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null) },
                 modifier = Modifier.clickable(onClick = onOpenLights)
             )
-            // Only while it runs: it starts again from the Suivi screen.
+            // Only while it runs: it starts again from the Tracking screen.
             if (sensing) {
                 ListItem(
-                    headlineContent = { Text("Arrêter le suivi") },
-                    supportingContent = { Text("La position n'est plus suivie, même écran éteint") },
+                    headlineContent = { Text(tr("Stop tracking", "Arrêter le suivi")) },
+                    supportingContent = {
+                        Text(tr(
+                            "Your position stops being tracked, even with the screen off",
+                            "La position n'est plus suivie, même écran éteint"
+                        ))
+                    },
                     leadingContent = { Icon(Icons.Rounded.StopCircle, contentDescription = null) },
                     modifier = Modifier.clickable(onClick = onStopSensing)
                 )
@@ -96,33 +106,43 @@ fun SettingsScreen(
         if (viewModel.configured) {
             item {
                 ActionCard(
-                    "Synchroniser les cycles", freshness.downloadLabel(), CloudAction.DOWNLOAD, running,
+                    tr("Sync cycles", "Synchroniser les cycles"), freshness.downloadLabel(), CloudAction.DOWNLOAD, running,
                     viewModel::start, available = freshness.canDownload
                 )
             }
             item {
                 val waiting = pending.count { it.sendable }
                 ActionCard(
-                    "Envoyer ses logs au cloud ($waiting en attente)",
-                    "${lastSyncText(lastSync)}",
+                    tr("Send your logs to the cloud ($waiting pending)", "Envoyer ses logs au cloud ($waiting en attente)"),
+                    lastSyncText(lastSync),
                     CloudAction.SEND, running, viewModel::start
                 )
             }
             item {
                 ActionCard(
-                    "Lancer une nouvelle estimation des cycles",
-                    "Actualiser les cycles prédits avec les nouveaux logs", CloudAction.ESTIMATE, running,
+                    tr("Run a new cycle estimation", "Lancer une nouvelle estimation des cycles"),
+                    tr(
+                        "Update the predicted cycles with the new logs",
+                        "Actualiser les cycles prédits avec les nouveaux logs"
+                    ),
+                    CloudAction.ESTIMATE, running,
                     viewModel::start
                 )
             }
             item {
                 ActionCard(
-                    "Vérifier la dernière version", freshness.checkLabel(), CloudAction.CHECK, running, viewModel::start
+                    tr(
+                        "Check for the latest version",
+                        "Vérifier la dernière version"
+                    ), freshness.checkLabel(), CloudAction.CHECK, running, viewModel::start
                 )
             }
             item {
                 Text(
-                    "L'envoi et la synchronisation se font aussi automatiquement, environ une fois par jour.",
+                    tr(
+                        "Uploads and syncs also happen automatically, about once a day.",
+                        "L'envoi et la synchronisation se font aussi automatiquement, environ une fois par jour."
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -130,8 +150,12 @@ fun SettingsScreen(
         } else {
             item {
                 Text(
-                    "Le cloud n'est pas configuré dans cette version (CLOUD_URL et CLOUD_API_KEY manquent dans " +
-                        "local.properties). Les données restent sur le téléphone.",
+                    tr(
+                        "The cloud is not set up in this build (CLOUD_URL and CLOUD_API_KEY are missing from " +
+                            "local.properties). Data stays on the phone.",
+                        "Le cloud n'est pas configuré dans cette version (CLOUD_URL et CLOUD_API_KEY manquent dans " +
+                            "local.properties). Les données restent sur le téléphone."
+                    ),
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
@@ -139,13 +163,16 @@ fun SettingsScreen(
         item {
             Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    "Données non envoyées (${pending.size})",
+                    tr("Unsent data (${pending.size})", "Données non envoyées (${pending.size})"),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    if (pending.isEmpty()) "Tout a été envoyé."
-                    else "Supprimer une ligne l'efface du téléphone : le cloud ne la recevra jamais.",
+                    if (pending.isEmpty()) tr("Everything has been sent.", "Tout a été envoyé.")
+                    else tr(
+                        "Deleting a row erases it from the phone: the cloud will never receive it.",
+                        "Supprimer une ligne l'efface du téléphone : le cloud ne la recevra jamais."
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -169,22 +196,48 @@ fun SettingsScreen(
     deleting?.let { item ->
         AlertDialog(
             onDismissRequest = { deleting = null },
-            title = { Text("Supprimer cette donnée ?") },
+            title = { Text(tr("Delete this entry?", "Supprimer cette donnée ?")) },
             text = {
                 Text(
-                    if (item.sendable) "Elle n'a pas encore été envoyée. La suppression est définitive."
-                    else "Elle n'est pas rattachée à un carrefour et ne serait jamais envoyée. La suppression est définitive."
+                    if (item.sendable) tr(
+                        "It has not been sent yet. Deleting it is permanent.",
+                        "Elle n'a pas encore été envoyée. La suppression est définitive."
+                    )
+                    else tr(
+                        "It is not linked to a crossing and would never be sent. Deleting it is permanent.",
+                        "Elle n'est pas rattachée à un carrefour et ne serait jamais envoyée. La suppression est définitive."
+                    )
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.delete(item)
                     deleting = null
-                }) { Text("Supprimer") }
+                }) { Text(deleteLabel()) }
             },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Annuler") } }
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text(cancelLabel()) } }
         )
     }
+}
+
+/** English or French, each named in itself. The whole app follows at once. */
+@Composable
+private fun LanguageChoice(onChoose: (Language) -> Unit) {
+    ListItem(
+        headlineContent = { Text(tr("Language", "Langue")) },
+        leadingContent = { Icon(Icons.Rounded.Language, contentDescription = null) },
+        supportingContent = {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Language.entries.forEachIndexed { i, language ->
+                    SegmentedButton(
+                        selected = AppLanguage.current == language,
+                        onClick = { onChoose(language) },
+                        shape = SegmentedButtonDefaults.itemShape(i, Language.entries.size)
+                    ) { Text(language.label) }
+                }
+            }
+        }
+    )
 }
 
 /** The whole card is the button. They all rest while one [running]. */
@@ -226,7 +279,10 @@ private fun ActionCard(
 private fun DeviceId(id: String) {
     Column(Modifier.padding(top = 16.dp)) {
         Text(
-            "Identifiant de l'appareil (à donner pour demander l'effacement de vos données) :",
+            tr(
+                "Device ID (give it when asking for your data to be erased):",
+                "Identifiant de l'appareil (à donner pour demander l'effacement de vos données) :"
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -250,9 +306,9 @@ private fun PendingRow(item: PendingEvent, onDelete: () -> Unit) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     when (item.kind) {
-                        PendingEvent.Kind.TAP_RED -> "Appui rouge"
-                        PendingEvent.Kind.TAP_GREEN -> "Appui vert"
-                        PendingEvent.Kind.CROSSING -> "Traversée déduite"
+                        PendingEvent.Kind.TAP_RED -> tr("Red tap", "Appui rouge")
+                        PendingEvent.Kind.TAP_GREEN -> tr("Green tap", "Appui vert")
+                        PendingEvent.Kind.CROSSING -> tr("Inferred crossing", "Traversée déduite")
                     },
                     fontWeight = FontWeight.SemiBold,
                     color = when (item.kind) {
@@ -264,8 +320,11 @@ private fun PendingRow(item: PendingEvent, onDelete: () -> Unit) {
                 Text(formatDateTime(item.datetime), style = MaterialTheme.typography.bodyMedium)
                 Text(
                     when {
-                        item.crossingId == null -> "Aucun carrefour"
-                        item.crossingId.startsWith("local:") -> "Carrefour hors OpenStreetMap"
+                        item.crossingId == null -> tr("No crossing", "Aucun carrefour")
+                        item.crossingId.startsWith("local:") -> tr(
+                            "Crossing not in OpenStreetMap",
+                            "Carrefour hors OpenStreetMap"
+                        )
                         else -> item.crossingId
                     },
                     style = MaterialTheme.typography.bodySmall,
@@ -273,14 +332,17 @@ private fun PendingRow(item: PendingEvent, onDelete: () -> Unit) {
                 )
                 if (!item.sendable) {
                     Text(
-                        "Non rattaché à un carrefour : ne sera jamais envoyé",
+                        tr(
+                            "Not linked to a crossing: will never be sent",
+                            "Non rattaché à un carrefour : ne sera jamais envoyé"
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )
                 }
             }
             IconButton(onClick = onDelete) {
-                Icon(Icons.Rounded.Delete, contentDescription = "Supprimer")
+                Icon(Icons.Rounded.Delete, contentDescription = deleteLabel())
             }
         }
     }

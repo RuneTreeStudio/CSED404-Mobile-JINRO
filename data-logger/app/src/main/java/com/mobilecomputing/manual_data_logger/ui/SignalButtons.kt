@@ -39,8 +39,8 @@ fun SignalButtons(
     }
 
     Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        SignalButton("FEU VERT", Color(0xFF2E7D32)) { submit(false) }
-        SignalButton("FEU ROUGE", Color(0xFFC62828)) { submit(true) }
+        SignalButton(tr("GREEN", "FEU VERT"), Color(0xFF2E7D32)) { submit(false) }
+        SignalButton(tr("RED", "FEU ROUGE"), Color(0xFFC62828)) { submit(true) }
     }
 }
 

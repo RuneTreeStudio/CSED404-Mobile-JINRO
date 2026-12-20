@@ -46,8 +46,8 @@ fun EntryDial(
     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         AnimatedVisibility(open, enter = fadeIn() + scaleIn(transformOrigin = BOTTOM_END), exit = fadeOut() + scaleOut(transformOrigin = BOTTOM_END)) {
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Choice("Ajouter un feu manquant", Icons.Rounded.AddLocationAlt, onAddLight)
-                Choice("Noter un feu rouge ou vert", Icons.Rounded.Dialpad, onRecord)
+                Choice(addMissingLight(), Icons.Rounded.AddLocationAlt, onAddLight)
+                Choice(tr("Log a red or green light", "Noter un feu rouge ou vert"), Icons.Rounded.Dialpad, onRecord)
             }
         }
         val turn = animateFloatAsState(if (open) 45f else 0f, label = "plus")
@@ -59,7 +59,7 @@ fun EntryDial(
             ) {
                 Icon(
                     Icons.Rounded.Add,
-                    contentDescription = if (open) "Fermer" else "Saisir un feu",
+                    contentDescription = if (open) tr("Close", "Fermer") else logALight(),
                     modifier = Modifier.graphicsLayer { rotationZ = turn.value }
                 )
             }

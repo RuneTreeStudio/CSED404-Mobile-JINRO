@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
 import com.mobilecomputing.manual_data_logger.data.cloud.CloudSyncWorker
 import com.mobilecomputing.manual_data_logger.data.cloud.CycleDownload
+import com.mobilecomputing.manual_data_logger.ui.LanguagePrefs
 import com.mobilecomputing.manual_data_logger.ui.MainContainerScreen
 import com.mobilecomputing.manual_data_logger.ui.theme.ManualDataLoggerTheme
 import kotlinx.coroutines.launch
@@ -24,6 +25,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        LanguagePrefs.load(applicationContext) // before the first frame, so it is drawn in the chosen language
         enableEdgeToEdge()
         CloudSyncWorker.schedule(applicationContext) // sync the local logs to the database daily
         setContent {
