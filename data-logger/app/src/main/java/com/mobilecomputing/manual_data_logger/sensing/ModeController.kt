@@ -44,15 +44,18 @@ class ModeController {
         return Mode.Idle
     }
 
-    /** The nearest crossing ahead that the user would walk along, not just past. */
+    /**
+     * The nearest crossing ahead, whichever way it runs: at a junction the user may turn to cross the road beside
+     * them. When only crossings along the walk were taken, the map fell back to the nearest crossing for half of a
+     * real walk, often one behind the user.
+     */
     private fun predict(fix: Fix, heading: Heading, signalled: List<Crossing>): Mode.Predicting? {
         val speed = smoothedSpeed ?: return null
         return signalled.asSequence()
             .flatMap { it.directedFrom(fix.latitude, fix.longitude) }
             .filter {
                 it.near.length <= SensingConfig.PREDICTION_RANGE_M &&
-                    angleBetween(it.near.bearing, heading.degrees) <= SensingConfig.PREDICTION_CONE_DEG &&
-                    angleBetween(it.axis.bearing, heading.degrees) <= SensingConfig.PREDICTION_CONE_DEG
+                    angleBetween(it.near.bearing, heading.degrees) <= SensingConfig.PREDICTION_CONE_DEG
             }
             .minByOrNull { it.near.length }
             ?.let {

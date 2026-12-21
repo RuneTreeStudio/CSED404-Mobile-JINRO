@@ -227,6 +227,21 @@ class SensingEngineTest {
     }
 
     @Test
+    fun modes_lookAheadToTheNearestCrossingWhicheverWayItRuns() {
+        // Behind, then a junction ahead: first the road beside the walk, then the side street straight on.
+        val behind = crossing("behind", Vec(0.0, -40.0), Vec(0.0, -25.0))
+        val beside = crossing("beside", Vec(-2.0, 50.0), Vec(-18.0, 50.0))
+        val straightOn = crossing("straightOn", Vec(0.0, 90.0), Vec(0.0, 105.0))
+        val walker = Walker(listOf(behind, beside, straightOn), Vec(0.0, -20.0), 1, noiseMetres = 0.5)
+        walker.walkTo(Vec(0.0, 0.0))
+        assertEquals("behind", walker.engine.state.nearest?.crossing?.id)
+        assertEquals("beside", (walker.engine.state.mode as Mode.Predicting).crossing.id)
+
+        walker.walkTo(Vec(0.0, 55.0)) // past it, and not turning to cross it
+        assertEquals("straightOn", (walker.engine.state.mode as? Mode.Predicting)?.crossing?.id)
+    }
+
+    @Test
     fun crossingAlreadyWalked_isNotPredicted() {
         val walker = Walker(listOf(north), Vec(0.0, 20.0), 1)
         walker.walkTo(Vec(0.0, 120.0))
