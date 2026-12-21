@@ -57,4 +57,48 @@ class RunTextTest {
             assertEquals("850 m · aucun feu · 20 déc.", savedRunDetail(850.0, 0, morning, seoul))
         }
     }
+
+    @Test
+    fun aRun_isNamedAfterItsRoute_andSaysWhenItWasRun() {
+        assertEquals("Evening loop", runName("Evening loop"))
+        assertEquals("Planned route", runName(null))
+        assertEquals("Parcours planifié", inFrench { runName(null) })
+        assertEquals("4.2 km · 25:00 · 20 Dec 07:30", runDetail(4_200.0, 1_500_000, morning, seoul))
+        assertEquals("4,2 km · 25:00 · 20 déc. 07:30", inFrench { runDetail(4_200.0, 1_500_000, morning, seoul) })
+    }
+
+    @Test
+    fun theStopsOfARun_areCounted() {
+        assertEquals("Past runs (3)", pastRunsLabel(3))
+        assertEquals("Courses passées (3)", inFrench { pastRunsLabel(3) })
+        assertEquals("At lights · 1 stop", atLightsDetail(1))
+        assertEquals("At lights · 3 stops", atLightsDetail(3))
+        assertEquals("Aux feux · 0 arrêt", inFrench { atLightsDetail(0) })
+        assertEquals("Aux feux · 2 arrêts", inFrench { atLightsDetail(2) })
+    }
+
+    @Test
+    fun theOtherWaitsOfARun_areOnlySaidWhenThereAreSome() {
+        assertNull(otherWaitsText(0, 400))
+        assertEquals("Waiting to leave 0:40", otherWaitsText(40_000, 0))
+        assertEquals("Waiting to leave 0:40 · Other stops 0:20", otherWaitsText(40_000, 20_000))
+        assertEquals("Attente du départ 0:40 · Autres arrêts 0:20", inFrench { otherWaitsText(40_000, 20_000) })
+    }
+
+    @Test
+    fun thePaceChart_isLabelled() {
+        assertEquals("0", minuteTick(0))
+        assertEquals("5 min", minuteTick(5))
+        assertEquals("5:00 /km", paceTick(300))
+        assertEquals("Stopped", stoppedLabel())
+        assertEquals("Arrêt", inFrench { stoppedLabel() })
+        assertEquals(
+            "Pace over time. At lights 1:45, 3 stops. Waiting to leave 0:40",
+            paceDescription(105_000, 3, 40_000, 0)
+        )
+        assertEquals(
+            "Allure au fil du temps. Aux feux 0:00, 0 arrêt",
+            inFrench { paceDescription(0, 0, 0, 0) }
+        )
+    }
 }

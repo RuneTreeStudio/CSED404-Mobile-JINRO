@@ -322,6 +322,7 @@ classDiagram
 | [`RouteFollower.kt`](../data-logger/app/src/main/java/com/mobilecomputing/manual_data_logger/routing/RouteFollower.kt) | During the run: how far along the route, the waits expected from now on, and whether the runner left it |
 | [`TrackRecorder.kt`](../data-logger/app/src/main/java/com/mobilecomputing/manual_data_logger/routing/TrackRecorder.kt) | Recording a run: the positions kept, its distance and time, without the pauses |
 | [`TrackLights.kt`](../data-logger/app/src/main/java/com/mobilecomputing/manual_data_logger/routing/TrackLights.kt) | The lights a recorded run went across, to follow it again as a route |
+| [`RunTrace.kt`](../data-logger/app/src/main/java/com/mobilecomputing/manual_data_logger/routing/RunTrace.kt), [`RunPace.kt`](../data-logger/app/src/main/java/com/mobilecomputing/manual_data_logger/routing/RunPace.kt) | Every run in time, and its pace and stops, for the chart of its panel |
 | [`RouteViewModel.kt`](../data-logger/app/src/main/java/com/mobilecomputing/manual_data_logger/ui/RouteViewModel.kt) | What the user chose on the screen, in `ui/` |
 | [`RouteSimulation.kt`](../data-logger/app/src/test/java/com/mobilecomputing/manual_data_logger/routing/RouteSimulation.kt), [`SimulatedLights.kt`](../data-logger/app/src/test/java/com/mobilecomputing/manual_data_logger/routing/SimulatedLights.kt) | Tests, not in the app |
 
@@ -350,6 +351,13 @@ listed under **Mes parcours**.
 - **Running it again.** The recorded line becomes a route with these lights, and `RouteFollower` follows it as any other:
   the same countdown to the best moment to leave, the same waits expected from the real pace. It is never planned again:
   off it, the runner is told so and gets back to it.
+- **Its pace.** Every run is kept with every position and its time (`RunRecord`): a recording as it is saved, and a
+  route followed, kept or just planned, without asking, from the countdown to its end (if over 100 m). GPS gives a
+  position every second while a route is followed too, screen off included. **View pace**, at the end of a run, and the
+  **Courses** of *Mes parcours* show the pace over time, faster higher up, with every stop on a floor under it: at a
+  light (within 30 m of a crossing with one), waiting to leave as the app advised, or elsewhere. The speed is the one
+  GPS measured, a median over 2 s on either side; a stop is under 1 m/s for 3 s or more. This is the chart that should
+  show what planning and the moment to leave spare the runner: the same route run with and without the app.
 
 **Why `LightWaits` matters.** The planner does not know where the waits come from. The simulation answers with made-up lights, the app
 answers with the estimated cycles, and the planner is the very same code in both. Nothing in `routing/` depends on the
@@ -493,7 +501,10 @@ Every figure is then in `app/build/reports/route-simulation.md`.
 **Habit routes**
 - The lights of a recorded run are found from GPS: between tall buildings, a crossing used may be missed.
 - Off a habit route, the runner is only found again within 150 m of where they left it.
-- A recording lives in memory until it is kept: if Android stops the app during the run, it is lost.
+- A recording lives in memory until it is kept: if Android stops the app during the run, it is lost. So does a route
+  followed, until its end.
+- A stop is only said to be at a light from where it was: waiting at the corner of a junction, by a light of another
+  arm, counts as at a light.
 
 **Next**
 - **Loops proposed by the app**, for a given distance. Today the runner chooses the points. With a single one, the way back is often the same street.

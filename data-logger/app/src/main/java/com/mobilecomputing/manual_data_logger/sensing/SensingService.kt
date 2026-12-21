@@ -159,8 +159,9 @@ class SensingService : Service(), SensorEventListener {
     private fun collectLocation() {
         val locationService = LocationService(this)
         scope.launch {
-            // A run is drawn from its positions: far from crossings, the tiers would cut its corners, screen off too.
-            combine(tier, SensingSession.watched, recordingTrack()) { tier, watched, recording ->
+            // A run is drawn from its positions, and its pace read from them: far from crossings, the tiers would cut its
+            // corners and miss its stops, screen off too. So for a route followed as well.
+            combine(tier, SensingSession.watched, SensingSession.fastGps) { tier, watched, recording ->
                 if (watched || recording) SensingConfig.WATCHED_INTERVAL_MS else tier.intervalMs
             }.distinctUntilChanged().flatMapLatest {
                 locationService.locationUpdates(it)
@@ -171,6 +172,7 @@ class SensingService : Service(), SensorEventListener {
         }
     }
 
+    /** The notification says so while a run is recorded, but not while a route is followed. */
     private fun recordingTrack() = SensingSession.track.map { it?.recording == true }.distinctUntilChanged()
 
     private fun onLocation(location: Location) {

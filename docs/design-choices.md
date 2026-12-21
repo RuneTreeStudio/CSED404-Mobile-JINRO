@@ -129,6 +129,16 @@ The screen while a route is followed, after a mock-up by the user of a navigatio
 | **The waits shown are taken again every 5 s**, or at once when a light is passed or the route changes; at the light the runner is reaching, every second | At each position | A few metres of GPS moved them by seconds, and a wait can flip between nothing and a whole red when the arrival falls near the end of a green | What is shown can be 5 s old |
 | **Pause and Resume, then Stop**; Resume times the rest of the route again, with a countdown to the best moment to leave | Record and Change on the card | A stop for a drink makes every wait foreseen wrong. Recording and changing the route were not needed during a run | Leaving during the countdown plans again, as at the start |
 
+The pace of each run, to show what the app spares the runner:
+
+| Choice | Instead of | Why | Limit |
+| --- | --- | --- | --- |
+| **Keep every run with its positions in time**, a route followed without asking | Asking to save it, as a recording | Nothing changes in how one runs; the comparison needs every run | Runs under 100 m are dropped. The database had to change (version 6) |
+| **GPS every second while a route is followed**, screen off too, as while recording | The rates of the session | At 10 s or 30 s far from lights, a stop of half a minute could be missed | More battery while following |
+| **The pace over time, faster higher up, every stop on a floor under it** | The speed, which falls to 0 by itself | Runners read paces; at a stop the pace has no value, so it drops to the floor and shows as a drop | Paces beyond the usual 90 % are drawn at the edge of the scale |
+| **The countdown to leave in a band of its own**, counted apart from the stops at lights | Starting the chart at the departure | The app's bet is to wait at the start rather than at the lights: both must show, and the whole time | |
+| **A stop at a light is one within 30 m of a crossing with a light**, found again each time the run is shown | Stops the follower saw at the lights of the route | Works for a recorded run too, and for lights added later | A stop at the corner of a junction counts as at a light |
+
 The map of the *Suivi* tab can also turn, so that what is ahead is at the top:
 
 | Choice | Instead of | Why | Limit |

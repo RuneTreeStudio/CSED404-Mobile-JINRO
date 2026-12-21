@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.mobilecomputing.manual_data_logger.data.cloud.CycleDownload
 import com.mobilecomputing.manual_data_logger.data.db.AppDatabase
 import com.mobilecomputing.manual_data_logger.data.db.Crossing
+import com.mobilecomputing.manual_data_logger.data.db.RunKind
+import com.mobilecomputing.manual_data_logger.data.db.RunRecord
 import com.mobilecomputing.manual_data_logger.data.db.RunRoute
 import com.mobilecomputing.manual_data_logger.data.location.GpsClock
 import com.mobilecomputing.manual_data_logger.routing.Ahead
@@ -24,7 +26,9 @@ import com.mobilecomputing.manual_data_logger.routing.RoutingConfig
 import com.mobilecomputing.manual_data_logger.routing.RunPlan
 import com.mobilecomputing.manual_data_logger.routing.RunPlanner
 import com.mobilecomputing.manual_data_logger.routing.RunRequest
+import com.mobilecomputing.manual_data_logger.routing.RunTrace
 import com.mobilecomputing.manual_data_logger.routing.SteadyAhead
+import com.mobilecomputing.manual_data_logger.routing.TraceCodec
 import com.mobilecomputing.manual_data_logger.routing.rest
 import com.mobilecomputing.manual_data_logger.routing.StartupMeter
 import com.mobilecomputing.manual_data_logger.routing.WithStartup
@@ -34,6 +38,7 @@ import com.mobilecomputing.manual_data_logger.routing.lightsAlong
 import com.mobilecomputing.manual_data_logger.routing.timed
 import com.mobilecomputing.manual_data_logger.sensing.Fix
 import com.mobilecomputing.manual_data_logger.sensing.SensingSession
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -62,8 +67,10 @@ import kotlin.math.abs
  * @property replanned true for a moment after the runner left the route or changed pace, and got another one
  * @property problem why there is no route
  * @property habit the name of the saved route being run again, which is followed as it is, never planned again
+ * @property habitId the id of that route
  * @property paused true while the runner stopped following, for a drink say: nothing is followed or planned meanwhile
  * @property doneMetres run on the routes followed before [route], since the start: each new plan starts where the runner is
+ * @property runId the run kept once the route is finished, to show its pace; null if it was too short to keep
  */
 data class RouteState(
     val choosing: Boolean = false,
@@ -81,8 +88,10 @@ data class RouteState(
     val busy: Boolean = false,
     val problem: RouteProblem? = null,
     val habit: String? = null,
+    val habitId: Long? = null,
     val paused: Boolean = false,
-    val doneMetres: Double = 0.0
+    val doneMetres: Double = 0.0,
+    val runId: Long? = null
 ) {
     val speed: Double get() = 1000.0 / secondsPerKm
 }
@@ -105,7 +114,12 @@ class RouteProgress(
     val arrivalMs: Long = 0
 )
 
-/** The route that the user is choosing, or following. Everything is worked out on the phone. */
+/**
+ * The route that the user is choosing, or following. Everything is worked out on the phone.
+ *
+ * A route followed is recorded too, from the countdown to the best moment to leave until its end, and kept as a run
+ * for its pace: see [SensingSession.startRouteRun].
+ */
 class RouteViewModel(application: Application) : AndroidViewModel(application) {
     private val _state = MutableStateFlow(RouteState())
     val state: StateFlow<RouteState> = _state.asStateFlow()
@@ -124,6 +138,10 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
     private var plannedAtMs = 0L
     private val steady = SteadyAhead()
     private var departFrom = 0.0 // metres along the route where the runner sets off: its start, or where they resumed
+    private val runs = AppDatabase.getDatabase(application).runRecordDao()
+    private var recordingRun = false
+    private var runStartedAt = 0L // by GpsClock
+    private var runNumber = 0 // so that a run kept late does not land on the next one
 
     init {
         viewModelScope.launch {
@@ -169,7 +187,7 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
         val line = LineCodec.decode(saved.line)
         if (line.size < 2) return
         pace = PaceMeter()
-        _state.update { it.copy(running = true, busy = true, habit = saved.name) }
+        _state.update { it.copy(running = true, busy = true, habit = saved.name, habitId = saved.id) }
         planning = viewModelScope.launch {
             val crossings = AppDatabase.getDatabase(getApplication()).crossingDao().getAllFlow().first()
             loadWaits()
@@ -184,8 +202,9 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Forgets the route, but not the pace. */
+    /** Forgets the route, but not the pace. A run under way is kept as it is. */
     fun clear() {
+        finishRun(arrived = false)?.let { viewModelScope.launch { runs.insert(it) } }
         planning?.cancel()
         follower = null
         home = null
@@ -198,6 +217,7 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
         val state = _state.value
         if (!state.running || state.busy || state.paused || state.progress?.hasArrived == true) return
         _state.update { it.copy(paused = true) }
+        SensingSession.pauseRouteRun()
     }
 
     /**
@@ -208,6 +228,7 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
         val state = _state.value
         if (!state.paused) return
         _state.update { it.copy(paused = false) }
+        SensingSession.resumeRouteRun()
         steady.reset()
         val follower = follower ?: return
         val fix = SensingSession.state.value.fix ?: return // followed on from the next position, without a countdown
@@ -222,6 +243,7 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
         val (departureMs, _) = Departure.best(GpsClock.nowMs(), { follower.rest(it, speed, waits) }, { it })!!
         departFrom = follower.metres
         _state.update { it.copy(departed = false, departureMs = departureMs) }
+        SensingSession.waitToLeave()
         follow(fix)
     }
 
@@ -296,6 +318,7 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(choosing = true, route = null, busy = false, problem = problem) }
 
     private fun startFollowing(route: Route, reached: List<Double>) {
+        if (!recordingRun) startRun()
         follower = RouteFollower(route)
         this.reached = reached
         departFrom = 0.0
@@ -320,6 +343,7 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
         val fromMs = if (current.departed || leaving) nowMs else maxOf(nowMs, current.departureMs)
         val live = follower.ahead(fromMs, measured ?: current.plannedSpeed ?: current.speed, waits)
         val shown = steady.update(nowMs, fromMs, follower.route, follower.metres, live)
+        if (leaving) SensingSession.setOff()
         _state.update {
             it.copy(
                 passed = (it.passed + justReached).coerceAtMost(it.points.size),
@@ -334,6 +358,7 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
                 )
             )
         }
+        if (follower.hasArrived && current.progress?.hasArrived != true) keepFinishedRun()
         // A saved run is followed as it is: off it, the runner gets back to it, and the waits ahead follow their pace.
         if (_state.value.busy || _state.value.habit != null) return
         val planned = _state.value.plannedSpeed
@@ -368,6 +393,7 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
             if (plan !is RunPlan.Found) return@plan // tried again at the next position
             show(plan, departureMs)
             _state.update { it.copy(doneMetres = it.doneMetres + done, departed = it.departed && !restart) }
+            if (restart) SensingSession.waitToLeave()
             startFollowing(plan.route, plan.reached)
             if (restart) return@plan
             notice?.cancel()
@@ -377,6 +403,54 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update { it.copy(replanned = false) }
             }
         }
+    }
+
+    /** From the countdown to the best moment to leave, which starts at once. */
+    private fun startRun() {
+        recordingRun = true
+        runNumber++
+        runStartedAt = GpsClock.nowMs()
+        SensingSession.startRouteRun()
+        SensingSession.waitToLeave()
+    }
+
+    /** At the end of the route: the run is kept, and its pace can be shown at once. */
+    private fun keepFinishedRun() {
+        val record = finishRun(arrived = true) ?: return
+        val number = runNumber
+        viewModelScope.launch {
+            val id = runs.insert(record)
+            if (number == runNumber) _state.update { it.copy(runId = id) }
+        }
+    }
+
+    /** The run under way as it is to be kept, or null if there is none, or it is too short to say anything. */
+    private fun finishRun(arrived: Boolean): RunRecord? {
+        if (!recordingRun) return null
+        recordingRun = false
+        val trace = SensingSession.finishRouteRun() ?: return null
+        if (trace.metres < RoutingConfig.MIN_RUN_M) return null
+        val state = _state.value
+        return runRecord(trace, state.habitId, state.habit, arrived)
+    }
+
+    private fun runRecord(trace: RunTrace, habitId: Long?, habit: String?, arrived: Boolean) = RunRecord(
+        kind = if (habit != null) RunKind.SAVED else RunKind.PLANNED,
+        routeId = habitId,
+        routeName = habit,
+        startedAt = runStartedAt,
+        metres = trace.metres,
+        durationMs = trace.durationMs,
+        arrived = arrived,
+        trace = TraceCodec.encode(trace.samples),
+        cuts = TraceCodec.encodeCuts(trace.cuts),
+        startWaits = TraceCodec.encodeSpans(trace.startWaits)
+    )
+
+    /** The activity is gone for good, and the route with it: the run is kept all the same. */
+    override fun onCleared() {
+        val record = finishRun(arrived = false) ?: return
+        CoroutineScope(Dispatchers.IO).launch { runs.insert(record) }
     }
 
     private val Fix.place get() = GeoPoint(latitude, longitude)

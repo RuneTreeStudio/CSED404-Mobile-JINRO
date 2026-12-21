@@ -7,8 +7,11 @@ import androidx.room.RoomDatabase
 import androidx.room.withTransaction
 
 @Database(
-    entities = [TrafficLightPoint::class, Crossing::class, InferredGreen::class, TrafficLight::class, RunRoute::class],
-    version = 5,
+    entities = [
+        TrafficLightPoint::class, Crossing::class, InferredGreen::class, TrafficLight::class, RunRoute::class,
+        RunRecord::class
+    ],
+    version = 6,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -18,6 +21,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun crossingDao(): CrossingDao
 
     abstract fun runRouteDao(): RunRouteDao
+
+    abstract fun runRecordDao(): RunRecordDao
 
     /** Saves or updates an observation. Returns the number of its light, if it has one. */
     /** Returns its id, and the number of its light if it has a crossing. */
@@ -34,6 +39,14 @@ abstract class AppDatabase : RoomDatabase() {
         withTransaction {
             trafficLightDao().insertInferredGreen(green)
             lightNumber(green.crossingId)
+        }
+    }
+
+    /** Keeps a recorded run as a route, and the run itself, for its pace. */
+    suspend fun saveRecordedRun(route: RunRoute, record: RunRecord) {
+        withTransaction {
+            val id = runRouteDao().insert(route)
+            runRecordDao().insert(record.copy(routeId = id))
         }
     }
 

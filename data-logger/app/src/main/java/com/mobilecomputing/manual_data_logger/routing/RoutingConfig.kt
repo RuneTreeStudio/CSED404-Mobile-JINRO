@@ -64,6 +64,11 @@ object RoutingConfig {
     // Recording a run, see TrackRecorder.
     const val TRACK_MIN_STEP_M = 5.0 // closer to the last position kept, GPS is drifting around a runner who waits
     const val TRACK_MAX_JUMPS = 3 // positions too far to have been run to, before they are believed
+    const val MIN_RUN_M = 100.0 // a route followed for less is not kept as a run: its pace would mean nothing
+
+    // The pace of a run, see RunPace.
+    const val PACE_GAP_MS = 10_000L // longer without a position, the line is broken: nothing is known in between
+    const val PACE_SMOOTH_MS = 2_000L // the speed is the median over this much on either side
 
     // The lights a recorded run went across, see lightsAlong.
     const val TRACK_LIGHT_ALONG_M = 12.0 // further from the crossing along the road, the run did not use it

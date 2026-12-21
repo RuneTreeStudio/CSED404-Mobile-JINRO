@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
+import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -130,10 +131,12 @@ private fun RouteState.bannerIcon(nowMs: Long): ImageVector {
 
 /**
  * Under the map while a route is followed: when the run should end and how far it is, the lights on the way with the
- * wait foreseen at each, and how to pause or stop.
+ * wait foreseen at each, and how to pause or stop. At the end, the pace of the run can be shown.
+ *
+ * @param onViewPace with the run kept, once the route is finished
  */
 @Composable
-fun FollowPanel(route: RouteState, viewModel: RouteViewModel) {
+fun FollowPanel(route: RouteState, viewModel: RouteViewModel, onViewPace: (Long) -> Unit) {
     val arrived = route.progress?.hasArrived == true
     val planned = route.route
     FloatingPanel {
@@ -164,6 +167,11 @@ fun FollowPanel(route: RouteState, viewModel: RouteViewModel) {
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (arrived) {
+                    route.runId?.let { id ->
+                        OutlinedButton(onClick = { onViewPace(id) }) {
+                            ButtonLabel(Icons.AutoMirrored.Rounded.ShowChart, viewPaceLabel())
+                        }
+                    }
                     Spacer(Modifier.weight(1f))
                     Button(onClick = viewModel::clear) { ButtonLabel(Icons.Rounded.Flag, finishLabel()) }
                 } else {

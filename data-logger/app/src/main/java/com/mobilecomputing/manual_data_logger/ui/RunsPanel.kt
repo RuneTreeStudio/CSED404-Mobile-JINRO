@@ -37,6 +37,9 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,10 +56,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.mobilecomputing.manual_data_logger.data.db.RunKind
 import com.mobilecomputing.manual_data_logger.data.db.RunRoute
+import com.mobilecomputing.manual_data_logger.data.db.RunSummary
 import com.mobilecomputing.manual_data_logger.routing.TrackState
 import com.mobilecomputing.manual_data_logger.sensing.SensingState
 import kotlinx.coroutines.delay
@@ -72,6 +78,8 @@ private val RECORD_COLOR = Color(0xFFD84315) // the track's orange, dark enough 
  * @param listOpen whether the list of saved routes is shown, in place of the buttons; back from [selected] goes to it
  * @param listMaxHeight how high the list of saved routes may grow, so the map keeps most of the screen
  * @param onRecord called as a run starts being recorded, once the session is started
+ * @param openRunId the run whose pace is shown, with [openRun] once it is read
+ * @param runsOf the saved route whose runs are listed, from its card; back goes to that card
  */
 @Composable
 fun RunsPanel(
@@ -85,11 +93,22 @@ fun RunsPanel(
     listOpen: Boolean,
     onListOpen: (Boolean) -> Unit,
     listMaxHeight: Dp,
-    onRecord: () -> Unit
+    onRecord: () -> Unit,
+    openRunId: Long?,
+    openRun: OpenRun?,
+    onOpenRun: (Long?) -> Unit,
+    runsOf: Long?,
+    onRunsOf: (Long?) -> Unit
 ) {
     val track by runs.track.collectAsState()
     val route by routeViewModel.state.collectAsState()
     val saved by runs.saved.collectAsState()
+    val done by runs.runs.collectAsState()
+    val crossings by viewModel.crossings.collectAsState()
+    val lights = remember(crossings) { crossings.lightLines() }
+    var showRuns by rememberSaveable { mutableStateOf(false) } // in the list: the runs rather than the routes
+    var paceOpen by rememberSaveable { mutableStateOf(false) } // the pace of the run finished and not saved yet
+    LaunchedEffect(track?.finished) { if (track?.finished != true) paceOpen = false }
     val start = rememberSessionStarter(viewModel, state.running)
     val record = {
         start {
@@ -98,19 +117,64 @@ fun RunsPanel(
         }
     }
     val shown = track
+    val names = saved.associate { it.id to it.name } // a run shows the name its route has now
     when {
-        shown != null && shown.finished -> SaveRunCard(shown, runs, onResume = { start(runs::reopen) })
+        shown != null && shown.finished && paceOpen -> {
+            val trace = remember(shown) { runs.recordedTrace() }
+            if (trace == null) paceOpen = false
+            else PacePanel(
+                title = runFinishedTitle(),
+                subtitle = runDetail(shown.metres, shown.activeBeforeMs, runs.startedAt),
+                trace = trace,
+                lights = lights,
+                lineColor = TRACK_COLOR,
+                onBack = { paceOpen = false }
+            )
+        }
+        shown != null && shown.finished -> SaveRunCard(
+            shown, runs,
+            onResume = { start(runs::reopen) },
+            onViewPace = { paceOpen = true }
+        )
         shown != null -> RecordingCard(shown, state, runs)
         route.choosing -> RoutePanel(route, routeViewModel, onSave = runs::savePlanned)
-        route.running || route.busy -> FollowPanel(route, routeViewModel)
+        route.running || route.busy -> FollowPanel(route, routeViewModel, onViewPace = { id ->
+            routeViewModel.clear()
+            onOpenRun(id)
+        })
+        openRunId != null -> if (openRun != null) {
+            val record = openRun.record
+            PacePanel(
+                title = runName(record.routeId?.let(names::get) ?: record.routeName),
+                subtitle = runDetail(record.metres, record.durationMs, record.startedAt),
+                trace = openRun.trace,
+                lights = lights,
+                lineColor = if (record.kind == RunKind.RECORDED) TRACK_COLOR else ROUTE_COLOR,
+                onBack = { onOpenRun(null) },
+                onDelete = {
+                    runs.deleteRun(record.id)
+                    onOpenRun(null)
+                }
+            )
+        }
+        runsOf != null -> RunsList(
+            title = names[runsOf]?.let { "${runsTitle()} · $it" } ?: runsTitle(),
+            runs = done.filter { it.routeId == runsOf },
+            names = names,
+            listMaxHeight = listMaxHeight,
+            onOpen = onOpenRun,
+            onBack = { onRunsOf(null) }
+        )
         selected != null -> SavedRunCard(
             selected,
             selectedLights,
+            pastRuns = done.count { it.routeId == selected.id },
             onRun = {
                 start { routeViewModel.runSaved(selected) }
                 onSelect(null)
                 onListOpen(false) // once the run is over, the buttons
             },
+            onPastRuns = { onRunsOf(selected.id) },
             onRename = { runs.rename(selected, it) },
             onDelete = {
                 runs.delete(selected)
@@ -118,7 +182,21 @@ fun RunsPanel(
             },
             onBack = { onSelect(null) }
         )
-        listOpen -> SavedRoutesList(saved, listMaxHeight, onSelect = onSelect, onBack = { onListOpen(false) })
+        listOpen && showRuns -> RunsList(
+            title = myRoutesTitle(),
+            runs = done,
+            names = names,
+            listMaxHeight = listMaxHeight,
+            onOpen = onOpenRun,
+            onBack = { onListOpen(false) },
+            switch = { ListSwitch(showRuns = true, onShowRuns = { showRuns = it }) }
+        )
+        listOpen -> SavedRoutesList(
+            saved, listMaxHeight,
+            onSelect = onSelect,
+            onBack = { onListOpen(false) },
+            switch = { ListSwitch(showRuns = false, onShowRuns = { showRuns = it }) }
+        )
         else -> RunsHome(
             onRecord = record,
             onPlan = { start(routeViewModel::choose) },
@@ -176,20 +254,14 @@ private fun SavedRoutesList(
     saved: List<RunRoute>,
     listMaxHeight: Dp,
     onSelect: (RunRoute) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    switch: @Composable () -> Unit
 ) {
     BackHandler(onBack = onBack)
     FloatingPanel {
         Column(Modifier.padding(bottom = 4.dp)) {
-            Row(
-                modifier = Modifier.padding(start = 4.dp, end = 16.dp, top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = backLabel())
-                }
-                Text(myRoutesTitle(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            }
+            ListHeader(myRoutesTitle(), onBack)
+            switch()
             if (saved.isEmpty()) {
                 Text(
                     tr(
@@ -219,6 +291,111 @@ private fun SavedRoutesList(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Every run done, newest first: recorded, or following a route. Touching one shows its pace, and its way on the map.
+ *
+ * @param names the routes kept, by id: a run shows the name its route has now
+ * @param switch between the routes and the runs, when this is the list of My routes
+ */
+@Composable
+private fun RunsList(
+    title: String,
+    runs: List<RunSummary>,
+    names: Map<Long, String>,
+    listMaxHeight: Dp,
+    onOpen: (Long) -> Unit,
+    onBack: () -> Unit,
+    switch: (@Composable () -> Unit)? = null
+) {
+    BackHandler(onBack = onBack)
+    FloatingPanel {
+        Column(Modifier.padding(bottom = 4.dp)) {
+            ListHeader(title, onBack)
+            switch?.invoke()
+            if (runs.isEmpty()) {
+                Text(
+                    tr(
+                        "No runs yet. Each run recorded or followed here will be listed, with its pace.",
+                        "Aucune course pour l'instant. Chaque course enregistrée ou suivie ici sera listée, avec son allure."
+                    ),
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                LazyColumn(Modifier.heightIn(max = listMaxHeight)) {
+                    items(runs, key = { it.id }) { run ->
+                        ListItem(
+                            leadingContent = {
+                                Icon(
+                                    when (run.kind) {
+                                        RunKind.RECORDED -> Icons.Rounded.FiberManualRecord
+                                        RunKind.SAVED -> Icons.Rounded.Bookmarks
+                                        RunKind.PLANNED -> Icons.Rounded.TurnRight
+                                    },
+                                    contentDescription = when (run.kind) {
+                                        RunKind.RECORDED -> tr("Recorded", "Enregistrée")
+                                        RunKind.SAVED -> tr("Saved route", "Parcours gardé")
+                                        RunKind.PLANNED -> tr("Planned", "Planifiée")
+                                    }
+                                )
+                            },
+                            headlineContent = {
+                                Text(
+                                    runName(run.routeId?.let(names::get) ?: run.routeName),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            supportingContent = { Text(runDetail(run.metres, run.durationMs, run.startedAt)) },
+                            modifier = Modifier.clickable { onOpen(run.id) },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ListHeader(title: String, onBack: () -> Unit) {
+    Row(
+        modifier = Modifier.padding(start = 4.dp, end = 16.dp, top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = onBack) {
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = backLabel())
+        }
+        Text(
+            title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/** The routes kept to run again, or the runs done. */
+@Composable
+private fun ListSwitch(showRuns: Boolean, onShowRuns: (Boolean) -> Unit) {
+    SingleChoiceSegmentedButtonRow(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+    ) {
+        val labels = listOf(tr("Routes", "Parcours"), runsTitle())
+        labels.forEachIndexed { i, label ->
+            SegmentedButton(
+                selected = showRuns == (i == 1),
+                onClick = { onShowRuns(i == 1) },
+                shape = SegmentedButtonDefaults.itemShape(index = i, count = labels.size)
+            ) { Text(label) }
         }
     }
 }
@@ -262,15 +439,12 @@ private fun RecordingCard(track: TrackState, state: SensingState, runs: RunsView
 
 /** A finished run: kept as a habit route, or not. Until then it is not lost, even if the session stops. */
 @Composable
-private fun SaveRunCard(track: TrackState, runs: RunsViewModel, onResume: () -> Unit) {
+private fun SaveRunCard(track: TrackState, runs: RunsViewModel, onResume: () -> Unit, onViewPace: () -> Unit) {
     var name by rememberSaveable { mutableStateOf(defaultRunName(runs.startedAt)) }
     var discarding by remember { mutableStateOf(false) }
     val savable = track.segments.sumOf { it.size } >= 2
     RunCard(Modifier.imePadding()) {
-        Text(tr(
-            "Run finished",
-            "Course terminée"
-        ), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(runFinishedTitle(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text(
             runSummary(track.metres, track.activeBeforeMs),
             style = MaterialTheme.typography.bodyMedium,
@@ -299,6 +473,7 @@ private fun SaveRunCard(track: TrackState, runs: RunsViewModel, onResume: () -> 
         }
         Row {
             TextButton(onClick = onResume) { Text(resumeLabel()) }
+            if (savable) TextButton(onClick = onViewPace) { Text(viewPaceLabel()) }
             Spacer(Modifier.weight(1f))
             TextButton(onClick = { if (savable) discarding = true else runs.discard() }) {
                 Text(deleteLabel(), color = MaterialTheme.colorScheme.error)
@@ -326,7 +501,9 @@ private fun SaveRunCard(track: TrackState, runs: RunsViewModel, onResume: () -> 
 private fun SavedRunCard(
     route: RunRoute,
     lights: Int?,
+    pastRuns: Int,
     onRun: () -> Unit,
+    onPastRuns: () -> Unit,
     onRename: (String) -> Unit,
     onDelete: () -> Unit,
     onBack: () -> Unit
@@ -356,6 +533,7 @@ private fun SavedRunCard(
             ButtonLabel(Icons.Rounded.PlayArrow, tr("Run this route", "Courir ce parcours"))
         }
         Row {
+            if (pastRuns > 0) TextButton(onClick = onPastRuns) { Text(pastRunsLabel(pastRuns)) }
             TextButton(onClick = { renaming = true }) { Text(renameLabel()) }
             Spacer(Modifier.weight(1f))
             TextButton(onClick = { deleting = true }) { Text(deleteLabel(), color = MaterialTheme.colorScheme.error) }
@@ -390,7 +568,7 @@ private fun SavedRunCard(
 }
 
 @Composable
-private fun RunCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+fun RunCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     FloatingPanel(modifier) {
         Column(
             modifier = Modifier
@@ -403,15 +581,20 @@ private fun RunCard(modifier: Modifier = Modifier, content: @Composable ColumnSc
 }
 
 @Composable
-private fun Stat(value: String, label: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+fun Stat(value: String, label: String, modifier: Modifier = Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
     }
 }
 
 @Composable
-private fun Note(text: String, error: Boolean = false) {
+fun Note(text: String, error: Boolean = false) {
     Text(
         text,
         style = MaterialTheme.typography.bodyMedium,
@@ -428,7 +611,7 @@ fun ButtonLabel(icon: ImageVector, text: String) {
 }
 
 @Composable
-private fun Confirm(title: String, text: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+fun Confirm(title: String, text: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },

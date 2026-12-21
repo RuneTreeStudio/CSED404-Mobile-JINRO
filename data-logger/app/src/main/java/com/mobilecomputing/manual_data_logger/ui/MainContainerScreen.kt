@@ -114,6 +114,8 @@ fun MainContainerScreen(
     var lightFrom by remember { mutableStateOf(AppTab.SENSING) } // where back goes from one light
     var selectedRunId by remember { mutableStateOf<Long?>(null) }
     var runListOpen by remember { mutableStateOf(false) } // the saved routes, in the Routes tab
+    var openRunId by remember { mutableStateOf<Long?>(null) } // a run whose pace is shown, in the Routes tab
+    var runsOf by remember { mutableStateOf<Long?>(null) } // the saved route whose runs are listed
     var recentre by remember { mutableIntStateOf(0) } // a new value centres the map on the user
     var panelsHeight by remember { mutableIntStateOf(0) } // in pixels, 0 when no panel is shown
     var bannerHeight by remember { mutableIntStateOf(0) } // of the banner of a route followed, in pixels
@@ -153,6 +155,12 @@ fun MainContainerScreen(
         val line = selectedLine ?: return@produceState
         val run = selectedRun ?: return@produceState
         value = withContext(Dispatchers.Default) { run.lightsOn(line, crossings).size }
+    }
+    val openRun by produceState<OpenRun?>(null, openRunId) {
+        value = null
+        val id = openRunId ?: return@produceState
+        value = runs.open(id)
+        if (value == null) openRunId = null // deleted meanwhile
     }
     val placing = tab == AppTab.ROUTES && route.choosing
     // A route followed in its tab is shown as in a navigation app.
@@ -317,7 +325,7 @@ fun MainContainerScreen(
                         points = PointMarks(log.unassigned, shownPoint),
                         focus = focus,
                         track = runTrack?.segments.orEmpty(),
-                        preview = selectedLine.takeIf { tab == AppTab.ROUTES },
+                        preview = (openRun?.line ?: selectedLine).takeIf { tab == AppTab.ROUTES },
                         bottomInset = panelsTop,
                         recentre = recentre,
                         navigating = navigating,
@@ -380,7 +388,12 @@ fun MainContainerScreen(
                         listOpen = runListOpen,
                         onListOpen = { runListOpen = it },
                         listMaxHeight = runListHeight,
-                        onRecord = { recentre++ }
+                        onRecord = { recentre++ },
+                        openRunId = openRunId,
+                        openRun = openRun?.takeIf { it.record.id == openRunId },
+                        onOpenRun = { openRunId = it },
+                        runsOf = runsOf,
+                        onRunsOf = { runsOf = it }
                     )
                     AppTab.SETTINGS -> Unit
                     AppTab.LIGHTS -> if (shown != null) Sheet(

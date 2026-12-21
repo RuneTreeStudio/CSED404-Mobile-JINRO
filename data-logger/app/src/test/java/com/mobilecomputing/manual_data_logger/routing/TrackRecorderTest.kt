@@ -82,4 +82,53 @@ class TrackRecorderTest {
         assertFalse(track.state().paused)
         assertTrue(track.state(finished = true).finished)
     }
+
+    @Test
+    fun forThePace_everyFixIsKept_waitsIncluded() {
+        val track = TrackRecorder(0)
+        track.run(0.0, 300.0)
+        val running = seconds
+        val random = Random(2)
+        repeat(60) { // waiting at a light: no position kept for the line, every one for the pace
+            track.onFix(1000 * seconds++, point(300 + random.nextDouble(-2.0, 2.0), 0.0), 6.0, speed = 0.1)
+        }
+        val trace = track.trace(1000 * seconds)
+        assertEquals(seconds.toInt(), trace.samples.size)
+        assertTrue(track.segments.single().size < running + 5)
+        assertEquals(0.1, trace.samples.last().speed!!, 1e-9)
+        assertEquals(1000 * (seconds - 1), trace.samples.last().ms)
+        assertEquals(track.metres, trace.metres, 0.0)
+    }
+
+    @Test
+    fun forThePace_aPauseIsCutOutOfTheTime() {
+        val track = TrackRecorder(0)
+        track.run(0.0, 300.0)
+        val pausedAt = 1000 * seconds
+        track.pause(pausedAt)
+        track.run(300.0, 600.0) // not kept
+        track.resume(1000 * seconds)
+        track.run(900.0, 1200.0)
+        val trace = track.trace(1000 * seconds)
+        assertEquals(listOf(pausedAt), trace.cuts)
+        val after = trace.samples.first { it.ms >= pausedAt }
+        assertEquals(pausedAt, after.ms) // the time goes on from the pause
+        assertEquals(trace.durationMs, track.activeMs(1000 * seconds))
+    }
+
+    @Test
+    fun theWaitsToLeave_areKept_andOneNotOverEndsWithTheRun() {
+        val track = TrackRecorder(0)
+        track.waitToLeave(0)
+        track.waitToLeave(5_000) // already waiting
+        track.setOff(20_000)
+        track.pause(100_000)
+        track.resume(400_000)
+        track.waitToLeave(400_000)
+        val trace = track.trace(430_000)
+        assertEquals(listOf(0L..20_000L, 100_000L..130_000L), trace.startWaits)
+        track.setOff(440_000)
+        track.setOff(450_000) // not waiting any more
+        assertEquals(listOf(0L..20_000L, 100_000L..140_000L), track.trace(500_000).startWaits)
+    }
 }

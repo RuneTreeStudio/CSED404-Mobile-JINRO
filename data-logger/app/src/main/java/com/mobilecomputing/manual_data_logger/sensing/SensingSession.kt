@@ -6,6 +6,7 @@ import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.mobilecomputing.manual_data_logger.data.location.GpsClock
 import com.mobilecomputing.manual_data_logger.routing.GeoPoint
+import com.mobilecomputing.manual_data_logger.routing.RunTrace
 import com.mobilecomputing.manual_data_logger.routing.TrackRecorder
 import com.mobilecomputing.manual_data_logger.routing.TrackState
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,6 +39,17 @@ object SensingSession {
 
     /** The whole run, for saving it. */
     val trackLine: List<GeoPoint> get() = recorder?.line.orEmpty()
+
+    /** The run in time, for its pace. */
+    val trackTrace: RunTrace? get() = recorder?.trace(SystemClock.elapsedRealtime())
+
+    /** A route being followed, recorded for its pace only: it is not [track], and nothing of it is shown meanwhile. */
+    private var routeRecorder: TrackRecorder? = null
+
+    private val _fastGps = MutableStateFlow(false)
+
+    /** True while a run is recorded, or a route followed: GPS then gives a position every second, screen off too. */
+    internal val fastGps: StateFlow<Boolean> = _fastGps.asStateFlow()
 
     /** Needs fine location permission and a visible app, or Android refuses the service. */
     fun start(context: Context) {
@@ -99,16 +111,60 @@ object SensingSession {
         recorder = null
         trackFinished = false
         _track.value = null
+        updateFastGps()
+    }
+
+    /** Starts recording a route the user follows, from the countdown to the best moment to leave, if there is one. */
+    fun startRouteRun() {
+        routeRecorder = TrackRecorder(SystemClock.elapsedRealtime())
+        updateFastGps()
+    }
+
+    fun pauseRouteRun() {
+        routeRecorder?.pause(SystemClock.elapsedRealtime())
+        updateFastGps()
+    }
+
+    fun resumeRouteRun() {
+        routeRecorder?.resume(SystemClock.elapsedRealtime())
+        updateFastGps()
+    }
+
+    /** The runner of the route waits for the best moment to leave. */
+    fun waitToLeave() {
+        routeRecorder?.waitToLeave(SystemClock.elapsedRealtime())
+    }
+
+    fun setOff() {
+        routeRecorder?.setOff(SystemClock.elapsedRealtime())
+    }
+
+    /** The route followed in time, or null if none was. */
+    fun finishRouteRun(): RunTrace? {
+        val recorder = routeRecorder ?: return null
+        val nowMs = SystemClock.elapsedRealtime()
+        recorder.pause(nowMs)
+        routeRecorder = null
+        updateFastGps()
+        return recorder.trace(nowMs)
     }
 
     internal fun onFix(fix: Fix) {
+        val place = GeoPoint(fix.latitude, fix.longitude)
+        val speed = fix.speed?.toDouble()
+        routeRecorder?.onFix(fix.elapsedMs, place, fix.accuracy.toDouble(), speed)
         val recorder = recorder?.takeIf { !trackFinished } ?: return
-        recorder.onFix(fix.elapsedMs, GeoPoint(fix.latitude, fix.longitude), fix.accuracy.toDouble())
+        recorder.onFix(fix.elapsedMs, place, fix.accuracy.toDouble(), speed)
         publishTrack()
     }
 
     private fun publishTrack() {
         _track.value = recorder?.state(trackFinished)
+        updateFastGps()
+    }
+
+    private fun updateFastGps() {
+        _fastGps.value = _track.value?.recording == true || routeRecorder?.paused == false
     }
 
     internal fun attach(engine: SensingEngine) {

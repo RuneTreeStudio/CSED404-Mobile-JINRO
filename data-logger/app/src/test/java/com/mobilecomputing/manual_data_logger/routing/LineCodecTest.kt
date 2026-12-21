@@ -43,4 +43,36 @@ class LineCodecTest {
         assertEquals("", LightsCodec.encode(emptyList()))
         assertEquals(emptyList<LightStop>(), LightsCodec.decode(""))
     }
+
+    @Test
+    fun aRunInTime_comesBackAsItWent_toATenthOfASecond() {
+        val samples = listOf(
+            TraceSample(0, GeoPoint(36.019123, 129.343456), 0.0),
+            TraceSample(1_049, GeoPoint(36.0201, 129.3449), 3.257),
+            TraceSample(2_100, GeoPoint(36.0202, 129.345), null)
+        )
+        val text = TraceCodec.encode(samples)
+        assertEquals("0,36.019123,129.343456,0.00;10,36.020100,129.344900,3.26;21,36.020200,129.345000,", text)
+        val back = TraceCodec.decode(text)
+        assertEquals(listOf(0L, 1_000L, 2_100L), back.map { it.ms })
+        assertEquals(listOf(0.0, 3.26, null), back.map { it.speed })
+        assertEquals(samples[1].place.lat, back[1].place.lat, 1e-6)
+        assertEquals(samples[1].place.lon, back[1].place.lon, 1e-6)
+    }
+
+    @Test
+    fun theCutsAndWaitsOfARun_comeBack() {
+        assertEquals("12000;95500", TraceCodec.encodeCuts(listOf(12_000, 95_500)))
+        assertEquals(listOf(12_000L, 95_500L), TraceCodec.decodeCuts("12000;95500"))
+        assertEquals("0-20000;100000-130000", TraceCodec.encodeSpans(listOf(0L..20_000L, 100_000L..130_000L)))
+        assertEquals(listOf(0L..20_000L, 100_000L..130_000L), TraceCodec.decodeSpans("0-20000;100000-130000"))
+    }
+
+    @Test
+    fun aRunWithoutPositions_isEmpty() {
+        assertEquals("", TraceCodec.encode(emptyList()))
+        assertEquals(emptyList<TraceSample>(), TraceCodec.decode(""))
+        assertEquals(emptyList<Long>(), TraceCodec.decodeCuts(""))
+        assertEquals(emptyList<LongRange>(), TraceCodec.decodeSpans(""))
+    }
 }

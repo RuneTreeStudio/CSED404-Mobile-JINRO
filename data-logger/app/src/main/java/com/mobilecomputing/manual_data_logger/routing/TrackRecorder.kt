@@ -7,6 +7,8 @@ package com.mobilecomputing.manual_data_logger.routing
  * A position is kept only once it is [RoutingConfig.TRACK_MIN_STEP_M] from the last one, so that GPS drifting around a
  * runner waiting at a light adds no distance. One that would mean running faster than [RoutingConfig.MAX_SPEED] is a
  * jump of GPS, until it is confirmed by the next ones.
+ *
+ * For the pace, every position is also kept with its time and speed, waits included: see [trace].
  */
 class TrackRecorder(startMs: Long) {
     private val stretches = mutableListOf(mutableListOf<GeoPoint>())
@@ -14,6 +16,10 @@ class TrackRecorder(startMs: Long) {
     private var jumps = 0
     private var activeBeforeMs = 0L
     private var resumedAtMs: Long? = startMs
+    private val samples = mutableListOf<TraceSample>()
+    private val cuts = mutableListOf<Long>()
+    private val startWaits = mutableListOf<LongRange>()
+    private var waitingSinceMs: Long? = null // in active time
 
     /** In metres, without the gaps of the pauses. */
     var metres = 0.0
@@ -27,9 +33,15 @@ class TrackRecorder(startMs: Long) {
     /** The whole run as one line, for saving it and following it again. */
     val line: List<GeoPoint> get() = stretches.flatten()
 
-    /** @param accuracy in metres */
-    fun onFix(atMs: Long, place: GeoPoint, accuracy: Double) {
+    /**
+     * @param accuracy in metres
+     * @param speed in metres per second, as GPS measured it; null if it did not say
+     */
+    fun onFix(atMs: Long, place: GeoPoint, accuracy: Double, speed: Double? = null) {
         if (paused || accuracy > RoutingConfig.MAX_ACCURACY_M) return
+        // A fix taken just before the start or a resume still comes after the last one in time.
+        val ms = activeMs(atMs).coerceAtLeast(samples.lastOrNull()?.ms ?: 0L)
+        samples += TraceSample(ms, place, speed)
         val stretch = stretches.last()
         val last = stretch.lastOrNull()
         if (last != null) {
@@ -51,13 +63,36 @@ class TrackRecorder(startMs: Long) {
         val since = resumedAtMs ?: return
         activeBeforeMs += atMs - since
         resumedAtMs = null
+        setOffAt(activeBeforeMs)
     }
 
     /** The way from where the runner paused to where they are now is not counted. */
     fun resume(atMs: Long) {
         if (!paused) return
         resumedAtMs = atMs
+        cuts += activeBeforeMs
         if (stretches.last().isNotEmpty()) stretches += mutableListOf<GeoPoint>()
+    }
+
+    /** The runner waits for the best moment to leave, until [setOff]. */
+    fun waitToLeave(atMs: Long) {
+        if (paused || waitingSinceMs != null) return
+        waitingSinceMs = activeMs(atMs)
+    }
+
+    fun setOff(atMs: Long) = setOffAt(activeMs(atMs))
+
+    private fun setOffAt(activeMs: Long) {
+        val since = waitingSinceMs ?: return
+        if (activeMs > since) startWaits += since..activeMs
+        waitingSinceMs = null
+    }
+
+    /** The run in time, up to [atMs]: a wait to leave not over yet ends there. */
+    fun trace(atMs: Long): RunTrace {
+        val nowMs = activeMs(atMs)
+        val waits = startWaits + listOfNotNull(waitingSinceMs?.takeIf { nowMs > it }?.let { it..nowMs })
+        return RunTrace(samples.toList(), cuts.toList(), waits, nowMs, metres)
     }
 
     /** Time spent recording, pauses left out. */

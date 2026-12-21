@@ -62,3 +62,57 @@ fun savedRunDetail(metres: Double, lights: Int?, createdAt: Long, zone: TimeZone
 
 /** e.g. "1 light", "3 lights" */
 fun lightCount(n: Int): String = count(n, tr("light", "feu"), tr("lights", "feux"))
+
+/** What a run is called in the list of runs: its route, or for one planned and not kept, what it was. */
+fun runName(routeName: String?): String = routeName ?: tr("Planned route", "Parcours planifié")
+
+/** Under the name of a run, e.g. "4.2 km · 25:00 · 20 Dec 07:30" */
+fun runDetail(metres: Double, durationMs: Long, startedAt: Long, zone: TimeZone = TimeZone.getDefault()): String {
+    val time = SimpleDateFormat("HH:mm", Locale.ROOT).apply { timeZone = zone }.format(Date(startedAt))
+    return listOf(formatDistance(metres), formatDuration(durationMs), "${shortDate(startedAt, zone)} $time").joinToString(" · ")
+}
+
+fun runsTitle() = tr("Runs", "Courses")
+
+fun viewPaceLabel() = tr("View pace", "Voir l'allure")
+
+/** e.g. "Past runs (3)" */
+fun pastRunsLabel(n: Int) = tr("Past runs ($n)", "Courses passées ($n)")
+
+fun runFinishedTitle() = tr("Run finished", "Course terminée")
+
+fun atLightsLabel() = tr("At lights", "Aux feux")
+
+fun waitingToLeaveLabel() = tr("Waiting to leave", "Attente du départ")
+
+fun otherStopsLabel() = tr("Other stops", "Autres arrêts")
+
+/** The floor of the pace chart, where every stop is drawn. */
+fun stoppedLabel() = tr("Stopped", "Arrêt")
+
+/** e.g. "1 stop", "3 stops" */
+fun stopCount(n: Int): String = count(n, tr("stop", "arrêt"), tr("stops", "arrêts"))
+
+/** Under the time stopped at lights, e.g. "At lights · 3 stops" */
+fun atLightsDetail(stops: Int): String = "${atLightsLabel()} · ${stopCount(stops)}"
+
+/** The other waits of a run, e.g. "Waiting to leave 0:40 · Other stops 0:20". Null if there were none. */
+fun otherWaitsText(waitingToLeaveMs: Long, otherStopsMs: Long): String? =
+    listOfNotNull(
+        waitingToLeaveMs.takeIf { it >= 1_000 }?.let { "${waitingToLeaveLabel()} ${formatDuration(it)}" },
+        otherStopsMs.takeIf { it >= 1_000 }?.let { "${otherStopsLabel()} ${formatDuration(it)}" }
+    ).joinToString(" · ").ifEmpty { null }
+
+/** On the time axis of the pace chart, e.g. "0", "5 min" */
+fun minuteTick(minutes: Int): String = if (minutes == 0) "0" else "$minutes min"
+
+/** On the pace axis, e.g. "5:00 /km" */
+fun paceTick(secondsPerKm: Int): String = formatPace(secondsPerKm)
+
+/** What the pace chart shows, for those who cannot see it. */
+fun paceDescription(atLightsMs: Long, lightStops: Int, waitingToLeaveMs: Long, otherStopsMs: Long): String =
+    listOfNotNull(
+        tr("Pace over time", "Allure au fil du temps"),
+        "${atLightsLabel()} ${formatDuration(atLightsMs)}, ${stopCount(lightStops)}",
+        otherWaitsText(waitingToLeaveMs, otherStopsMs)
+    ).joinToString(". ")
