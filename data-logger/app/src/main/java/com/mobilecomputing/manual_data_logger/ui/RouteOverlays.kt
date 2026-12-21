@@ -19,6 +19,8 @@ import kotlin.math.abs
 val ROUTE_COLOR = Color(0xFFD81B60)
 private val DONE_COLOR = Color(0xFFBDA7AF)
 val TRACK_COLOR = Color(0xFFF4511E)
+private const val PILL_HALF_DP = 13f // half the height of a label, with its rim
+private const val PILL_RIM_DP = 2f
 
 /** What to write at a light of the route. */
 class WaitMark(val place: GeoPoint, val text: String)
@@ -134,9 +136,10 @@ class RouteMarksOverlay(private val density: Float) : Overlay() {
             }
             if (near != null) near.second += wait.text else groups += at to mutableListOf(wait.text)
         }
-        // Above the light, which must stay visible.
+        // Above the light's marker, which is drawn over them: clear of it, so neither hides the other.
+        val lift = (lightMarkerReachDp(projection.zoomLevel) + PILL_HALF_DP + 2) * density
         for ((at, texts) in groups) {
-            label(canvas, at.x.toFloat(), at.y - 20 * density, texts.joinToString(" · "), Color.White, ROUTE_COLOR)
+            label(canvas, at.x.toFloat(), at.y - lift, texts.joinToString(" · "), Color.White, ROUTE_COLOR)
         }
         points.forEachIndexed { i, point ->
             if (i < passed) return@forEachIndexed
@@ -148,7 +151,7 @@ class RouteMarksOverlay(private val density: Float) : Overlay() {
     private fun Projection.at(place: GeoPoint): Point = onScreen(MapPoint(place.lat, place.lon))
 
     private fun label(canvas: Canvas, x: Float, y: Float, label: String, back: Color, ink: Color) {
-        val height = 11 * density
+        val height = (PILL_HALF_DP - PILL_RIM_DP) * density
         val width = maxOf(height, text.measureText(label) / 2 + 6 * density)
         fun pill(color: Color, margin: Float) {
             fill.color = color.toArgb()
@@ -157,7 +160,7 @@ class RouteMarksOverlay(private val density: Float) : Overlay() {
                 height + margin, height + margin, fill
             )
         }
-        pill(ink, 2 * density)
+        pill(ink, PILL_RIM_DP * density)
         pill(back, 0f)
         text.color = ink.toArgb()
         canvas.drawText(label, x, y - (text.ascent() + text.descent()) / 2, text)

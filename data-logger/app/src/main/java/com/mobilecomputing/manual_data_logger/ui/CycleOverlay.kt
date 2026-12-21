@@ -25,12 +25,17 @@ data class PlainMarker(val lightId: String, val position: GeoPoint, val probable
 private const val PLAIN_ZOOM = 16.5 // closer out, hundreds of grey dots would hide the map
 private const val DETAIL_ZOOM = 17.0 // closer out, the lights of one intersection overlap too much
 private const val TAP_RADIUS_DP = 28f
+private const val DOT_REACH_DP = 11f // a selected dot, with its ring
+private const val DETAILED_REACH_DP = 20.5f
 
 private const val GREEN = 0xFF2E7D32.toInt()
 private const val RED = 0xFFC62828.toInt()
 private const val UNKNOWN = 0xFF757575.toInt()
 private const val INK = 0xFF212121.toInt()
 private const val WHITE = android.graphics.Color.WHITE
+
+/** How far from its light a marker reaches at [zoom], in dp: what is written above the light must start further. */
+fun lightMarkerReachDp(zoom: Double): Float = if (zoom >= DETAIL_ZOOM) DETAILED_REACH_DP else DOT_REACH_DP
 
 /**
  * Each light with its expected colour and countdown, and an arc that empties as the colour runs out: closer out,
@@ -101,7 +106,7 @@ class CycleOverlay(private val density: Float, private val onTap: (String) -> Un
         val known = marker.forecast as? Forecast.Known
         val radius = 13 * density
         fill.color = if (marker.selected) INK else WHITE
-        canvas.drawCircle(x, y, 20.5f * density, fill)
+        canvas.drawCircle(x, y, DETAILED_REACH_DP * density, fill)
         fill.color = WHITE
         canvas.drawCircle(x, y, 18.5f * density, fill)
 

@@ -210,11 +210,13 @@ fun SensingMap(
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
             controller.setZoom(13.0)
             controller.setCenter(POHANG)
-            // Taps go to the top first: the session's crossings near the user before the lights.
+            // The countdowns above the route, the highlights and the user, so they stay readable on the way. Only
+            // the numbers to answer go above them. Taps go to the top first: the session's crossings near the user,
+            // with those numbers, before the lights.
             overlays.addAll(
                 listOf(
-                    routeLine, trackLine, crossingLayer, cycleLayer, pointLayer, live, routeMarks, entryLayer,
-                    credits
+                    routeLine, trackLine, crossingLayer, live, routeMarks, cycleLayer, pointLayer, live.labels,
+                    entryLayer, credits
                 )
             )
             val gestures = MapGestures(this) {
@@ -580,7 +582,10 @@ private fun LegendRow(color: Color, text: String, dashed: Boolean = false, thick
     }
 }
 
-/** Draws what changes every second, and reports taps as a position and a tolerance in metres. */
+/**
+ * Draws what changes every second, under the lights but for its [labels], which report taps as a position and a
+ * tolerance in metres.
+ */
 private class LiveOverlay(
     private val density: Float,
     private val onTap: (Double, Double, Double) -> Boolean
@@ -605,8 +610,14 @@ private class LiveOverlay(
     override fun draw(canvas: Canvas, projection: Projection) {
         highlights.forEach { drawHighlight(canvas, projection, it) }
         fix?.let { drawUser(canvas, projection, it) }
-        // Last, so the user's dot never hides a number they have to read.
-        canvas.upright(projection) { highlights.forEach { drawLabel(canvas, projection, it) } }
+    }
+
+    /** Above the lights: the numbers of the crossings the user has to choose from, and the taps. */
+    val labels = object : Overlay() {
+        override fun draw(canvas: Canvas, projection: Projection) =
+            canvas.upright(projection) { highlights.forEach { drawLabel(canvas, projection, it) } }
+
+        override fun onSingleTapConfirmed(event: MotionEvent, mapView: MapView): Boolean = tap(event, mapView)
     }
 
     private fun drawHighlight(canvas: Canvas, projection: Projection, highlight: Highlight) {
@@ -663,7 +674,7 @@ private class LiveOverlay(
         canvas.drawCircle(x, y, radius, fill)
     }
 
-    override fun onSingleTapConfirmed(event: MotionEvent, mapView: MapView): Boolean {
+    private fun tap(event: MotionEvent, mapView: MapView): Boolean {
         val projection = mapView.projection
         val point = projection.fromPixels(event.x.toInt(), event.y.toInt())
         val pixelsPerMetre = projection.metersToPixels(1f, point.latitude, projection.zoomLevel)
