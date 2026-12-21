@@ -135,10 +135,10 @@ class SetOffDetector(private val compass: WalkCompass) {
         val from = setOff.from.copy(
             accuracy = if (moved == null) SensingConfig.POOR_FIX_ERROR_M else SensingConfig.GOOD_FIX_ERROR_M
         )
-        val match = CrossingMatcher.match(from, direction, signalled, SensingConfig.NO_MATCH_WEIGHT * doubt)
-            as? Match.Matched ?: return null
-        val crossing = match.candidate.crossing
-        val axis = crossing.axis(match.candidate.direction)
+        val candidate = CrossingMatcher.match(from, direction, signalled, SensingConfig.NO_MATCH_WEIGHT * doubt).sure
+            ?: return null
+        val crossing = candidate.crossing
+        val axis = crossing.axis(candidate.direction)
         if (moved != null && angleBetween(moved.bearing, axis.bearing) > SensingConfig.SET_OFF_TURN_DEG) return null
         val neededMs = timeToCross(axis.length)
         if (walkedMs < neededMs) return null
@@ -146,8 +146,8 @@ class SetOffDetector(private val compass: WalkCompass) {
         val last = setOff.startedMs + neededMs / 2..setOff.startedMs + neededMs
         if ((compass.turned(first, last) ?: 0.0) > SensingConfig.SET_OFF_TURN_DEG) return null
         return Crossed(
-            crossing, match.candidate.direction, setOff.startedMs, setOff.startedMs + neededMs, setOff.waitMs,
-            match.candidate.confidence
+            crossing, candidate.direction, setOff.startedMs, setOff.startedMs + neededMs, setOff.waitMs,
+            candidate.confidence
         )
     }
 

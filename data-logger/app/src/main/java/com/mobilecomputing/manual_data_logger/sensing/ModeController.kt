@@ -35,7 +35,8 @@ class ModeController {
             return Mode.Detecting(match)
         }
         if (motion == Motion.WAITING && nowMs - motionSinceMs >= SensingConfig.UNMAPPED_AFTER_MS) {
-            return Mode.Unmapped((matchWithoutSignal() as? Match.Matched)?.candidate)
+            // Asking about a light there only makes sense if the user is likely to be at that crossing.
+            return Mode.Unmapped(matchWithoutSignal().sure)
         }
         if (motion.isMoving && heading?.source == HeadingSource.COURSE) {
             return predict(fix, heading, signalled) ?: Mode.Idle

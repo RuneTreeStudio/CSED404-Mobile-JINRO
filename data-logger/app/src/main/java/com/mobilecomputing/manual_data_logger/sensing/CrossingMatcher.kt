@@ -13,7 +13,9 @@ import kotlin.math.hypot
  *
  * Each crossing is scored on how close its near kerb is and how well its axis fits the heading.
  * Scores are compared with each other and with "none of these", so similar crossings come out as
- * [Match.Ambiguous] rather than as a guess. A crossing only near a light on the map counts less than one known to have
+ * [Match.Ambiguous] rather than as a guess. The user is only asked to choose between two crossings or more: a crossing
+ * that fits alone is matched, and the doubt that the user is at a crossing at all stays in its confidence, for what is
+ * decided without them ([Match.sure]). A crossing only near a light on the map counts less than one known to have
  * it: around a junction, the small crossings often have none.
  */
 object CrossingMatcher {
@@ -44,7 +46,8 @@ object CrossingMatcher {
         val best = scored.firstOrNull()?.second ?: 0.0
         return when {
             best < noMatchWeight || candidates.isEmpty() -> Match.None
-            candidates.first().confidence >= SensingConfig.MATCH_MIN_CONFIDENCE ->
+            // Alone, there is nothing to choose from: a question would offer one answer, and no way to say "none".
+            candidates.size == 1 || candidates.first().confidence >= SensingConfig.MATCH_MIN_CONFIDENCE ->
                 Match.Matched(candidates.first())
             else -> Match.Ambiguous(candidates)
         }

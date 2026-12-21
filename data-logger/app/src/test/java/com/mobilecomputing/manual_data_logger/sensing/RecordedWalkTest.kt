@@ -74,7 +74,7 @@ class RecordedWalkTest {
                     val mode = when (val m = state.mode) {
                         is Mode.Detecting -> when (val match = m.match) {
                             is Match.Matched -> "at ${match.candidate.crossing.id}"
-                            is Match.Ambiguous -> "ambiguous"
+                            is Match.Ambiguous -> "ambiguous: " + match.candidates.joinToString { it.crossing.id }
                             Match.None -> "near"
                         }
                         is Mode.Predicting -> "heading to ${m.crossing.id}"

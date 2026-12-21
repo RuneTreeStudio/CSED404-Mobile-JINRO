@@ -31,10 +31,16 @@ data class Candidate(
 
 sealed interface Match {
     data object None : Match
+
+    /** The crossing the user is at, if they are at one: [Candidate.confidence] also says how likely that is. */
     data class Matched(val candidate: Candidate) : Match
 
-    /** Several crossings fit. Best first. */
+    /** Several crossings fit, always two or more, for the user to choose from. Best first. */
     data class Ambiguous(val candidates: List<Candidate>) : Match
+
+    /** The crossing, if it is also likely that the user is at a crossing at all: what is decided without asking them. */
+    val sure: Candidate?
+        get() = (this as? Matched)?.candidate?.takeIf { it.confidence >= SensingConfig.MATCH_MIN_CONFIDENCE }
 }
 
 sealed interface Mode {
@@ -76,7 +82,7 @@ data class SensingState(
     val inferredGreens: Int = 0,
     val inVehicle: Boolean = false // in a bus, a car or on a scooter: no light is inferred then
 ) {
-    /** The crossing an observation made now belongs to, if that is clear. */
+    /** The crossing an observation made now belongs to, unless several could be: then the user picks one. */
     val matched: Candidate?
         get() = ((mode as? Mode.Detecting)?.match as? Match.Matched)?.candidate
 }

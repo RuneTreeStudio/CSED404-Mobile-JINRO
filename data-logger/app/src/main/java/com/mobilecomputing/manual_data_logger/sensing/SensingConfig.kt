@@ -23,7 +23,7 @@ object SensingConfig {
     const val COMPASS_SIGMA_DEG = 25.0
     const val APPROACH_SIGMA_DEG = 60.0
     const val NO_MATCH_WEIGHT = 0.05 // likelihood given to "none of these crossings"
-    const val MATCH_MIN_CONFIDENCE = 0.75
+    const val MATCH_MIN_CONFIDENCE = 0.75 // to be matched among other candidates, or to be sure of one alone
     const val CANDIDATE_MIN_CONFIDENCE = 0.1
     const val MAX_CANDIDATES = 3
     const val PROBABLE_SIGNAL_WEIGHT = 0.25 // alone, it is still matched; next to a sure one at the same distance, it loses

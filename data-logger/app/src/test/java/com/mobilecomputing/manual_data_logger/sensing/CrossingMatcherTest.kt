@@ -7,6 +7,7 @@ import com.mobilecomputing.manual_data_logger.geo.destination
 import com.mobilecomputing.manual_data_logger.geo.directedFrom
 import com.mobilecomputing.manual_data_logger.geo.normalizeDegrees
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Random
@@ -64,6 +65,16 @@ class CrossingMatcherTest {
         val twin = crossing("twin", Vec(5.0, 2.0), Vec(5.0, 16.0))
         val match = CrossingMatcher.match(fix(2.5, 0.0), compass(0.0), listOf(north, twin))
         assertEquals(setOf("north", "twin"), (match as Match.Ambiguous).candidates.map { it.crossing.id }.toSet())
+    }
+
+    @Test
+    fun aLoneCrossing_isMatchedWithoutAQuestion_butNotSure() {
+        // At its kerb, the phone turned aside: maybe not at a crossing at all, but if so, at this one.
+        val match = CrossingMatcher.match(fix(0.0, 0.0), compass(50.0), listOf(north))
+        assertEquals("north", matched(match).crossing.id)
+        assertTrue(matched(match).confidence < SensingConfig.MATCH_MIN_CONFIDENCE)
+        assertNull(match.sure)
+        assertEquals("north", CrossingMatcher.match(fix(0.0, 0.0), compass(5.0), listOf(north)).sure?.crossing?.id)
     }
 
     @Test
@@ -125,6 +136,7 @@ class CrossingMatcherTest {
                     is Match.Ambiguous -> {
                         ambiguous++
                         if (match.candidates.any { it.crossing.id == crossing.id }) offered++
+                        assertTrue("a question with one option", match.candidates.size >= 2)
                     }
                     Match.None -> none++
                 }
