@@ -110,11 +110,17 @@ without a settled cycle. Once finished, it is kept under a name as a habit route
 The route is shown whole, with the lights found along it: five, from where the line goes from one side of a road to
 the other at a crossing with a light. *Courir ce parcours* follows the line as it was run. It is never planned again.
 
-Before leaving, the app counts down to the best moment to leave within the next minute. The map shows the wait
-expected at each light for that departure: 0 s and 54 s for the two lights of the crossroads, "?" where the cycle is
-unknown. During the run, the panel gives the next light, its distance and the wait expected when the runner gets
-there. After a minute or so it uses the runner's own pace (6:24 /km here) instead of the chosen one. The part already
-run turns grey.
+Before leaving, a banner over the map counts down to the best moment to leave within the next minute, with the first
+light and the wait expected there for that departure. The map then leans back, as seen from behind the runner, and turns
+where the route goes. The lights ahead stand as pins showing what they do now, red or green with the seconds left;
+the other lights shrink to dots. During the run, the banner gives the next light, its distance and the wait expected
+when the runner gets there. The card at the bottom gives the minutes left, the time of arrival and the distance, over a
+strip of the whole route with the wait expected at each light, "?" where the cycle is unknown. After a minute or so the
+waits use the runner's own pace instead of the chosen one; they are taken again every 5 s, so that they do not jump with
+GPS. *Pause* stops following, for a drink say, and *Reprendre* times the rest of the route again, with a new countdown.
+The arrow button puts the map flat, north up, and back. The part already run turns grey.
+
+(The screenshots of this section still show the previous screen, with the waits written on the map.)
 
 ## 9. Plan a route
 

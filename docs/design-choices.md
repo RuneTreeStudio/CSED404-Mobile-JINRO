@@ -116,6 +116,19 @@ Following the route:
 | **Plan again when the pace is more than 10% off** the one planned with, at most once a minute | Never, or at each change | 5% off already costs 31 s of waiting in the simulation, but a route must not change all the time | A runner who keeps changing speed gets a new route each minute |
 | **Update the waits, but keep the route**, while the runner follows it | A new route at each position | A route that keeps changing cannot be followed | A better one that appears on the way is not proposed yet |
 
+The screen while a route is followed, after a mock-up by the user of a navigation app:
+
+| Choice | Instead of | Why | Limit |
+| --- | --- | --- | --- |
+| **The map leans back by 45°**, as seen from behind the runner, with them low on the screen, and turns where the route goes 40 m ahead | The flat map, turned by the compass | Familiar from navigation apps, and more of the way ahead is in view. The route's own direction does not wander like the compass while waiting at a light | osmdroid only has flat images, drawn here in perspective (2.5D): no buildings, and far street names are small, upside down at times. The far ground needs three to four times more tiles: offline, those never seen stay grey, under a fade |
+| **Moving the map keeps it tilted**; the arrow button puts it flat, north up, and back | Flat as soon as it is touched | The map would change under the finger during the drag | |
+| **The lights ahead stand as pins showing what they do now**, with the seconds left; the other lights shrink to dots | The waits written on the map, as before | One colour means one thing on every map: what the light shows. Pins of a signal head with a red standing and a green walking figure, as on Korean lights, are recognised at once | The wait on arrival is only in the banner and the card |
+| **Pins as big as the zoom and the distance allow**: a dot zoomed out, a figure, then the full head with its countdown; a far pin counts as one zoom level out when seen half as big. One covering another stays a dot | The same pin at every zoom | Zoomed out, pins would hide the streets | Two lights of one junction may only show one pin until zoomed in |
+| **A banner at the top for the next light**, in place of the session's pill | The status strip over the panel | Where navigation apps give the next instruction. Navy, since red and green belong to the lights | The session's state is only in the *Suivi* tab during a run |
+| **A strip of the whole route in the card**, the runner on it and the wait expected at each light, with the minutes left, the time of arrival and the distance | The elevation profile of the mock-up | There are no heights in the app, and the lights are what it is about | Close lights share a label: the next one keeps its own |
+| **The waits shown are taken again every 5 s**, or at once when a light is passed or the route changes; at the light the runner is reaching, every second | At each position | A few metres of GPS moved them by seconds, and a wait can flip between nothing and a whole red when the arrival falls near the end of a green | What is shown can be 5 s old |
+| **Pause and Resume, then Stop**; Resume times the rest of the route again, with a countdown to the best moment to leave | Record and Change on the card | A stop for a drink makes every wait foreseen wrong. Recording and changing the route were not needed during a run | Leaving during the countdown plans again, as at the start |
+
 The map of the *Suivi* tab can also turn, so that what is ahead is at the top:
 
 | Choice | Instead of | Why | Limit |
@@ -205,8 +218,10 @@ already avoid lights rather than take the shortest route. These figures are from
 
   Real lights would need more. The estimation would hardly change. The work is in the map: adding the crossings of the
   city, from OpenStreetMap, to the app and to the cloud. Lights that adapt to traffic would never settle.
-- **An inclined map**, seen from behind the runner. The map library (osmdroid) only shows flat images. It takes another one, such as
-  MapLibre, where street names also stay upright when the map turns, but both maps of the app would have to be rewritten.
+- **A real 3D map**, with buildings and street names that stay upright when the map turns. The map is drawn in
+  perspective while a route is followed, but osmdroid only has flat images. It takes another library, such as MapLibre with
+  vector tiles, and both maps of the app would have to be rewritten. The test phone has no internet outdoors, so the
+  tiles of Pohang would also have to be downloaded beforehand.
 - **Counting slopes in the routes**, to avoid climbs, or to look for some when training. They also change the time of arrival at the
   lights: a climb that slows the runner down by 10% makes them 11 s late at a light 300 m away. Free elevation models (SRTM or
   Copernicus) would give one height per junction, prepared beforehand on a computer, under 0.1 MB in the app. Each street would

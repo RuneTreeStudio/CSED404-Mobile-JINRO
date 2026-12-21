@@ -78,5 +78,54 @@ class RouteTextTest {
     }
 
     @Test
+    fun theBanner_saysWhatComesNext() {
+        fun state(vararg ahead: LightStop, off: Boolean = false, arrived: Boolean = false) = RouteState(
+            running = true,
+            departed = true,
+            route = route(*ahead),
+            progress = RouteProgress(metres = 40.0, ahead = Ahead(2_300.0, 900.0, ahead.toList()), isOff = off, hasArrived = arrived)
+        )
+        assertEquals("Light in 60 m", state(stop(20.0)).bannerTitle(0))
+        assertEquals("Expected wait 20 s", state(stop(20.0)).bannerDetail(0))
+        assertEquals("No wait expected", state(stop(0.0)).bannerDetail(0))
+        assertEquals("Unknown cycle", state(stop(55.0, known = false)).bannerDetail(0))
+        assertEquals("Route replanned · no wait expected", state(stop(0.0)).copy(replanned = true).bannerDetail(0))
+        assertEquals("No more lights on the route", state().bannerTitle(0))
+        assertEquals("Off the route, replanning…", state(stop(20.0), off = true).bannerTitle(0))
+        assertEquals(null, state(stop(20.0), off = true).bannerDetail(0))
+        assertEquals("Route finished", state(arrived = true).bannerTitle(0))
+        assertEquals("Paused", state(stop(20.0)).copy(paused = true).bannerTitle(0))
+        assertEquals("Resume to time the lights again", state(stop(20.0)).copy(paused = true).bannerDetail(0))
+        val leaving = state(stop(20.0)).copy(departed = false, departureMs = 20_000)
+        assertEquals("Leave in 12 s", leaving.bannerTitle(8_500))
+        assertEquals("Light in 60 m · expected wait 20 s", leaving.bannerDetail(8_500))
+        assertEquals("nothing to follow yet", null, RouteState(running = true, departed = true).bannerTitle(0))
+        inFrench {
+            assertEquals("Feu dans 60 m", state(stop(20.0)).bannerTitle(0))
+            assertEquals("Attente prévue 20 s", state(stop(20.0)).bannerDetail(0))
+            assertEquals("Pas d'attente prévue", state(stop(0.0)).bannerDetail(0))
+            assertEquals("Cycle inconnu", state(stop(55.0, known = false)).bannerDetail(0))
+            assertEquals("Parcours recalculé · pas d'attente prévue", state(stop(0.0)).copy(replanned = true).bannerDetail(0))
+            assertEquals("En pause", state(stop(20.0)).copy(paused = true).bannerTitle(0))
+            assertEquals("Reprenez pour recalculer les attentes aux feux", state(stop(20.0)).copy(paused = true).bannerDetail(0))
+            assertEquals("Départ dans 12 s", leaving.bannerTitle(8_500))
+        }
+    }
+
+    @Test
+    fun theCard_givesTheTimeLeftAndTheWaitsAhead() {
+        assertEquals("8 min", minutesLeft(470.0))
+        assertEquals("1 min", minutesLeft(10.0))
+        assertEquals("arrive 18:42", arrivalText("18:42"))
+        assertEquals("Expected waits at the lights ahead: 20 s, ?", stripDescription(listOf(stop(20.0), stop(55.0, known = false))))
+        assertEquals("No more lights on the route", stripDescription(emptyList()))
+        inFrench {
+            assertEquals("arrivée 18:42", arrivalText("18:42"))
+            assertEquals("Attentes prévues aux prochains feux : 20 s, ?", stripDescription(listOf(stop(20.0), stop(55.0, known = false))))
+            assertEquals("Plus de feu sur le parcours", stripDescription(emptyList()))
+        }
+    }
+
+    @Test
     fun pace_isGivenPerKilometre() = assertEquals("6:05 /km", formatPace(365))
 }

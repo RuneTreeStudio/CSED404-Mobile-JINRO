@@ -86,3 +86,12 @@ fun timed(route: Route, departureMs: Long, speed: Double, waits: LightWaits): Ro
     val ahead = RouteFollower(route).ahead(departureMs, speed, waits)
     return Route(route.corners, route.line, route.metres, ahead.seconds, ahead.lights, route.drawn)
 }
+
+/**
+ * What is left of the route, from where the runner is, for a departure at [departureMs]: to choose when to set off
+ * again after a pause, with [Departure.best].
+ */
+fun RouteFollower.rest(departureMs: Long, speed: Double, waits: LightWaits): Route {
+    val ahead = ahead(departureMs, speed, waits)
+    return Route(route.corners, route.line, ahead.metres, ahead.seconds, ahead.lights, route.drawn)
+}

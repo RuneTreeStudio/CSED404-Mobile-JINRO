@@ -24,6 +24,8 @@ import com.mobilecomputing.manual_data_logger.routing.RoutingConfig
 import com.mobilecomputing.manual_data_logger.routing.RunPlan
 import com.mobilecomputing.manual_data_logger.routing.RunPlanner
 import com.mobilecomputing.manual_data_logger.routing.RunRequest
+import com.mobilecomputing.manual_data_logger.routing.SteadyAhead
+import com.mobilecomputing.manual_data_logger.routing.rest
 import com.mobilecomputing.manual_data_logger.routing.StartupMeter
 import com.mobilecomputing.manual_data_logger.routing.WithStartup
 import com.mobilecomputing.manual_data_logger.routing.StreetGraph
@@ -60,6 +62,8 @@ import kotlin.math.abs
  * @property replanned true for a moment after the runner left the route or changed pace, and got another one
  * @property problem why there is no route
  * @property habit the name of the saved route being run again, which is followed as it is, never planned again
+ * @property paused true while the runner stopped following, for a drink say: nothing is followed or planned meanwhile
+ * @property doneMetres run on the routes followed before [route], since the start: each new plan starts where the runner is
  */
 data class RouteState(
     val choosing: Boolean = false,
@@ -76,7 +80,9 @@ data class RouteState(
     val replanned: Boolean = false,
     val busy: Boolean = false,
     val problem: RouteProblem? = null,
-    val habit: String? = null
+    val habit: String? = null,
+    val paused: Boolean = false,
+    val doneMetres: Double = 0.0
 ) {
     val speed: Double get() = 1000.0 / secondsPerKm
 }
@@ -86,14 +92,17 @@ enum class RouteProblem { NO_POSITION, OFF_THE_MAP, NO_WAY }
 
 /**
  * @property metres from the start of the route
+ * @property ahead as the screen shows it: its waits are taken again only every few seconds, see [SteadyAhead]
  * @property pace measured, in metres per second. Null until enough of the run is known.
+ * @property arrivalMs when the runner should be at the end, wall clock, as steady as [ahead]
  */
 class RouteProgress(
     val metres: Double,
     val ahead: Ahead,
     val isOff: Boolean,
     val hasArrived: Boolean,
-    val pace: Double? = null
+    val pace: Double? = null,
+    val arrivalMs: Long = 0
 )
 
 /** The route that the user is choosing, or following. Everything is worked out on the phone. */
@@ -113,6 +122,8 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
     private var home: GeoPoint? = null // where a loop ends
     private var pace = PaceMeter() // of this run, kept when the route is planned again
     private var plannedAtMs = 0L
+    private val steady = SteadyAhead()
+    private var departFrom = 0.0 // metres along the route where the runner sets off: its start, or where they resumed
 
     init {
         viewModelScope.launch {
@@ -178,7 +189,40 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
         planning?.cancel()
         follower = null
         home = null
+        steady.reset()
         _state.update { RouteState(secondsPerKm = it.secondsPerKm) }
+    }
+
+    /** Stops following for a while: the waits foreseen will no longer hold, so nothing is shown or planned until [resume]. */
+    fun pause() {
+        val state = _state.value
+        if (!state.running || state.busy || state.paused || state.progress?.hasArrived == true) return
+        _state.update { it.copy(paused = true) }
+    }
+
+    /**
+     * Times the rest of the route again from where the runner is, with a countdown to the best moment to leave, as at the
+     * start. A planned route is planned again from there; a saved one is followed as it is.
+     */
+    fun resume() {
+        val state = _state.value
+        if (!state.paused) return
+        _state.update { it.copy(paused = false) }
+        steady.reset()
+        val follower = follower ?: return
+        val fix = SensingSession.state.value.fix ?: return // followed on from the next position, without a countdown
+        if (state.habit != null) restartSaved(follower, fix) else replan(fix, follower, restart = true)
+    }
+
+    /** A saved route goes on from the place on it nearest the runner, at the best moment in the next minute. */
+    private fun restartSaved(follower: RouteFollower, fix: Fix) {
+        follower.onPosition(fix.elapsedMs, fix.place, fix.accuracy.toDouble())
+        val state = _state.value
+        val speed = pace.speed ?: state.plannedSpeed ?: state.speed
+        val (departureMs, _) = Departure.best(GpsClock.nowMs(), { follower.rest(it, speed, waits) }, { it })!!
+        departFrom = follower.metres
+        _state.update { it.copy(departed = false, departureMs = departureMs) }
+        follow(fix)
     }
 
     private fun change(edit: (RouteState) -> RouteState) {
@@ -254,12 +298,14 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
     private fun startFollowing(route: Route, reached: List<Double>) {
         follower = RouteFollower(route)
         this.reached = reached
+        departFrom = 0.0
         SensingSession.state.value.fix?.let(::follow)
     }
 
     private fun follow(fix: Fix) {
         val follower = follower ?: return
-        if (_state.value.progress?.hasArrived == true) return
+        val current = _state.value
+        if (current.progress?.hasArrived == true || current.paused) return
         val before = follower.metres
         follower.onPosition(fix.elapsedMs, fix.place, fix.accuracy.toDouble())
         pace.onFix(fix.elapsedMs, fix.speed?.toDouble())
@@ -267,24 +313,24 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
         val measured = pace.speed
         val justReached = reached.count { it > before && it <= follower.metres }
         val nowMs = GpsClock.nowMs()
-        val leaving = !_state.value.departed &&
-            ((fix.speed ?: 0f) >= RoutingConfig.MIN_MOVING_SPEED || follower.metres >= RoutingConfig.DEPARTED_M)
+        val leaving = !current.departed && ((fix.speed ?: 0f) >= RoutingConfig.MIN_MOVING_SPEED ||
+            follower.metres - departFrom >= RoutingConfig.DEPARTED_M)
         // The waits were foreseen for this departure: leaving at another time, they no longer hold.
-        val leftOffTime = leaving && abs(nowMs - _state.value.departureMs) > RoutingConfig.DEPARTURE_OFF_MS
+        val leftOffTime = leaving && abs(nowMs - current.departureMs) > RoutingConfig.DEPARTURE_OFF_MS
+        val fromMs = if (current.departed || leaving) nowMs else maxOf(nowMs, current.departureMs)
+        val live = follower.ahead(fromMs, measured ?: current.plannedSpeed ?: current.speed, waits)
+        val shown = steady.update(nowMs, fromMs, follower.route, follower.metres, live)
         _state.update {
             it.copy(
                 passed = (it.passed + justReached).coerceAtMost(it.points.size),
                 departed = it.departed || leaving,
                 progress = RouteProgress(
                     metres = follower.metres,
-                    ahead = follower.ahead(
-                        if (it.departed || leaving) nowMs else maxOf(nowMs, it.departureMs),
-                        measured ?: it.plannedSpeed ?: it.speed,
-                        waits
-                    ),
+                    ahead = shown.ahead,
                     isOff = follower.isOff,
                     hasArrived = follower.hasArrived,
-                    pace = measured
+                    pace = measured,
+                    arrivalMs = shown.arrivalMs
                 )
             )
         }
@@ -305,18 +351,25 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
         return nowMs + (wait * 1000).toLong()
     }
 
-    /** From where the runner is now, through the points still to reach. Until it works, the old route stays. */
-    private fun replan(fix: Fix, old: RouteFollower) {
+    /**
+     * From where the runner is now, through the points still to reach. Until it works, the old route stays.
+     *
+     * @param restart after a pause: with a countdown to the best moment to set off again, rather than right away
+     */
+    private fun replan(fix: Fix, old: RouteFollower, restart: Boolean = false) {
         val state = _state.value
+        val done = old.metres // the new route starts there
         val request = RunRequest(
             start = fix.place,
             points = stops(state).ifEmpty { listOf(old.route.line.last()) },
             course = fix.course?.toDouble()?.takeIf { (fix.speed ?: 0f) >= MIN_SPEED_FOR_COURSE }
         )
-        plan(request, state) { plan, departureMs ->
+        plan(request, state, searchDeparture = restart) { plan, departureMs ->
             if (plan !is RunPlan.Found) return@plan // tried again at the next position
             show(plan, departureMs)
+            _state.update { it.copy(doneMetres = it.doneMetres + done, departed = it.departed && !restart) }
             startFollowing(plan.route, plan.reached)
+            if (restart) return@plan
             notice?.cancel()
             notice = viewModelScope.launch {
                 _state.update { it.copy(replanned = true) }

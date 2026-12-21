@@ -22,11 +22,16 @@ data class CycleMarker(
 /** A light without any cycle yet. @property probable the map is not sure that there is one */
 data class PlainMarker(val lightId: String, val position: GeoPoint, val probable: Boolean, val selected: Boolean)
 
+/** A light still ahead on the route being followed. */
+data class PinnedLight(val lightId: String, val position: GeoPoint)
+
 private const val PLAIN_ZOOM = 16.5 // closer out, hundreds of grey dots would hide the map
 private const val DETAIL_ZOOM = 17.0 // closer out, the lights of one intersection overlap too much
 private const val TAP_RADIUS_DP = 28f
 private const val DOT_REACH_DP = 11f // a selected dot, with its ring
 private const val DETAILED_REACH_DP = 20.5f
+private const val MIN_PIN_SCALE = 0.55f // the far pins of a tilted map, still big enough to read
+private const val MAX_PIN_SCALE = 1.1f // the near ones, under the runner
 
 private const val GREEN = 0xFF2E7D32.toInt()
 private const val RED = 0xFFC62828.toInt()
@@ -41,10 +46,22 @@ fun lightMarkerReachDp(zoom: Double): Float = if (zoom >= DETAIL_ZOOM) DETAILED_
  * Each light with its expected colour and countdown, and an arc that empties as the colour runs out: closer out,
  * the arc alone. The less reliable, the paler. A small grey dot is a light to log,
  * hollow if it is only probable.
+ *
+ * While a route is followed, its lights still ahead stand as pins (see [LightPinPainter]), as big as the zoom and the
+ * distance allow, and the other lights shrink to dots.
  */
-class CycleOverlay(private val density: Float, private val onTap: (String) -> Unit) : Overlay() {
+class CycleOverlay(private val density: Float, private val onTap: (String) -> Unit) : Overlay(), Upright {
     var markers = emptyList<CycleMarker>()
     var plain = emptyList<PlainMarker>()
+
+    /** The lights ahead on the route being followed, in its order. */
+    var pinned = emptyList<PinnedLight>()
+
+    /** True while a route is followed: only its lights stand out. */
+    var onRoute = false
+
+    val pinPainter = LightPinPainter(density)
+    override var tilted = false
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -53,27 +70,69 @@ class CycleOverlay(private val density: Float, private val onTap: (String) -> Un
         typeface = Typeface.DEFAULT_BOLD
     }
     private val box = RectF()
+    private var targets = emptyList<Target>() // as last drawn, for taps
 
-    override fun draw(canvas: Canvas, projection: Projection) {
-        val detailed = projection.zoomLevel >= DETAIL_ZOOM
-        if (projection.zoomLevel >= PLAIN_ZOOM) for (marker in plain) drawPlain(canvas, projection, marker)
+    /** Where a tap opens a light: within [reach] of ([x], [y]) on the screen. */
+    private class Target(val lightId: String, val x: Float, val y: Float, val reach: Float)
+
+    override fun draw(canvas: Canvas, projection: Projection) = drawFlat(canvas, projection)
+
+    override fun drawUpright(canvas: Canvas, places: ScreenPlaces) {
+        val drawn = mutableListOf<Target>()
+        if (onRoute) drawRoute(canvas, places, drawn) else drawAll(canvas, places, drawn)
+        targets = drawn
+    }
+
+    private fun drawAll(canvas: Canvas, places: ScreenPlaces, drawn: MutableList<Target>) {
+        val zoom = places.projection.zoomLevel
+        val reach = TAP_RADIUS_DP * density
+        if (zoom >= PLAIN_ZOOM) for (marker in plain) {
+            val at = places.at(marker.position)
+            drawPlain(canvas, at.x, at.y, marker)
+            drawn += Target(marker.lightId, at.x, at.y, reach)
+        }
         // The selected one last, so it is never hidden.
         for (marker in markers.sortedBy { it.selected }) {
-            val centre = projection.toPixels(marker.position, null)
-            val x = centre.x.toFloat()
-            val y = centre.y.toFloat()
-            // Turned back against the map: the countdown reads upright and the arc starts at the top of the screen.
-            canvas.save()
-            canvas.rotate(-projection.orientation, x, y)
-            if (detailed) drawDetailed(canvas, x, y, marker) else drawDot(canvas, x, y, marker)
-            canvas.restore()
+            val at = places.at(marker.position)
+            if (zoom >= DETAIL_ZOOM) drawDetailed(canvas, at.x, at.y, marker) else drawDot(canvas, at.x, at.y, marker)
+            drawn += Target(marker.lightId, at.x, at.y, reach)
         }
     }
 
-    private fun drawPlain(canvas: Canvas, projection: Projection, marker: PlainMarker) {
-        val centre = projection.toPixels(marker.position, null)
-        val x = centre.x.toFloat()
-        val y = centre.y.toFloat()
+    /** The lights ahead as pins, the far ones first so that the near ones stand in front; the others as dots. */
+    private fun drawRoute(canvas: Canvas, places: ScreenPlaces, drawn: MutableList<Target>) {
+        val zoom = places.projection.zoomLevel
+        val reach = TAP_RADIUS_DP * density
+        val ahead = pinned.distinctBy { it.lightId } // a route may come back to a light
+        val ids = ahead.mapTo(HashSet()) { it.lightId }
+        val byId = markers.associateBy { it.lightId }
+        for (marker in markers) if (marker.lightId !in ids) {
+            val at = places.at(marker.position)
+            drawDot(canvas, at.x, at.y, marker)
+            drawn += Target(marker.lightId, at.x, at.y, reach)
+        }
+        class Pin(val light: PinnedLight, val at: OnScreen, val scale: Float, val detail: PinDetail, val head: PinHead)
+        val placed = ahead.map { light ->
+            val at = places.at(light.position)
+            val scale = at.scale.coerceIn(MIN_PIN_SCALE, MAX_PIN_SCALE)
+            val detail = pinDetail(zoom, at.scale)
+            Pin(light, at, scale, detail, pinPainter.head(at.x, at.y, detail, scale))
+        }
+        val standing = placed.filter { it.detail != PinDetail.DOT }
+        val kept = standing.zip(keptPins(standing.map { it.head })).filter { it.second }.mapTo(HashSet()) { it.first }
+        for (pin in placed.filter { it !in kept }) {
+            val forecast = byId[pin.light.lightId]?.forecast ?: Forecast.Unknown(null)
+            drawDot(canvas, pin.at.x, pin.at.y, CycleMarker(pin.light.lightId, pin.light.position, forecast, false))
+            drawn += Target(pin.light.lightId, pin.at.x, pin.at.y, reach)
+        }
+        for (pin in placed.filter { it in kept }.sortedBy { it.at.y }) {
+            val forecast = byId[pin.light.lightId]?.forecast ?: Forecast.Unknown(null)
+            pinPainter.draw(canvas, pin.at.x, pin.at.y, forecast, pin.detail, pin.scale)
+            drawn += Target(pin.light.lightId, pin.head.x, pin.head.y, maxOf(reach, pin.head.radius + 6 * density))
+        }
+    }
+
+    private fun drawPlain(canvas: Canvas, x: Float, y: Float, marker: PlainMarker) {
         fill.color = if (marker.selected) INK else WHITE
         canvas.drawCircle(x, y, (if (marker.selected) 8 else 6) * density, fill)
         fill.color = UNKNOWN
@@ -149,15 +208,14 @@ class CycleOverlay(private val density: Float, private val onTap: (String) -> Un
         canvas.drawCircle(x, y, radius, line)
     }
 
+    /** Compared on the screen, where the pins stand above their lights. The last one drawn is on top. */
     override fun onSingleTapConfirmed(event: MotionEvent, mapView: MapView): Boolean {
-        val visible = markers.map { it.lightId to it.position } +
-            if (mapView.projection.zoomLevel >= PLAIN_ZOOM) plain.map { it.lightId to it.position } else emptyList()
-        val (id, distance) = visible.map { (id, position) ->
-            val centre = mapView.projection.toPixels(position, null)
-            id to hypot(centre.x - event.x, centre.y - event.y)
-        }.minByOrNull { it.second } ?: return false
-        if (distance > TAP_RADIUS_DP * density) return false
-        onTap(id)
+        val tap = mapView.screenPlaces().tap(event.x, event.y)
+        val target = targets.asReversed()
+            .map { it to hypot(it.x - tap.x, it.y - tap.y) }
+            .filter { (target, distance) -> distance <= target.reach }
+            .minByOrNull { it.second }?.first ?: return false
+        onTap(target.lightId)
         return true
     }
 }

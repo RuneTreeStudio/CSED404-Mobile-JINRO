@@ -100,12 +100,9 @@ fun RunsPanel(
     val shown = track
     when {
         shown != null && shown.finished -> SaveRunCard(shown, runs, onResume = { start(runs::reopen) })
-        shown != null -> PanelStack {
-            if (route.running || route.busy) FollowCard(route, routeViewModel, onRecord = null)
-            RecordingCard(shown, state, runs)
-        }
+        shown != null -> RecordingCard(shown, state, runs)
         route.choosing -> RoutePanel(route, routeViewModel, onSave = runs::savePlanned)
-        route.running || route.busy -> FollowCard(route, routeViewModel, onRecord = record)
+        route.running || route.busy -> FollowPanel(route, routeViewModel)
         selected != null -> SavedRunCard(
             selected,
             selectedLights,
@@ -252,7 +249,7 @@ private fun RecordingCard(track: TrackState, state: SensingState, runs: RunsView
             if (track.paused) {
                 Button(onClick = runs::resume) { ButtonLabel(Icons.Rounded.PlayArrow, resumeLabel()) }
             } else {
-                OutlinedButton(onClick = runs::pause) { ButtonLabel(Icons.Rounded.Pause, "Pause") }
+                OutlinedButton(onClick = runs::pause) { ButtonLabel(Icons.Rounded.Pause, pauseLabel()) }
             }
             Spacer(Modifier.weight(1f))
             Button(
@@ -321,47 +318,6 @@ private fun SaveRunCard(track: TrackState, runs: RunsViewModel, onResume: () -> 
             },
             onDismiss = { discarding = false }
         )
-    }
-}
-
-/**
- * A planned or saved route being followed, and what can be done meanwhile.
- *
- * @param onRecord null while the run is already recorded
- */
-@Composable
-private fun FollowCard(route: RouteState, viewModel: RouteViewModel, onRecord: (() -> Unit)?) {
-    val arrived = route.progress?.hasArrived == true
-    PanelStack {
-        RouteProgressBar(route, onClose = viewModel::clear)
-        FloatingPanel {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    when {
-                        route.route == null && route.habit != null ->
-                            tr("Working out the waits at the lights…", "Calcul des attentes aux feux…")
-                        route.route == null -> planningRoute()
-                        else -> route.habit.orEmpty()
-                    },
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (route.habit == null && !arrived) TextButton(onClick = viewModel::choose) { Text(tr(
-                    "Change",
-                    "Changer"
-                )) }
-                if (onRecord != null) TextButton(onClick = onRecord) { Text(tr("Record", "Enregistrer")) }
-                if (!arrived) TextButton(onClick = viewModel::clear) { Text(stopLabel()) }
-            }
-        }
     }
 }
 
@@ -482,6 +438,6 @@ private fun Confirm(title: String, text: String, onConfirm: () -> Unit, onDismis
     )
 }
 
-private fun resumeLabel() = tr("Resume", "Reprendre")
+fun resumeLabel() = tr("Resume", "Reprendre")
 
 private fun renameLabel() = tr("Rename", "Renommer")

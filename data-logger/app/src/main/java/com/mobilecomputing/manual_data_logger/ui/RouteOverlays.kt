@@ -4,7 +4,6 @@ import android.graphics.Canvas
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.Point
 import android.graphics.Typeface
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -35,17 +34,12 @@ fun List<LightStop>.waitMarks(crossings: List<Crossing>): List<WaitMark> {
     }
 }
 
-/** Draws as if the map was not turned, so that texts stay readable. Places then come from [onScreen]. */
+/** Draws as if the map was not turned, so that texts stay readable. Places then come from [ScreenPlaces]. */
 fun Canvas.upright(projection: Projection, draw: () -> Unit) {
     save()
     concat(projection.invertedScaleRotateCanvasMatrix)
     draw()
     restore()
-}
-
-fun Projection.onScreen(place: MapPoint): Point {
-    val turned = toPixels(place, null)
-    return rotateAndScalePoint(turned.x, turned.y, null)
 }
 
 /** Goes under the crossings, so that they stay readable. */
@@ -114,10 +108,11 @@ class TrackLineOverlay(private val density: Float) : Overlay() {
 }
 
 /** The chosen points, numbered, and the wait at each light. */
-class RouteMarksOverlay(private val density: Float) : Overlay() {
+class RouteMarksOverlay(private val density: Float) : Overlay(), Upright {
     var points = emptyList<GeoPoint>()
     var passed = 0
     var waits = emptyList<WaitMark>()
+    override var tilted = false
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -126,29 +121,31 @@ class RouteMarksOverlay(private val density: Float) : Overlay() {
         typeface = Typeface.DEFAULT_BOLD
     }
 
-    override fun draw(canvas: Canvas, projection: Projection) = canvas.upright(projection) {
+    override fun draw(canvas: Canvas, projection: Projection) = drawFlat(canvas, projection)
+
+    override fun drawUpright(canvas: Canvas, places: ScreenPlaces) {
         // Lights too close to each other at this zoom share a label, so that none hides another.
-        val groups = mutableListOf<Pair<Point, MutableList<String>>>()
+        val groups = mutableListOf<Pair<OnScreen, MutableList<String>>>()
         for (wait in waits) {
-            val at = projection.at(wait.place)
+            val at = places.at(wait.place)
             val near = groups.find { (first, _) ->
                 abs(first.x - at.x) < 52 * density && abs(first.y - at.y) < 28 * density
             }
             if (near != null) near.second += wait.text else groups += at to mutableListOf(wait.text)
         }
         // Above the light's marker, which is drawn over them: clear of it, so neither hides the other.
-        val lift = (lightMarkerReachDp(projection.zoomLevel) + PILL_HALF_DP + 2) * density
+        val lift = (lightMarkerReachDp(places.projection.zoomLevel) + PILL_HALF_DP + 2) * density
         for ((at, texts) in groups) {
-            label(canvas, at.x.toFloat(), at.y - lift, texts.joinToString(" · "), Color.White, ROUTE_COLOR)
+            label(canvas, at.x, at.y - lift, texts.joinToString(" · "), Color.White, ROUTE_COLOR)
         }
         points.forEachIndexed { i, point ->
             if (i < passed) return@forEachIndexed
-            val at = projection.at(point)
-            label(canvas, at.x.toFloat(), at.y.toFloat(), "${i + 1}", ROUTE_COLOR, Color.White)
+            val at = places.at(point)
+            label(canvas, at.x, at.y, "${i + 1}", ROUTE_COLOR, Color.White)
         }
     }
 
-    private fun Projection.at(place: GeoPoint): Point = onScreen(MapPoint(place.lat, place.lon))
+    private fun ScreenPlaces.at(place: GeoPoint): OnScreen = at(MapPoint(place.lat, place.lon))
 
     private fun label(canvas: Canvas, x: Float, y: Float, label: String, back: Color, ink: Color) {
         val height = (PILL_HALF_DP - PILL_RIM_DP) * density

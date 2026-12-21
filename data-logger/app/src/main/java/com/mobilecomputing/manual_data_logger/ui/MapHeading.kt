@@ -41,13 +41,26 @@ enum class LocateButton {
     NO_PERMISSION, // a crossed-out dot: asks for the position
     CENTER, // a dot: centres the map on the user
     COMPASS_OFF, // a grey compass: the map is on the user, north up or turned by hand; turns it where they face
-    COMPASS_ON // a coloured compass: the map turns where the user faces; puts the north back up
+    COMPASS_ON, // a coloured compass: the map turns where the user faces; puts the north back up
+    NAV_OFF, // a grey arrow: a route is followed on a flat map; leans it back, seen from behind the runner
+    NAV_ON // a coloured arrow: the route is seen from behind the runner; puts the map flat, north up
 }
 
-/** While a route is chosen, the north stays up, so the compass cannot be turned on. */
-fun locateButton(granted: Boolean, following: Boolean, headingUp: Boolean, choosing: Boolean): LocateButton = when {
+/**
+ * While a route is chosen, the north stays up, so the compass cannot be turned on. While one is followed in its tab
+ * ([navigating]), the button goes between the navigation view ([navView]) and the flat map instead.
+ */
+fun locateButton(
+    granted: Boolean,
+    following: Boolean,
+    headingUp: Boolean,
+    choosing: Boolean,
+    navigating: Boolean = false,
+    navView: Boolean = false
+): LocateButton = when {
     !granted -> LocateButton.NO_PERMISSION
     !following -> LocateButton.CENTER
+    navigating -> if (navView) LocateButton.NAV_ON else LocateButton.NAV_OFF
     headingUp && !choosing -> LocateButton.COMPASS_ON
     else -> LocateButton.COMPASS_OFF
 }

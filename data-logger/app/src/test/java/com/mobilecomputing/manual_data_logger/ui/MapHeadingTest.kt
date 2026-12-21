@@ -35,4 +35,13 @@ class MapHeadingTest {
         assertEquals(LocateButton.COMPASS_ON, locateButton(granted = true, following = true, headingUp = true, choosing = false))
         assertEquals(LocateButton.COMPASS_OFF, locateButton(granted = true, following = true, headingUp = true, choosing = true))
     }
+
+    @Test
+    fun locateButton_alongARoute_goesBetweenTheNavigationViewAndTheFlatMap() {
+        fun button(following: Boolean, navView: Boolean) =
+            locateButton(granted = true, following, headingUp = true, choosing = false, navigating = true, navView = navView)
+        assertEquals(LocateButton.NAV_ON, button(following = true, navView = true))
+        assertEquals(LocateButton.NAV_OFF, button(following = true, navView = false))
+        assertEquals("moved away: back to the runner first", LocateButton.CENTER, button(following = false, navView = true))
+    }
 }

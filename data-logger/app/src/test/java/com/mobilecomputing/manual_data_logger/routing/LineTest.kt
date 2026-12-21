@@ -56,6 +56,15 @@ class LineTest {
     }
 
     @Test
+    fun theBearingAhead_looksPastTheNextBend() {
+        val line = listOf(point(0.0, 0.0), point(0.0, 100.0), point(100.0, 100.0)) // north, then east
+        assertEquals(0.0, line.bearingAhead(20.0, 40.0)!!, 0.1)
+        assertEquals("the corner ahead already counts", 45.0, line.bearingAhead(80.0, 40.0)!!, 0.5)
+        assertEquals(90.0, line.bearingAhead(150.0, 40.0)!!, 0.1)
+        assertEquals("at the end", null, line.bearingAhead(200.0, 40.0))
+    }
+
+    @Test
     fun noOffset_keepsTheLine() {
         val line = listOf(point(0.0, 0.0), point(100.0, 0.0))
         assertSame(line, line.offsetBy(0.0))

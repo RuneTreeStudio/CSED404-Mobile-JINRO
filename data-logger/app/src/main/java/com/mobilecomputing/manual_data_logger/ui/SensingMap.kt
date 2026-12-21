@@ -11,6 +11,8 @@ import android.graphics.Typeface
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.ViewConfiguration
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,6 +64,7 @@ import com.mobilecomputing.manual_data_logger.data.location.LocationService
 import com.mobilecomputing.manual_data_logger.data.sensor.CompassReading
 import com.mobilecomputing.manual_data_logger.geo.angleBetween
 import com.mobilecomputing.manual_data_logger.geo.normalizeDegrees
+import com.mobilecomputing.manual_data_logger.routing.bearingAhead
 import com.mobilecomputing.manual_data_logger.routing.cutAt
 import com.mobilecomputing.manual_data_logger.routing.GeoPoint as RoutePoint
 import com.mobilecomputing.manual_data_logger.sensing.Fix
@@ -82,7 +85,6 @@ import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
 import org.osmdroid.views.Projection
-import org.osmdroid.views.overlay.CopyrightOverlay
 import org.osmdroid.views.overlay.FolderOverlay
 import org.osmdroid.views.overlay.Overlay
 import org.osmdroid.views.overlay.Polyline
@@ -100,6 +102,9 @@ val POHANG = GeoPoint(36.019, 129.343)
 private const val TURN_STEP_MS = 33L
 private const val MOVE_MS = 400L // shorter than the time between two fixes
 private const val CHOOSING_ZOOM = 15.0
+private const val NAV_ZOOM = 17.5 // a route followed: steady, rather than the zoom of each tier
+private const val TILT_MS = 400
+private const val COURSE_AHEAD_M = 40.0 // the map turns to where the route goes this far ahead
 private const val DRAWING_ZOOM = 20.0
 private const val TAP_TOLERANCE_DP = 28f
 private const val PREVIEW_ROOM_BELOW = 0.8 // of the height of a saved run, left free under it for the sheet
@@ -125,6 +130,9 @@ private val CREDITS_ABOVE = 4.dp // from the bottom of the map, or the top of th
  * @param preview a saved run the user looks at: the map shows it whole
  * @param bottomInset how high the panels floating over the bottom of the map reach: its buttons and credits stay above
  * @param recentre each new value centres the map on the user, who it then follows, as the position button does
+ * @param navigating a route is followed in its tab: the map leans back, as seen from behind the runner, and turns
+ * where the route goes, until the user puts it flat
+ * @param topInset how low the banner floating over the top of the map reaches
  */
 @OptIn(ExperimentalPermissionsApi::class)
 @Composable
@@ -152,6 +160,8 @@ fun SensingMap(
     preview: List<RoutePoint>? = null,
     bottomInset: Dp = 0.dp,
     recentre: Int = 0,
+    navigating: Boolean = false,
+    topInset: Dp = 0.dp,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -160,6 +170,9 @@ fun SensingMap(
     var following by remember { mutableStateOf(true) }
     var headingUp by rememberSaveable { mutableStateOf(false) }
     var turnedByHand by remember { mutableStateOf(false) } // then the map stays as the user left it
+    var navLeft by remember { mutableStateOf(false) } // the user put the map of the route flat
+    val navView = navigating && !navLeft
+    val inNavView by rememberUpdatedState(navView)
     // Where the north is on screen, clockwise from up. Read by the needle only, so the map is not recomposed as it turns.
     val mapOrientation = remember { mutableFloatStateOf(0f) }
     val scope = rememberCoroutineScope()
@@ -202,7 +215,7 @@ fun SensingMap(
     }
     val cycleLayer = remember { CycleOverlay(context.resources.displayMetrics.density) { onLightTap(it) } }
     val pointLayer = remember { PointOverlay(context.resources.displayMetrics.density) }
-    val credits = remember { CopyrightOverlay(context) }
+    val credits = remember { UprightCredits(context) }
     val mapView = remember {
         createMapView(context).apply {
             isTilesScaledToDpi = true
@@ -220,7 +233,7 @@ fun SensingMap(
                 )
             )
             val gestures = MapGestures(this) {
-                headingUp = false
+                if (!inNavView) headingUp = false // the choice of the Tracking tab, kept
                 turnedByHand = true
             }
             onTouch(touching, gestures) { following = false }
@@ -258,6 +271,13 @@ fun SensingMap(
     LaunchedEffect(lights) {
         cycleLayer.markers = lights.cycles
         cycleLayer.plain = lights.toLog
+        cycleLayer.pinned = lights.pinned
+        cycleLayer.onRoute = lights.onRoute
+        mapView.invalidate()
+    }
+    val figures = rememberPinFigures()
+    LaunchedEffect(figures) {
+        cycleLayer.pinPainter.figures = figures
         mapView.invalidate()
     }
     LaunchedEffect(points) {
@@ -309,8 +329,11 @@ fun SensingMap(
     )
     // Choosing a route is easier with the north up, and the map must not turn while the user looks around.
     val turning by rememberUpdatedState(headingUp && !route.choosing)
-    val held by rememberUpdatedState(!following && headingUp && !route.choosing)
+    val held by rememberUpdatedState(!following && (headingUp || navView) && !route.choosing)
     val byHand by rememberUpdatedState(turnedByHand)
+    // Along a route, the way it goes rather than the compass, which wanders while the runner waits at a light.
+    val courseUp by rememberUpdatedState(navView && following && !turnedByHand)
+    val routeCourse by rememberUpdatedState(remember(route.route, route.progress) { route.courseAhead() })
     LaunchedEffect(Unit) {
         while (true) {
             delay(TURN_STEP_MS)
@@ -322,6 +345,7 @@ fun SensingMap(
 
             val shown = normalizeDegrees(-mapView.mapOrientation.toDouble())
             val target = when {
+                courseUp -> routeCourse ?: live.heading?.degrees ?: shown
                 turning -> live.heading?.degrees ?: shown
                 byHand -> shown
                 else -> 0.0
@@ -334,7 +358,7 @@ fun SensingMap(
         }
     }
 
-    LaunchedEffect(route, crossings) {
+    LaunchedEffect(route, crossings, navigating) {
         // Drawn on the pavements, while the runner is followed along the middle of the streets.
         val (done, left) = route.route?.let { it.drawn.line.cutAt(it.drawnMetres(route.progress?.metres ?: 0.0)) }
             ?: Pair(emptyList(), emptyList())
@@ -342,7 +366,9 @@ fun SensingMap(
         routeLine.left = left
         routeMarks.points = route.points
         routeMarks.passed = route.passed
-        routeMarks.waits = (route.progress?.ahead?.lights ?: route.route?.lights.orEmpty()).waitMarks(crossings)
+        // Followed in its tab, the lights stand as pins showing what they do now, and the waits are in the card.
+        routeMarks.waits = if (navigating) emptyList()
+        else (route.progress?.ahead?.lights ?: route.route?.lights.orEmpty()).waitMarks(crossings)
         mapView.invalidate()
     }
 
@@ -372,7 +398,7 @@ fun SensingMap(
     }
 
     // Zooms only when the tier changes, so the user's own zoom is kept in between.
-    val zoom = state.tier.zoom
+    val zoom = if (navView) NAV_ZOOM else state.tier.zoom
     var appliedZoom by remember { mutableStateOf<Double?>(null) }
     LaunchedEffect(route.choosing) {
         // A wide view to choose where to go, which must not move under the finger.
@@ -384,6 +410,22 @@ fun SensingMap(
         following = !route.choosing
         if (route.choosing) turnedByHand = false
     }
+    // A route set off on: seen from behind the runner, whatever the map showed before.
+    LaunchedEffect(navigating) {
+        if (!navigating) return@LaunchedEffect
+        navLeft = false
+        turnedByHand = false
+        following = true
+        appliedZoom = null
+    }
+    LaunchedEffect(navView) {
+        animate(mapView.nav, if (navView) 1f else 0f, animationSpec = tween(TILT_MS)) { value, _ -> mapView.nav = value }
+    }
+    val insets = with(LocalDensity.current) { topInset.toPx() to bottomInset.toPx() }
+    LaunchedEffect(insets) { mapView.setInsets(insets.first, insets.second) }
+    val fadeColor = MaterialTheme.colorScheme.surface.toArgb()
+    LaunchedEffect(fadeColor) { mapView.fadeColor = fadeColor }
+
     // Asked from outside the map, when a run starts being recorded. Right away, even before the session's first fix.
     LaunchedEffect(recentre) {
         if (recentre == 0) return@LaunchedEffect
@@ -411,6 +453,7 @@ fun SensingMap(
         Legend(
             open = legendOpen,
             withRoute = route.route != null,
+            followed = navigating,
             withTrack = track.any { it.size >= 2 },
             withPreview = preview != null,
             onToggle = { legendOpen = !legendOpen },
@@ -428,15 +471,17 @@ fun SensingMap(
             NorthButton(mapOrientation) {
                 headingUp = false
                 turnedByHand = false // the map then turns back to the north
+                if (navigating) navLeft = true // and lies flat
             }
             actions()
-            val button = locateButton(granted, following, headingUp, route.choosing)
+            val button = locateButton(granted, following, headingUp, route.choosing, navigating, navView)
             LocateFab(button, enabled = !(route.choosing && button == LocateButton.COMPASS_OFF)) {
                 when (button) {
                     LocateButton.NO_PERMISSION -> locationPermissions.launchMultiplePermissionRequest()
                     LocateButton.CENTER -> {
                         appliedZoom = null
                         following = true
+                        if (navigating) turnedByHand = false // back to where the route goes
                         // Without a session there is no position to follow: the map is centred once.
                         if (fix == null) scope.launch {
                             LocationService(context).getCurrentLocation()?.let {
@@ -449,6 +494,15 @@ fun SensingMap(
                         turnedByHand = false
                     }
                     LocateButton.COMPASS_ON -> headingUp = false
+                    LocateButton.NAV_ON -> {
+                        navLeft = true
+                        turnedByHand = false
+                    }
+                    LocateButton.NAV_OFF -> {
+                        navLeft = false
+                        turnedByHand = false
+                        appliedZoom = null
+                    }
                 }
             }
         }
@@ -486,11 +540,14 @@ private fun LocateFab(button: LocateButton, enabled: Boolean, onClick: () -> Uni
         LocateButton.COMPASS_OFF ->
             Icons.Rounded.Explore to tr("Turn the map with my heading", "Tourner la carte selon ma direction")
         LocateButton.COMPASS_ON -> Icons.Rounded.Explore to northUp()
+        LocateButton.NAV_ON -> Icons.Rounded.Navigation to tr("Flat map", "Carte à plat")
+        LocateButton.NAV_OFF -> Icons.Rounded.Navigation to tr("Navigation view", "Vue de navigation")
     }
-    val active = button == LocateButton.CENTER || button == LocateButton.COMPASS_ON
+    val on = button == LocateButton.COMPASS_ON || button == LocateButton.NAV_ON
+    val active = button == LocateButton.CENTER || on
     SmallFloatingActionButton(
         onClick = { if (enabled) onClick() },
-        containerColor = if (button == LocateButton.COMPASS_ON) colors.primaryContainer else colors.surface,
+        containerColor = if (on) colors.primaryContainer else colors.surface,
         contentColor = if (active) colors.primary else colors.onSurfaceVariant
     ) {
         Icon(icon, contentDescription = description)
@@ -525,6 +582,7 @@ fun isStale(fix: Fix?): Boolean {
 private fun Legend(
     open: Boolean,
     withRoute: Boolean,
+    followed: Boolean,
     withTrack: Boolean,
     withPreview: Boolean,
     onToggle: () -> Unit,
@@ -547,7 +605,12 @@ private fun Legend(
                 LegendRow(CROSSING_COLOR, tr("With a light", "Avec feu"))
                 LegendRow(CROSSING_COLOR, tr("Likely light", "Feu probable"), dashed = true)
                 LegendRow(NO_SIGNAL_COLOR, tr("No known light", "Sans feu connu"), thickness = 2.dp)
-                if (withRoute) LegendRow(ROUTE_COLOR, tr("Route, and waits at lights", "Parcours, et attente aux feux"))
+                if (followed) LegendDot(tr(
+                    "Pins: the lights ahead on the route, as they are now",
+                    "Épingles : les prochains feux du parcours, tels qu'ils sont"
+                ))
+                if (withRoute && followed) LegendRow(ROUTE_COLOR, tr("Route", "Parcours"))
+                else if (withRoute) LegendRow(ROUTE_COLOR, tr("Route, and waits at lights", "Parcours, et attente aux feux"))
                 if (withPreview) LegendRow(ROUTE_COLOR, tr("Usual route", "Parcours habituel"), dashed = true)
                 if (withTrack) LegendRow(TRACK_COLOR, tr("Recorded run", "Parcours enregistré"))
             }
@@ -613,9 +676,13 @@ private class LiveOverlay(
     }
 
     /** Above the lights: the numbers of the crossings the user has to choose from, and the taps. */
-    val labels = object : Overlay() {
-        override fun draw(canvas: Canvas, projection: Projection) =
-            canvas.upright(projection) { highlights.forEach { drawLabel(canvas, projection, it) } }
+    val labels: Overlay = object : Overlay(), Upright {
+        override var tilted = false
+
+        override fun draw(canvas: Canvas, projection: Projection) = drawFlat(canvas, projection)
+
+        override fun drawUpright(canvas: Canvas, places: ScreenPlaces) =
+            highlights.forEach { drawLabel(canvas, places, it) }
 
         override fun onSingleTapConfirmed(event: MotionEvent, mapView: MapView): Boolean = tap(event, mapView)
     }
@@ -632,10 +699,10 @@ private class LiveOverlay(
         stroke(highlight.color, width)
     }
 
-    private fun drawLabel(canvas: Canvas, projection: Projection, highlight: Highlight) {
+    private fun drawLabel(canvas: Canvas, places: ScreenPlaces, highlight: Highlight) {
         val label = highlight.label ?: return
-        val a = projection.onScreen(GeoPoint(highlight.crossing.latA, highlight.crossing.lonA))
-        val b = projection.onScreen(GeoPoint(highlight.crossing.latB, highlight.crossing.lonB))
+        val a = places.at(GeoPoint(highlight.crossing.latA, highlight.crossing.lonA))
+        val b = places.at(GeoPoint(highlight.crossing.latB, highlight.crossing.lonB))
         val x = (a.x + b.x) / 2f
         val y = (a.y + b.y) / 2f
         disc(canvas, x, y, 11 * density, highlight.color)
@@ -717,11 +784,11 @@ private fun MapView.onTouch(touching: AtomicBoolean, gestures: MapGestures, onPa
 }
 
 /** A map with OpenStreetMap tiles. Sets up osmdroid, which must happen before a MapView exists. */
-fun createMapView(context: Context): MapView {
+fun createMapView(context: Context): TiltedMapView {
     val prefs = context.getSharedPreferences("osmdroid", Context.MODE_PRIVATE)
     Configuration.getInstance().load(context, prefs)
     Configuration.getInstance().userAgentValue = context.packageName
-    return MapView(context).apply {
+    return TiltedMapView(context).apply {
         setTileSource(TileSourceFactory.MAPNIK)
         setMultiTouchControls(true)
     }
@@ -737,3 +804,12 @@ fun crossingLine(crossing: Crossing, color: Int, width: Float) = Polyline().appl
 }
 
 private fun northUp() = tr("Put north back up", "Remettre le nord en haut")
+
+/** Which way the route goes a little ahead of the runner, or from its start before the first position. */
+private fun RouteState.courseAhead(): Double? {
+    val route = route ?: return null
+    val progress = progress
+    if (progress?.isOff == true) return null
+    val metres = progress?.let { route.drawnMetres(it.metres) } ?: 0.0
+    return route.drawn.line.bearingAhead(metres, COURSE_AHEAD_M)
+}

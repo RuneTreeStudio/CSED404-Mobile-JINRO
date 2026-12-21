@@ -69,6 +69,18 @@ fun GeoPoint.moved(by: Vec): GeoPoint {
 private const val SAME_POINT_M = 0.01
 private const val MAX_MITRE = 2.0 // times the offset
 
+/**
+ * Which way the line goes from the place [metres] along it, as a bearing from true north: towards the place [ahead]
+ * metres further, so that a small bend or a corner just ahead does not swing it. Null at the very end of the line.
+ */
+fun List<GeoPoint>.bearingAhead(metres: Double, ahead: Double): Double? {
+    if (size < 2) return null
+    val step = offset(cutAt(metres).first.last(), cutAt(metres + ahead).first.last())
+    return if (step.length < MIN_BEARING_M) null else step.bearing
+}
+
+private const val MIN_BEARING_M = 1.0 // closer, the direction is noise
+
 /** The line before and after a place [metres] from its start. Both include it. */
 fun List<GeoPoint>.cutAt(metres: Double): Pair<List<GeoPoint>, List<GeoPoint>> {
     var start = 0.0

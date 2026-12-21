@@ -116,6 +116,7 @@ fun MainContainerScreen(
     var runListOpen by remember { mutableStateOf(false) } // the saved routes, in the Routes tab
     var recentre by remember { mutableIntStateOf(0) } // a new value centres the map on the user
     var panelsHeight by remember { mutableIntStateOf(0) } // in pixels, 0 when no panel is shown
+    var bannerHeight by remember { mutableIntStateOf(0) } // of the banner of a route followed, in pixels
     var askedId by remember { mutableStateOf<String?>(null) }
     var dialOpen by remember { mutableStateOf(false) }
     var recording by rememberSaveable { mutableStateOf(false) }
@@ -154,6 +155,9 @@ fun MainContainerScreen(
         value = withContext(Dispatchers.Default) { run.lightsOn(line, crossings).size }
     }
     val placing = tab == AppTab.ROUTES && route.choosing
+    // A route followed in its tab is shown as in a navigation app.
+    val following = tab == AppTab.ROUTES && (route.running || route.busy) && !route.choosing
+    val navigating = following && route.running
 
     val asked = crossings.find { it.id == askedId && !it.hasSignal && state.isWithinReach(it) }
     // Once answered or left behind, the question must not come back by itself.
@@ -177,13 +181,18 @@ fun MainContainerScreen(
     // A state deleted from its own sheet is gone: back to the list.
 
     val toLog = remember(crossings, mapLights) { lightsToLog(crossings, mapLights) }
+    val pinned = remember(navigating, route.route, route.progress?.metres, crossings) {
+        if (navigating) route.lightsAhead(crossings) else emptyList()
+    }
     val marks = LightMarks(
         cycles = mapLights.map {
             CycleMarker(it.crossing.id, it.crossing.centre, forecast(it), selected = it.crossing.id == shownLightId)
         },
         toLog = toLog.map {
             PlainMarker(it.id, it.centre, probable = it.signal == SignalStatus.NEAR, selected = it.id == shownLightId)
-        }
+        },
+        pinned = pinned,
+        onRoute = navigating
     )
     val focus = remember(shownLightId, shownPoint?.id) {
         shownPoint?.let { MapFocus(it.latitude, it.longitude) }
@@ -311,9 +320,20 @@ fun MainContainerScreen(
                         preview = selectedLine.takeIf { tab == AppTab.ROUTES },
                         bottomInset = panelsTop,
                         recentre = recentre,
+                        navigating = navigating,
+                        topInset = if (following) with(LocalDensity.current) { bannerHeight.toDp() } else 0.dp,
                         modifier = Modifier.fillMaxSize()
                     )
-                    if ((tab == AppTab.SENSING || tab == AppTab.ROUTES) && state.running && !route.choosing) {
+                    if (following) {
+                        RouteBanner(
+                            route,
+                            stale = isStale(state.fix),
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .onSizeChanged { bannerHeight = it.height } // with its margins
+                                .padding(8.dp)
+                        )
+                    } else if ((tab == AppTab.SENSING || tab == AppTab.ROUTES) && state.running && !route.choosing) {
                         StatusPill(
                             state,
                             viewModel,
@@ -462,6 +482,14 @@ private fun Sheet(
             Box(if (height != null) Modifier.weight(1f) else Modifier) { content() }
         }
     }
+}
+
+/** The lights still ahead on the route followed, where they are, in its order. */
+private fun RouteState.lightsAhead(crossings: List<com.mobilecomputing.manual_data_logger.data.db.Crossing>): List<PinnedLight> {
+    val lights = route?.lights ?: return emptyList()
+    val metres = progress?.metres ?: -1.0
+    val byId = crossings.associateBy { it.id }
+    return lights.filter { it.metres > metres }.mapNotNull { stop -> byId[stop.lightId]?.let { PinnedLight(it.id, it.centre) } }
 }
 
 /** Every state the user tapped, with or without a light. */

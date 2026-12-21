@@ -58,6 +58,47 @@ fun RouteState.progressDetail(): String? {
     return listOfNotNull(tr("Route replanned", "Parcours recalculé").takeIf { replanned }, left, pace).joinToString(" · ")
 }
 
+/**
+ * The title of the banner over the map while a route is followed in its tab, like the instruction of a navigation app:
+ * the countdown to leave, then the next light, or what happened to the route. Null while there is nothing to follow yet.
+ */
+fun RouteState.bannerTitle(nowMs: Long): String? {
+    if (paused) return pausedLabel()
+    countdownTitle(nowMs)?.let { return it }
+    val progress = progress ?: return null
+    val light = progress.ahead.lights.firstOrNull()
+    return when {
+        progress.hasArrived || progress.isOff || light == null -> progressTitle()
+        else -> tr("Light in ", "Feu dans ") + formatDistance(light.metres - progress.metres)
+    }
+}
+
+/** The line under [bannerTitle]: what to expect at the next light, or before leaving, where it is. */
+fun RouteState.bannerDetail(nowMs: Long): String? {
+    if (paused) return tr("Resume to time the lights again", "Reprenez pour recalculer les attentes aux feux")
+    val progress = progress?.takeIf { !it.hasArrived && !it.isOff } ?: return null
+    if (countdownTitle(nowMs) != null) return progressTitle()
+    val wait = progress.ahead.lights.firstOrNull()?.waitText()
+    if (replanned) return listOfNotNull(tr("Route replanned", "Parcours recalculé"), wait).joinToString(" · ")
+    return wait?.replaceFirstChar { it.uppercase(uiLocale) }
+}
+
+/** e.g. "arrive 18:42", beside the minutes left. */
+fun arrivalText(clock: String): String = tr("arrive $clock", "arrivée $clock")
+
+/** e.g. "8 min", at least 1 until the end. */
+fun minutesLeft(seconds: Double): String = minutes(seconds)
+
+/** What the strip of the follow card shows, for a screen reader. */
+fun stripDescription(ahead: List<LightStop>): String =
+    if (ahead.isEmpty()) tr("No more lights on the route", "Plus de feu sur le parcours")
+    else tr("Expected waits at the lights ahead: ", "Attentes prévues aux prochains feux : ") +
+        ahead.joinToString(", ") { it.markerText() }
+
+fun pausedLabel() = tr("Paused", "En pause")
+
+fun pauseLabel() = tr("Pause", "Pause")
+
 /** Never "go": this is an estimate, and the runner has to look at the light. */
 private fun LightStop.waitText(): String = when {
     !known -> tr("unknown cycle", "cycle inconnu")

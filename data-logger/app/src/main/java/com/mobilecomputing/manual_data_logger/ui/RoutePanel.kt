@@ -179,7 +179,7 @@ private fun Summary(state: RouteState) {
     val (title, detail, note) = when {
         state.problem != null -> Triple(tr("No route", "Pas de parcours"), state.problem.text(), "")
         route != null -> {
-            val at = clock(state.departureMs)
+            val at = clockText(state.departureMs)
             Triple(
                 route.summary(),
                 route.lightsDetail(),
@@ -212,9 +212,12 @@ private fun Summary(state: RouteState) {
     }
 }
 
-private fun clock(epochMs: Long) = SimpleDateFormat("HH:mm", Locale.ROOT).format(Date(epochMs))
+/** e.g. "18:42", on the phone's clock. */
+fun clockText(epochMs: Long): String = SimpleDateFormat("HH:mm", Locale.ROOT).format(Date(epochMs))
 
 fun planningRoute() = tr("Planning the route…", "Calcul du parcours…")
+
+fun workingOutWaits() = tr("Working out the waits at the lights…", "Calcul des attentes aux feux…")
 
 fun finishLabel() = tr("Finish", "Terminer")
 

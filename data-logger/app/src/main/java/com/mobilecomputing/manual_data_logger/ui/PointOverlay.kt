@@ -10,8 +10,17 @@ import org.osmdroid.views.overlay.Overlay
 /** Where the map should look, and how close. */
 data class MapFocus(val latitude: Double, val longitude: Double, val zoom: Double = 19.0)
 
-/** The lights drawn on the map: with a cycle, and those still to log. */
-data class LightMarks(val cycles: List<CycleMarker> = emptyList(), val toLog: List<PlainMarker> = emptyList())
+/**
+ * The lights drawn on the map: with a cycle, and those still to log.
+ *
+ * @property onRoute true while a route is followed: then only its lights still ahead, [pinned], stand out
+ */
+data class LightMarks(
+    val cycles: List<CycleMarker> = emptyList(),
+    val toLog: List<PlainMarker> = emptyList(),
+    val pinned: List<PinnedLight> = emptyList(),
+    val onRoute: Boolean = false
+)
 
 /** @property unassigned states logged without a crossing @property shown the one the user opened, if any */
 data class PointMarks(val unassigned: List<TrafficLightPoint> = emptyList(), val shown: TrafficLightPoint? = null)

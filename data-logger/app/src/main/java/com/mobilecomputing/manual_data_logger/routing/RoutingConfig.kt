@@ -42,6 +42,9 @@ object RoutingConfig {
     const val PACE_CHANGE = 0.10 // further from the planned pace, the waits foreseen no longer hold
     const val PACE_REPLAN_MS = 60_000L // at most one new plan a minute for the pace
 
+    /** How often the waits and the time of arrival shown are taken again during a run, see SteadyAhead. */
+    const val SHOWN_WAITS_MS = 5_000L
+
     // The delay to set off once the light is green, see StartupMeter.
     const val STARTUP_S = CycleConfig.DELAY_MIDDLE_S // the typical one of people who walk, until the runner's is known
     const val MAX_STARTUP_S = 8.0 // later, the forecast was off, or the runner was not waiting for this green
