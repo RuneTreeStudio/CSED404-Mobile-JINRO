@@ -57,9 +57,9 @@ class SensingTextTest {
         val unmapped = SensingState(running = true, fix = fix(0.0, 0.0), mode = Mode.Unmapped(candidate.copy(crossing = plain)))
         assertEquals("No crossing nearby", unmapped.summary())
         assertEquals("Aucun passage à proximité", inFrench { unmapped.summary() })
-        assertEquals("Nearest light: 2 m", detail(Mode.Unmapped(null)))
-        assertEquals("Nearest light: 2 m", detail(Mode.Unmapped(candidate.copy(crossing = plain))))
-        assertEquals("Feu le plus proche : 2 m", inFrench { detail(Mode.Unmapped(null)) })
+        // Nor does it say where the nearest light is: the user found it of no use.
+        assertNull(detail(Mode.Unmapped(null)))
+        assertNull(detail(Mode.Unmapped(candidate.copy(crossing = plain))))
     }
 
     @Test
@@ -91,23 +91,42 @@ class SensingTextTest {
         return status.words + status.sinceMs?.let { " · " + formatClock(nowMs - it) }.orEmpty()
     }
 
+    private fun SensingState.icon(nowMs: Long = 0L) = status(nowMs, emptyMap()).icon
+
     @Test
-    fun status_timesAWaitAtACrossing() {
+    fun status_timesAWaitAtARedLight() {
         val waiting = doing(Motion.WAITING, Mode.Detecting(Match.Matched(candidate)), sinceMs = 1_000L)
-        assertEquals("Waiting for the light · 0:23", waiting.said(24_500L))
-        assertEquals("En attente du feu · 0:23", inFrench { waiting.said(24_500L) })
+        assertEquals("Waiting at a red light · 0:23", waiting.said(24_500L))
+        assertEquals("En attente au feu rouge · 0:23", inFrench { waiting.said(24_500L) })
+        assertEquals(StatusIcon.RED_LIGHT, waiting.icon(24_500L))
         // Not facing it yet, or between two crossings: still a wait.
-        assertEquals("Waiting for the light · 0:05", doing(Motion.WAITING, Mode.Detecting(Match.None)).said(5_000L))
-        // Longer than any red: the green that ends it is not taken for the end of one.
-        assertEquals("Stopped · 3:21", waiting.said(202_000L))
+        assertEquals("Waiting at a red light · 0:05", doing(Motion.WAITING, Mode.Detecting(Match.None)).said(5_000L))
+        // Longer than any red: the green that ends it is not taken for the end of one, and it is no longer timed.
+        assertEquals("Stopped", waiting.said(202_000L))
+        assertEquals(StatusIcon.STOPPED, waiting.icon(202_000L))
     }
 
     @Test
-    fun status_timesAStopAwayFromCrossings() {
+    fun status_doesNotTimeAStopAwayFromCrossings() {
         val stopped = doing(Motion.WAITING, Mode.Unmapped(null), sinceMs = 0L)
-        assertEquals("Stopped · 1:05", stopped.said(65_000L))
-        assertEquals("À l'arrêt · 1:05", inFrench { stopped.said(65_000L) })
-        assertEquals("Stopped · 0:09", doing(Motion.WAITING, Mode.Idle).said(9_999L))
+        assertEquals("Stopped", stopped.said(65_000L))
+        assertEquals("À l'arrêt", inFrench { stopped.said(65_000L) })
+        assertNull(stopped.status(65_000L, emptyMap()).sinceMs)
+        assertEquals(StatusIcon.STOPPED, stopped.icon(65_000L))
+        assertEquals("Stopped", doing(Motion.WAITING, Mode.Idle).said(9_999L))
+    }
+
+    @Test
+    fun status_showsWhatTheUserDoes_withAnIcon() {
+        val predicting = Mode.Predicting(north, CrossingDirection.A_TO_B, 120.0, 85.0)
+        val near = Mode.Detecting(Match.Matched(candidate))
+        assertEquals(StatusIcon.WALKING, doing(Motion.WALKING, predicting).icon())
+        assertEquals(StatusIcon.RUNNING, doing(Motion.RUNNING, near).icon())
+        assertEquals(StatusIcon.RUNNING, doing(Motion.RUNNING).icon())
+        assertEquals("crossing", StatusIcon.WALKING, doing(Motion.WALKING, near).copy(onCrossing = true).icon())
+        assertEquals(StatusIcon.VEHICLE, doing(Motion.WALKING).copy(inVehicle = true).icon())
+        assertEquals(StatusIcon.SEARCHING, SensingState(running = true, motion = Motion.WALKING).icon())
+        assertNull("motion not known yet", doing(Motion.UNKNOWN, near).icon())
     }
 
     @Test
@@ -149,6 +168,7 @@ class SensingTextTest {
         assertEquals("not numbered yet", "Green inferred", green.said(105_000L))
         assertEquals("Vert déduit · Feu n°\u00A012", inFrench { green.said(105_000L, mapOf("north" to 12L)) })
         assertFalse("the detail is about something else", green.status(105_000L, emptyMap()).withDetail)
+        assertEquals(StatusIcon.GREEN_LIGHT, green.icon(105_000L))
         assertEquals("Walking", green.said(100_000L + GREEN_SHOWN_MS))
     }
 
@@ -162,8 +182,8 @@ class SensingTextTest {
     }
 
     @Test
-    fun detail_fallsBackToTheNearestLight() {
-        assertEquals("Nearest light: 2 m", detail(Mode.Idle))
+    fun detail_awayFromCrossings_isNothing() {
+        assertNull(detail(Mode.Idle))
         assertNull("no position yet", SensingState(running = true).detail(emptyMap()))
     }
 }

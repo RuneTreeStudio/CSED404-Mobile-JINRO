@@ -41,46 +41,58 @@ fun SensingState.summary(): String = if (inVehicle) tr("In a vehicle", "En véhi
 const val GREEN_SHOWN_MS = 10_000L
 
 /**
- * What the pill says the user is doing, as the phone senses it. The time since [sinceMs], when set, is shown after
- * [words]; [withDetail] is false when the line under it would say something else.
+ * What the pill says the user is doing, as the phone senses it, after its [icon] if any. The time since [sinceMs], only
+ * set for a wait at a light, is shown after [words]; [withDetail] is false when the detail would say something else.
  */
-data class Status(val words: String, val sinceMs: Long? = null, val withDetail: Boolean = true)
+data class Status(
+    val words: String,
+    val sinceMs: Long? = null,
+    val withDetail: Boolean = true,
+    val icon: StatusIcon? = null
+)
+
+/** What the icon before [Status.words] shows. Drawn by the pill, so that this file needs no Android types. */
+enum class StatusIcon { SEARCHING, GREEN_LIGHT, RED_LIGHT, VEHICLE, STOPPED, WALKING, RUNNING }
 
 /**
  * The first line of the pill. Unlike [summary], it can change every second, so it is not for the notification.
  *
- * A stop is a wait for the light where the session is at a crossing, and as long as the app would still take the green
- * that ends it for the end of a red ([SensingConfig.MAX_RED_WAIT_MS]).
+ * A stop is a wait at a red light where the session is at a crossing, and as long as the app would still take the green
+ * that ends it for the end of a red ([SensingConfig.MAX_RED_WAIT_MS]). Only that wait is timed: any other stop is just
+ * a stop.
  *
  * @param nowMs elapsed realtime, as the engine's times
  */
 fun SensingState.status(nowMs: Long, numbers: Map<String, Long>): Status {
-    if (fix == null) return Status(findingPosition())
+    if (fix == null) return Status(findingPosition(), icon = StatusIcon.SEARCHING)
     lastInferred?.takeIf { nowMs - it.atMs < GREEN_SHOWN_MS }?.let { green ->
         val light = numbers[green.crossed.crossing.id]?.let { " · " + lightName(it) }.orEmpty()
-        return Status(tr("Green inferred", "Vert déduit") + light, withDetail = false)
+        return Status(tr("Green inferred", "Vert déduit") + light, withDetail = false, icon = StatusIcon.GREEN_LIGHT)
     }
-    if (inVehicle) return Status(summary())
-    if (onCrossing) return Status(tr("Crossing the road", "Traversée en cours"))
+    if (inVehicle) return Status(summary(), icon = StatusIcon.VEHICLE)
     val running = motion == Motion.RUNNING
+    val gait = if (running) StatusIcon.RUNNING else StatusIcon.WALKING
+    if (onCrossing) return Status(tr("Crossing the road", "Traversée en cours"), icon = gait)
     return when {
-        motion == Motion.WAITING -> {
-            val forTheLight = mode is Mode.Detecting && nowMs - motionSinceMs <= SensingConfig.MAX_RED_WAIT_MS
-            Status(
-                if (forTheLight) tr("Waiting for the light", "En attente du feu") else tr("Stopped", "À l'arrêt"),
-                sinceMs = motionSinceMs
+        motion == Motion.WAITING ->
+            if (mode is Mode.Detecting && nowMs - motionSinceMs <= SensingConfig.MAX_RED_WAIT_MS) Status(
+                tr("Waiting at a red light", "En attente au feu rouge"),
+                sinceMs = motionSinceMs,
+                icon = StatusIcon.RED_LIGHT
             )
-        }
+            else Status(tr("Stopped", "À l'arrêt"), icon = StatusIcon.STOPPED)
         !motion.isMoving -> Status(summary())
         mode is Mode.Predicting -> Status(
             if (running) tr("Running to a crossing", "En courant vers un passage piéton")
-            else tr("Walking to a crossing", "À pied vers un passage piéton")
+            else tr("Walking to a crossing", "À pied vers un passage piéton"),
+            icon = gait
         )
         mode is Mode.Detecting -> Status(
             if (running) tr("Running near a crossing", "En courant près d'un passage piéton")
-            else tr("Walking near a crossing", "À pied près d'un passage piéton")
+            else tr("Walking near a crossing", "À pied près d'un passage piéton"),
+            icon = gait
         )
-        else -> Status(if (running) tr("Running", "En courant") else tr("Walking", "À pied"))
+        else -> Status(if (running) tr("Running", "En courant") else tr("Walking", "À pied"), icon = gait)
     }
 }
 
@@ -96,7 +108,7 @@ fun gpsLost() = tr("GPS signal lost", "Signal GPS perdu")
 
 fun positionUnknown() = tr("Your position is not known yet.", "Votre position n'est pas encore connue.")
 
-/** The line under [summary]: which light it is about, or what the user should do. */
+/** The line under [summary]: which light it is about, or what the user should do. Away from crossings, nothing. */
 fun SensingState.detail(lightNumbers: Map<String, Long>): String? {
     val fix = fix ?: return null
     if (inVehicle) return tr("Lights are not logged in a vehicle.", "Les feux ne sont pas relevés en véhicule.")
@@ -114,9 +126,7 @@ fun SensingState.detail(lightNumbers: Map<String, Long>): String? {
             val eta = formatEta(mode.etaSeconds)
             tr("$distance away, in $eta · ", "À $distance, dans $eta · ") + mode.crossing.label(mode.direction, fix)
         }
-        is Mode.Unmapped, Mode.Idle -> nearest?.let {
-            tr("Nearest light: ", "Feu le plus proche : ") + formatDistance(it.distanceMetres)
-        }
+        is Mode.Unmapped, Mode.Idle -> null
     }
 }
 

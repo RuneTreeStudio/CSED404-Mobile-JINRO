@@ -25,13 +25,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
+import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Dialpad
+import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.GpsFixed
 import androidx.compose.material.icons.rounded.GpsNotFixed
 import androidx.compose.material.icons.rounded.GpsOff
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.LocationSearching
+import androidx.compose.material.icons.rounded.Man
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Traffic
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -51,14 +57,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
@@ -205,8 +217,9 @@ private fun Prompt(content: @Composable () -> Unit) = FloatingPanel(content = co
 
 /**
  * What the session is about, in a pill over the map, always as wide, so that it stays still. First what the user is
- * doing, as the phone senses it, then the crossing's detail in the same run of text, which wraps onto a second line
- * rather than lose words: the user found it confusing when the two took turns. The last line always says how GPS is
+ * doing, as the phone senses it, after an icon, and timed only for a wait at a red light; then the crossing's detail in
+ * the same run of text, which wraps onto a second line rather than lose words: the user found it confusing when the two
+ * took turns. The last line always says how GPS is
  * doing, and the heading: the same one as the map's, rounded to 5° so that the compass does not make it flicker.
  */
 @Composable
@@ -226,9 +239,22 @@ fun StatusPill(state: SensingState, viewModel: TrafficLightViewModel, modifier: 
     val detail = (if (lost || !status.withDetail) null else state.detail(lightLog.numbers))?.takeIf { it.isNotEmpty() }
     val headlineStyle = SpanStyle(fontWeight = FontWeight.Bold)
     val text = buildAnnotatedString {
+        if (status.icon != null) {
+            appendInlineContent(STATUS_ICON, "·")
+            append("\u2009") // a thin space
+        }
         withStyle(headlineStyle) { append(headline) }
         detail?.let { append(" · $it") }
     }
+    val iconTint = MaterialTheme.colorScheme.onSurface
+    val inline = status.icon?.let { icon ->
+        val (vector, tint) = icon.drawn(iconTint)
+        mapOf(
+            STATUS_ICON to InlineTextContent(
+                Placeholder(STATUS_ICON_SIZE, STATUS_ICON_SIZE, PlaceholderVerticalAlign.TextCenter)
+            ) { Icon(vector, contentDescription = null, modifier = Modifier.fillMaxSize(), tint = tint) }
+        )
+    }.orEmpty()
     val compass = viewModel.compass.collectAsState() // read only below, so the pill does not recompose 30 times a second
     val declination = remember(state.fix?.latitude?.toInt(), state.fix?.longitude?.toInt()) {
         state.fix?.let { declinationAt(it.latitude, it.longitude) } ?: 0f
@@ -256,6 +282,7 @@ fun StatusPill(state: SensingState, viewModel: TrafficLightViewModel, modifier: 
         Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
             Text(
                 text,
+                inlineContent = inline,
                 modifier = Modifier.fillMaxWidth(),
                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.Medium,
@@ -294,6 +321,22 @@ fun StatusPill(state: SensingState, viewModel: TrafficLightViewModel, modifier: 
             }
         }
     }
+}
+
+private const val STATUS_ICON = "status"
+private val STATUS_ICON_SIZE = 18.sp
+private val LIGHT_RED = Color(0xFFC62828) // the lights' colours, as on the map and in the list
+private val LIGHT_GREEN = Color(0xFF2E7D32)
+
+/** The icon of a [Status], and its colour: a light in its own, the rest like the text, [plain]. */
+private fun StatusIcon.drawn(plain: Color): Pair<ImageVector, Color> = when (this) {
+    StatusIcon.SEARCHING -> Icons.Rounded.LocationSearching to plain
+    StatusIcon.GREEN_LIGHT -> Icons.Rounded.Traffic to LIGHT_GREEN
+    StatusIcon.RED_LIGHT -> Icons.Rounded.Traffic to LIGHT_RED
+    StatusIcon.VEHICLE -> Icons.Rounded.DirectionsCar to plain
+    StatusIcon.STOPPED -> Icons.Rounded.Man to plain
+    StatusIcon.WALKING -> Icons.AutoMirrored.Rounded.DirectionsWalk to plain
+    StatusIcon.RUNNING -> Icons.AutoMirrored.Rounded.DirectionsRun to plain
 }
 
 /**
