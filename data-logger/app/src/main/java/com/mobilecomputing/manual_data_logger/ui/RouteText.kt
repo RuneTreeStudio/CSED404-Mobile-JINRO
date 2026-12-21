@@ -32,7 +32,37 @@ fun Route.lightsDetail(): String {
 fun RouteState.countdownTitle(nowMs: Long): String? {
     if (!running || departed || route == null) return null
     val seconds = ceil((departureMs - nowMs) / 1000.0).toInt()
-    return if (seconds >= 1) tr("Leave in $seconds s", "Départ dans $seconds s") else tr("Time to leave", "C'est le moment de partir")
+    return when {
+        seconds >= 60 -> tr("Leave at ${clock(departureMs)}, in ${inMinutes(seconds)}", "Départ à ${clock(departureMs)}, dans ${inMinutes(seconds)}")
+        seconds >= 1 -> tr("Leave in $seconds s", "Départ dans $seconds s")
+        else -> tr("Time to leave", "C'est le moment de partir")
+    }
+}
+
+fun clock(epochMs: Long): String = java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT).format(java.util.Date(epochMs))
+
+private fun inMinutes(seconds: Int) = "${ceil(seconds / 60.0).toInt()} min"
+
+/** e.g. "14:35 · 4 s" for a time offered in the window. */
+fun StartSlot.label(): String =
+    "${clock(departureMs)} · " + if (waitSeconds < 1) tr("no wait", "sans attente") else formatEta(waitSeconds)
+
+fun StartWindow.label(): String = when (this) {
+    StartWindow.Now -> tr("Now", "Maintenant")
+    is StartWindow.Within -> tr("Within $minutes min", "Dans $minutes min")
+    StartWindow.Today -> tr("Today", "Aujourd'hui")
+    is StartWindow.Between -> "%02d:%02d – %02d:%02d".format(fromMinute / 60, fromMinute % 60, toMinute / 60, toMinute % 60)
+}
+
+/** While choosing: when to leave for the waits shown, and how sure they are when that is far ahead. */
+fun bestStart(departureMs: Long, nowMs: Long, reliability: Double? = null): String {
+    val seconds = ceil((departureMs - nowMs) / 1000.0).toInt()
+    if (seconds >= 60) {
+        val sure = reliability?.let { tr(" · ${percent(it)} sure", " · fiable à ${percent(it)}") }.orEmpty()
+        return tr("Best start at ${clock(departureMs)}, in ${inMinutes(seconds)}", "Meilleur départ à ${clock(departureMs)}, dans ${inMinutes(seconds)}") + sure
+    }
+    return if (seconds >= 1) tr("Best start in $seconds s, for these waits", "Meilleur départ dans $seconds s, pour ces attentes")
+    else tr("Best start: now", "Meilleur départ : maintenant")
 }
 
 /** The next light, or what happened to the route. */

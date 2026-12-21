@@ -152,14 +152,32 @@ class RouteSimulation {
             runAdapting(it, WithStartup(SimulatedWaits(it.truth), startup), SPEED, Preferences(), startup)
         }
 
-        table("When the runner waits for the best moment to leave, in the next minute (wait at the start included)")
+        table("When the runner waits for the best moment to leave (wait at the start included)")
         row("Leaving at once") { run(planned(it, SimulatedWaits(it.truth)), it, SPEED) }
-        row("Leaving at the best moment") { trip ->
-            val (departureMs, route) = Departure.best(trip.departureMs, { ms ->
-                planner.plan(graph.cornersOf(trip.from), trip.to, ms, SPEED, SimulatedWaits(trip.truth), Preferences())
-            }) { it }!!
-            val later = Trip(trip.from, trip.to, departureMs, trip.truth, trip.seed)
-            run(route, later, SPEED).let { Outcome(it.metres, it.wait + (departureMs - trip.departureMs) / 1000.0, it.lights, it.stops, it.main) }
+        for ((name, overCycle) in listOf("Leaving at the best moment in a minute" to false, "Leaving at the best moment in a cycle" to true)) {
+            row(name) { trip ->
+                val cycle = { route: Route -> route.lights.mapNotNull { trip.truth[it.lightId]?.cycle }.maxOrNull() }
+                val (departureMs, route) = Departure.best(trip.departureMs, { ms ->
+                    planner.plan(graph.cornersOf(trip.from), trip.to, ms, SPEED, SimulatedWaits(trip.truth), Preferences())
+                }, { if (overCycle) cycle(it) else null }) { it }!!
+                val later = Trip(trip.from, trip.to, departureMs, trip.truth, trip.seed)
+                run(route, later, SPEED).let { Outcome(it.metres, it.wait + (departureMs - trip.departureMs) / 1000.0, it.lights, it.stops, it.main) }
+            }
+        }
+
+        table("When the runner picks the best time in a window, doing something else meanwhile (wait at the start not counted)")
+        for (minutes in listOf(5, 30, 240)) {
+            var slowestMs = 0L
+            row("Best time within $minutes min") { trip ->
+                val waits = SimulatedWaits(trip.truth)
+                val started = System.nanoTime()
+                val (departureMs, route) = Departure.within(trip.departureMs, trip.departureMs + minutes * 60_000L, { ms ->
+                    planner.plan(graph.cornersOf(trip.from), trip.to, ms, SPEED, waits, Preferences())
+                }, { route, ms -> timed(route, ms, SPEED, waits) }) { it }.first()
+                slowestMs = maxOf(slowestMs, (System.nanoTime() - started) / 1_000_000)
+                run(route!!, Trip(trip.from, trip.to, departureMs, trip.truth, trip.seed), SPEED)
+            }
+            report.appendLine("<!-- slowest search within $minutes min: $slowestMs ms -->")
         }
 
         table("When only some lights are known (planned again after each light)")

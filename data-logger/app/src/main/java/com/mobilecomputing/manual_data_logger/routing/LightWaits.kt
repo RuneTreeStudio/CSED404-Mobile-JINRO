@@ -14,6 +14,18 @@ fun interface LightWaits {
 class CycleWaits(cycles: List<LightCycle>) : LightWaits {
     private val byLight = cycles.associateBy { it.lightId }
 
+    /** How long a whole cycle of the light lasts around [epochMs], if it is known. */
+    fun cycleSeconds(lightId: String, epochMs: Long): Double? =
+        (byLight[lightId]?.at(epochMs) as? Forecast.Known)?.pattern?.cycleSeconds?.toDouble()
+
+    /** How far the least sure light of [route] can be trusted, for a departure at [epochMs]; null without any. */
+    fun reliability(route: Route, epochMs: Long): Double? =
+        route.lights.mapNotNull { (byLight[it.lightId]?.at(epochMs) as? Forecast.Known)?.reliability }.minOrNull()
+
+    /** The longest cycle among the lights of [route]. */
+    fun longestCycle(route: Route, epochMs: Long): Double? =
+        route.lights.mapNotNull { cycleSeconds(it.lightId, epochMs) }.maxOrNull()
+
     override fun secondsAt(lightId: String, epochMs: Long): Double? {
         val forecast = byLight[lightId]?.at(epochMs) as? Forecast.Known ?: return null
         val left = forecast.secondsLeft.toDouble()
