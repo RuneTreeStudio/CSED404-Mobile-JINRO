@@ -12,6 +12,10 @@ val localProps = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
 
+// -PnoCloud leaves both out, for builds run on an emulator: their test data must never reach the cloud.
+val noCloud = providers.gradleProperty("noCloud").isPresent
+fun cloudProperty(name: String): String = if (noCloud) "" else localProps.getProperty(name, "")
+
 android {
     namespace = "com.mobilecomputing.manual_data_logger"
     compileSdk = 37
@@ -24,8 +28,8 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "CLOUD_URL", "\"${localProps.getProperty("CLOUD_URL", "")}\"")
-        buildConfigField("String", "CLOUD_API_KEY", "\"${localProps.getProperty("CLOUD_API_KEY", "")}\"")
+        buildConfigField("String", "CLOUD_URL", "\"${cloudProperty("CLOUD_URL")}\"")
+        buildConfigField("String", "CLOUD_API_KEY", "\"${cloudProperty("CLOUD_API_KEY")}\"")
     }
 
     buildTypes {
