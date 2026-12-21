@@ -17,9 +17,16 @@ object RoutingConfig {
     /** Both halves of a wide road have the same light: it is waited for once. */
     const val SAME_CROSSING_M = 60.0
 
+    /**
+     * What crossing a street costs, on top of the wait, in seconds of running. It takes no time in the search: this only
+     * keeps a route from crossing for nothing, where a light that is green, or a street without one, would cost 0.
+     * With such ties, planning again after each light could cross back and forth at once, forever.
+     */
+    const val CROSSING_COST_S = 1.0
+
     const val MAX_TO_STREET_M = 300.0 // a place further than this from any junction is not on the map
 
-    // Following a route. A street is drawn by its middle, and its pavement can be 20 m away.
+    // Following a route, along the middle of its streets, while it is drawn on the pavements: they can be 20 m away.
     const val OFF_ROUTE_M = 35.0 // on top of the accuracy of the position
     const val OFF_ROUTE_MS = 8_000L // away for this long, the runner has left the route
     const val MAX_ACCURACY_M = 50.0 // a rougher position says nothing

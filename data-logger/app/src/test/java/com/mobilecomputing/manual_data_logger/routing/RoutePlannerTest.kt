@@ -8,11 +8,13 @@ import com.mobilecomputing.manual_data_logger.cycle.LightCycle
 import com.mobilecomputing.manual_data_logger.cycle.LightTime
 import com.mobilecomputing.manual_data_logger.cycle.TimeWindow
 import com.mobilecomputing.manual_data_logger.cycle.at
+import com.mobilecomputing.manual_data_logger.geo.Vec
 import com.mobilecomputing.manual_data_logger.geo.destination
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 
 private const val SPEED = 3.0
 private val NO_WAIT = LightWaits { _, _ -> 0.0 }
@@ -33,16 +35,18 @@ class RoutePlannerTest {
 
         operator fun get(name: String) = names.indexOf(name)
 
-        /** [at] gives how to cross this street at its ends. */
+        /** [at] gives how to cross this street at its ends, [offset] where one walks beside its line. */
         fun street(
             from: String,
             to: String,
             kind: StreetKind = StreetKind.PATH,
-            at: Map<String, CrossingRule> = emptyMap()
+            at: Map<String, CrossingRule> = emptyMap(),
+            offset: Double = 0.0,
+            median: Median? = null
         ) {
             val line = listOf(junctions[this[from]], junctions[this[to]])
             fun rule(end: String) = at[end] ?: CrossingRule.Free
-            streets += Street(this[from], this[to], kind, rule(from), rule(to), line)
+            streets += Street(this[from], this[to], kind, rule(from), rule(to), line, offset, median)
         }
 
         fun graph() = StreetGraph(junctions, streets)
@@ -208,5 +212,136 @@ class RoutePlannerTest {
         assertEquals(92.0, waits.secondsAt("sure", evening + 28_000)!!, 0.0) // too late in this green
         assertNull(waits.secondsAt("unsure", evening))
         assertNull(waits.secondsAt("other", evening))
+    }
+
+    /** [crossroads], where one walks 3 m from the middle of the small streets and 10 m from the middle of the road. */
+    private fun wideCrossroads() = Town().apply {
+        junction("west", -300.0, 0.0)
+        junction("M", 0.0, 0.0)
+        junction("east", 300.0, 0.0)
+        junction("north", 0.0, 300.0)
+        junction("south", 0.0, -300.0)
+        street("west", "M", StreetKind.QUIET, offset = 3.0)
+        street("M", "east", StreetKind.QUIET, offset = 3.0)
+        val light = mapOf("M" to CrossingRule.AtLight("light"))
+        street("M", "north", StreetKind.MAIN, light, offset = 10.0)
+        street("M", "south", StreetKind.MAIN, light, offset = 10.0)
+    }
+
+    /** Metres east and north of the middle of [wideCrossroads]. */
+    private fun GeoPoint.local() = offset(GeoPoint(36.03, 129.36), this)
+
+    @Test
+    fun theRouteIsDrawnOnThePavement_andOverTheRoadFromKerbToKerb() {
+        val town = wideCrossroads()
+        val route = town.graph().plan(town["west"], town["east"], { _, _ -> 40.0 })!!
+        val drawn = route.drawn.line.map { it.local() }
+
+        // Along one side of the small street, all the way: the line never runs in its middle. Its ends are dead ends,
+        // where the route starts and stops at the end of the street itself.
+        val side = drawn[1].y
+        assertEquals(3.0, abs(side), 0.1)
+        assertTrue(drawn.drop(1).dropLast(1).all { abs(it.y - side) < 0.1 })
+        // Over the road, from one kerb to the other, 10 m on either side of its middle.
+        val kerb = drawn.indexOfFirst { abs(it.x + 10.0) < 0.1 }
+        assertEquals(10.0, drawn[kerb + 1].x, 0.1)
+        assertEquals(20.0, metresBetween(route.drawn.line[kerb], route.drawn.line[kerb + 1]), 0.1)
+    }
+
+    @Test
+    fun onlyTheDrawingChanges() {
+        val town = wideCrossroads()
+        val route = town.graph().plan(town["west"], town["east"], { _, _ -> 40.0 })!!
+
+        assertEquals(listOf(town["west"], town["M"], town["east"]), route.line.map { town.graph().nearestJunction(it) })
+        assertEquals(600.0, route.metres, 1.0)
+        assertEquals(300.0, route.lights.single().metres, 1.0)
+        assertEquals(240.0, route.seconds, 2.0)
+    }
+
+    @Test
+    fun theRunnerFollowedOnTheMiddleOfTheStreet_isShownWhereTheyAre() {
+        val town = wideCrossroads()
+        val route = town.graph().plan(town["west"], town["east"], { _, _ -> 40.0 })!!
+        val drawn = route.drawn.line
+        val kerb = drawn.first { abs(it.local().x + 10.0) < 0.1 } // where the runner waits for the light
+
+        val follower = RouteFollower(route)
+        follower.onPosition(0, route.line.first(), 5.0)
+        follower.onPosition(100_000, kerb, 5.0)
+        assertEquals(290.0, follower.metres, 0.5)
+        assertEquals(drawn.takeWhile { it != kerb }.plus(kerb).metres(), route.drawnMetres(follower.metres), 0.5)
+        assertEquals(drawn.metres(), route.drawnMetres(route.metres), 0.5)
+    }
+
+    @Test
+    fun theRouteIsDrawnOnTheSideTheRunnerTakes() {
+        // From the west, turning south at M: the west street cannot be crossed there, and the road going south only at
+        // its light, so the runner keeps to the south side of the west street, then the west side of the road.
+        val town = Town().apply {
+            junction("west", -300.0, 0.0)
+            junction("M", 0.0, 0.0)
+            junction("east", 300.0, 0.0)
+            junction("south", 0.0, -300.0)
+            street("west", "M", StreetKind.MAIN, mapOf("M" to CrossingRule.Impossible), offset = 5.0)
+            street("M", "east", StreetKind.QUIET, offset = 3.0)
+            street("M", "south", StreetKind.MAIN, mapOf("M" to CrossingRule.AtLight("light")), offset = 10.0)
+        }
+        val route = town.graph().plan(town["west"], town["south"], { _, _ -> 40.0 })!!
+        val drawn = route.drawn.line.map { it.local() }
+
+        assertTrue(route.lights.isEmpty())
+        assertEquals(-5.0, drawn[1].y, 0.1) // the kerb at M, south of the west street
+        assertEquals(-10.0, drawn[1].x, 0.1) // and west of the road
+        assertTrue(drawn.drop(1).dropLast(1).all { it.x <= -9.9 && it.y <= -4.9 })
+    }
+
+    /**
+     * A road drawn twice, crossed by a small street at its light: southbound 5 m west of x = 0, northbound 5 m east,
+     * each with its pavement 7 m outside it. The middle of the road is not a pavement.
+     */
+    private fun roadDrawnTwice(median: Boolean) = Town().apply {
+        junction("west", -300.0, 0.0)
+        junction("A", -5.0, 0.0)
+        junction("B", 5.0, 0.0)
+        junction("east", 300.0, 0.0)
+        junction("A north", -5.0, 300.0)
+        junction("A south", -5.0, -300.0)
+        junction("B north", 5.0, 300.0)
+        junction("B south", 5.0, -300.0)
+        junction("north east", 300.0, 300.0)
+        street("west", "A", StreetKind.QUIET, offset = 3.0)
+        street("B north", "north east", StreetKind.QUIET, offset = 3.0) // where the route ends at a kerb
+        street("A", "B", StreetKind.QUIET, offset = 3.0)
+        street("B", "east", StreetKind.QUIET, offset = 3.0)
+        val light = CrossingRule.AtLight("light")
+        // Looking along each, from north to south and from south to north, the other one is on its left.
+        val middle = if (median) Median(right = false, offset = 5.0) else null
+        street("A north", "A", StreetKind.MAIN, mapOf("A" to light), 7.0, middle)
+        street("A", "A south", StreetKind.MAIN, mapOf("A" to light), 7.0, middle)
+        street("B south", "B", StreetKind.MAIN, mapOf("B" to light), 7.0, middle)
+        street("B", "B north", StreetKind.MAIN, mapOf("B" to light), 7.0, middle)
+    }
+
+    @Test
+    fun theMiddleOfARoadDrawnTwice_isNotWalkedAlong() {
+        // Without it, the runner would cross one half of the road and go north between the two.
+        val unknown = roadDrawnTwice(median = false)
+        val between = unknown.graph().plan(unknown["west"], unknown["B north"], { _, _ -> 40.0 })!!
+        assertTrue(between.drawn.line.map { it.local() }.any { it.y > 10 && it.x < 5 })
+
+        val town = roadDrawnTwice(median = true)
+        val route = town.graph().plan(town["west"], town["B north"], { _, _ -> 40.0 })!!
+        val north = route.drawn.line.map { it.local() }.filter { it.y > 10 }
+        assertTrue(north.isNotEmpty() && north.all { it.x > 11.9 }) // on the pavement east of the road
+        assertEquals(listOf("light"), route.lights.map { it.lightId }) // both halves at once
+    }
+
+    @Test
+    fun aRunnerBesideARoadDrawnTwice_isOnItsPavement_notInItsMiddle() {
+        val graph = roadDrawnTwice(median = true).graph()
+        val street = graph.streets.indexOfFirst { it.from == graph.nearestJunction(GeoPoint(36.03, 129.36).moved(Vec(-5.0, 300.0))) }
+        assertEquals(1, graph.cornersBeside(street, atStart = true).size)
+        assertEquals(1, graph.cornersBeside(street, atStart = false).size)
     }
 }

@@ -1,6 +1,7 @@
 package com.mobilecomputing.manual_data_logger.routing
 
 import com.mobilecomputing.manual_data_logger.geo.Vec
+import com.mobilecomputing.manual_data_logger.geo.destination
 import com.mobilecomputing.manual_data_logger.geo.offsetMetres
 
 data class GeoPoint(val lat: Double, val lon: Double)
@@ -25,6 +26,48 @@ fun List<GeoPoint>.closestTo(point: GeoPoint): List<OnLine> {
         OnLine(start + t * axis.length, (toPoint - Vec(t * axis.x, t * axis.y)).length).also { start += axis.length }
     }
 }
+
+/**
+ * The line moved sideways by [metres], to the right of its direction if positive, to the left if negative: one side of
+ * a street, from its middle. At a bend, the corner is mitred, or cut off when it would reach further than twice [metres].
+ */
+fun List<GeoPoint>.offsetBy(metres: Double): List<GeoPoint> {
+    if (metres == 0.0 || size < 2) return this
+    val points = fold(mutableListOf<GeoPoint>()) { kept, p ->
+        kept.apply { if (isEmpty() || metresBetween(last(), p) > SAME_POINT_M) add(p) }
+    }
+    if (points.size < 2) return this
+    // To the right of each segment, one metre long.
+    val sides = points.zipWithNext { a, b ->
+        val along = offset(a, b)
+        Vec(along.y / along.length, -along.x / along.length)
+    }
+    val moved = mutableListOf<GeoPoint>()
+    for (i in points.indices) {
+        val before = sides[maxOf(i - 1, 0)]
+        val after = sides[minOf(i, sides.lastIndex)]
+        val middle = Vec(before.x + after.x, before.y + after.y)
+        val cos = if (middle.length < 1e-9) 0.0 else (middle dot before) / middle.length // of half the turn
+        if (cos >= 1 / MAX_MITRE) {
+            val reach = metres / (cos * middle.length)
+            moved += points[i].moved(Vec(middle.x * reach, middle.y * reach))
+        } else {
+            moved += points[i].moved(Vec(before.x * metres, before.y * metres))
+            moved += points[i].moved(Vec(after.x * metres, after.y * metres))
+        }
+    }
+    return moved
+}
+
+/** The point [by] metres east and north of this one. */
+fun GeoPoint.moved(by: Vec): GeoPoint {
+    if (by.length == 0.0) return this
+    val (lat, lon) = destination(lat, lon, by.bearing, by.length)
+    return GeoPoint(lat, lon)
+}
+
+private const val SAME_POINT_M = 0.01
+private const val MAX_MITRE = 2.0 // times the offset
 
 /** The line before and after a place [metres] from its start. Both include it. */
 fun List<GeoPoint>.cutAt(metres: Double): Pair<List<GeoPoint>, List<GeoPoint>> {

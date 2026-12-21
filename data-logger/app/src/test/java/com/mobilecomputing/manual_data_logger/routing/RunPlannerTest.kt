@@ -4,6 +4,7 @@ import com.mobilecomputing.manual_data_logger.geo.destination
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 
 private const val SPEED = 3.0
 
@@ -84,5 +85,35 @@ class RunPlannerTest {
     fun aPointFarFromAnyStreet_isRefused() {
         val request = RunRequest(west, listOf(point(5000.0, 0.0)))
         assertEquals(RunPlan.OffTheMap, planner.plan(request, 0, SPEED) { _, _ -> 0.0 })
+    }
+
+    @Test
+    fun theWayToTheFirstCorner_isOnItsSideOfTheStreet() {
+        // The same streets, where one walks 3 m from the middle of the small ones and 10 m from the middle of the road.
+        val junctions = listOf(west, middle, east, point(0.0, 300.0), point(0.0, -300.0))
+        val streets = listOf(0 to 1, 1 to 2, 1 to 3, 1 to 4).map { (a, b) ->
+            val road = b >= 3
+            Street(
+                a, b, if (road) StreetKind.MAIN else StreetKind.QUIET,
+                if (road) CrossingRule.AtLight("light") else CrossingRule.Free, CrossingRule.Free,
+                listOf(junctions[a], junctions[b]), offset = if (road) 10.0 else 3.0
+            )
+        }
+        val start = point(-100.0, 20.0)
+        val plan = RunPlanner(StreetGraph(junctions, streets))
+            .plan(RunRequest(start, listOf(east)), 0, SPEED) { _, _ -> 0.0 } as RunPlan.Found
+        val drawn = plan.route.drawn.line
+        val local = drawn.map { offset(middle, it) }
+
+        assertEquals(start, drawn[0])
+        // Beside the runner on the pavement, then along it to the kerb of the junction, by the road.
+        assertEquals(-100.0, local[1].x, 0.1)
+        assertEquals(3.0, abs(local[1].y), 0.1)
+        assertEquals(-10.0, local[2].x, 0.1)
+        assertEquals(local[1].y, local[2].y, 0.1)
+        // The route itself is measured along the middle of the streets, as before.
+        assertEquals(420.0, plan.route.metres, 5.0)
+        assertEquals(120.0, plan.route.lights.single().metres, 5.0)
+        assertEquals(drawn.metres(), plan.route.drawnMetres(plan.route.metres), 0.5)
     }
 }

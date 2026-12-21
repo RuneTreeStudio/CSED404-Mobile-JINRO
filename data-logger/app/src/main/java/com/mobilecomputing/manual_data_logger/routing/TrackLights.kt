@@ -73,5 +73,5 @@ fun fixedRoute(line: List<GeoPoint>, lights: List<LightStop>): Route =
 /** [route] for a departure at [departureMs], at [speed] metres per second, with the waits foreseen at its lights. */
 fun timed(route: Route, departureMs: Long, speed: Double, waits: LightWaits): Route {
     val ahead = RouteFollower(route).ahead(departureMs, speed, waits)
-    return Route(route.corners, route.line, route.metres, ahead.seconds, ahead.lights)
+    return Route(route.corners, route.line, route.metres, ahead.seconds, ahead.lights, route.drawn)
 }

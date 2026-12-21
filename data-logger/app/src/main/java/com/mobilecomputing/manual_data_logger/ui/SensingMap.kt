@@ -333,7 +333,9 @@ fun SensingMap(
     }
 
     LaunchedEffect(route, crossings) {
-        val (done, left) = route.route?.line.orEmpty().cutAt(route.progress?.metres ?: 0.0)
+        // Drawn on the pavements, while the runner is followed along the middle of the streets.
+        val (done, left) = route.route?.let { it.drawn.line.cutAt(it.drawnMetres(route.progress?.metres ?: 0.0)) }
+            ?: Pair(emptyList(), emptyList())
         routeLine.done = done
         routeLine.left = left
         routeMarks.points = route.points

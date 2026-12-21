@@ -1,6 +1,7 @@
 package com.mobilecomputing.manual_data_logger.routing
 
 import java.util.PriorityQueue
+import kotlin.math.abs
 
 /**
  * A light on the way.
@@ -19,16 +20,52 @@ data class LightStop(
 
 /**
  * @property corners where it goes, see [StreetGraph]
+ * @property line along the middle of the streets, as the search measures them: [metres], the places of the [lights] and
+ * the progress of the runner are measured along it
  * @property seconds running and waiting
+ * @property drawn what the map shows
  */
 class Route(
     val corners: List<Int>,
     val line: List<GeoPoint>,
     val metres: Double,
     val seconds: Double,
-    val lights: List<LightStop>
+    val lights: List<LightStop>,
+    val drawn: Drawn = Drawn(line)
 ) {
     val waitSeconds: Double get() = lights.sumOf { it.waitSeconds }
+
+    /** How far along [drawn] the place [metres] along [line] is: the nearest place of the drawn line, about there. */
+    fun drawnMetres(metres: Double): Double {
+        val place = line.cutAt(metres).first.last()
+        val about = drawn.about(metres)
+        return drawn.line.closestTo(place)
+            .filter { abs(it.metres - about) <= DRAWN_WINDOW_M }
+            .minByOrNull { it.distance }?.metres ?: about
+    }
+
+    private companion object {
+        const val DRAWN_WINDOW_M = 40.0 // more than the difference between both lines over a street and its crossings
+    }
+}
+
+/**
+ * A route as the map shows it: along the pavements and over each street crossed, where [Route.line] follows the middle
+ * of the streets. [marks] pairs places of both, in metres along [Route.line] then along [line], at the end of each part.
+ */
+class Drawn(val line: List<GeoPoint>, val marks: List<Pair<Double, Double>>) {
+    /** The same line. */
+    constructor(line: List<GeoPoint>) : this(line, line.metres().let { listOf(0.0 to 0.0, it to it) })
+
+    /** Roughly how far along [line] the place [metres] along the route is, in proportion within its part. */
+    fun about(metres: Double): Double {
+        val after = marks.indexOfFirst { it.first > metres }
+        if (after == 0) return marks.first().second
+        if (after < 0) return marks.last().second
+        val (fromRoute, fromDrawn) = marks[after - 1]
+        val (toRoute, toDrawn) = marks[after]
+        return fromDrawn + (toDrawn - fromDrawn) * (metres - fromRoute) / (toRoute - fromRoute)
+    }
 }
 
 /** What makes a route better than another one. */
@@ -137,10 +174,11 @@ class RoutePlanner(private val graph: StreetGraph) {
                     }
                 }
                 val wait = light?.waitSeconds ?: 0.0
+                val crossing = if (arc.crossing != null) RoutingConfig.CROSSING_COST_S else 0.0
                 reach(
                     Visit(
                         corner = arc.to,
-                        cost = visit.cost + running * weight + wait * waitWeight,
+                        cost = visit.cost + running * weight + wait * waitWeight + crossing,
                         seconds = visit.seconds + running + wait,
                         metres = visit.metres + arc.metres,
                         previous = visit,
@@ -153,15 +191,32 @@ class RoutePlanner(private val graph: StreetGraph) {
         }
     }
 
+    /**
+     * Along the middle of the streets, as the search measured it, and as drawn: along the pavements, and over each
+     * street crossed. Only the drawing changes: the times of the search hold for the line it measured.
+     */
     private fun route(last: Visit): Route {
         val visits = generateSequence(last) { it.previous }.toList().asReversed()
         val line = mutableListOf(graph.position(visits.first().corner))
+        val drawn = mutableListOf(graph.kerb(visits.first().corner))
+        val marks = mutableListOf(0.0 to 0.0)
+        var drawnMetres = 0.0
         for (visit in visits) {
-            val street = visit.arc?.street ?: continue
-            val forward = street.from == graph.junctionOf(visit.previous!!.corner)
-            line += (if (forward) street.line else street.line.asReversed()).drop(1)
+            val arc = visit.arc ?: continue
+            val from = visit.previous!!.corner
+            arc.street?.let { street ->
+                val forward = street.from == graph.junctionOf(from)
+                line += (if (forward) street.line else street.line.asReversed()).drop(1)
+            }
+            for (point in graph.pavement(from, arc).drop(1)) {
+                drawnMetres += metresBetween(drawn.last(), point)
+                drawn += point
+            }
+            marks += visit.metres to drawnMetres
         }
-        return Route(visits.map { it.corner }, line, last.metres, last.seconds, visits.mapNotNull { it.light })
+        return Route(
+            visits.map { it.corner }, line, last.metres, last.seconds, visits.mapNotNull { it.light }, Drawn(drawn, marks)
+        )
     }
 
     private companion object {

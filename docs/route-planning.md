@@ -109,6 +109,35 @@ pedestrian does. A quiet street without a light can still be crossed at the corn
 689 of the 726 lights of Pohang are used this way. The two halves of a wide road have the same light, so it is only waited for
 once if met again within 60 m.
 
+**Where the route is drawn.** The search runs on the middle of the streets, but a route drawn there seems to run on the road.
+So each street also gets an **offset**: how far from its line one walks, on either side. The map draws the route that far
+to the side the runner takes, and over each street crossed from one kerb to the other. Only the drawing changes: the
+length, the times, the places of the lights and the following of the runner stay on the middle of the streets
+(`Route.line`), and the map places the runner on the drawn line (`Route.drawn`). In Pohang, OpenStreetMap draws few
+sidewalks and almost never says how wide a road is, so `fetch_streets.py` takes the offset from, in this order:
+
+| Source | Offset | Streets |
+| --- | --- | --- |
+| A sidewalk drawn beside the road, within 25 m and 15° | Its distance to the line of the road | 332 roads |
+| A crossing drawn over it | Its distance to the nearer kerb, + 2 m of pavement | 1,294 roads |
+| Its lanes | 3 m each, half of them, + 2 m | 302 roads |
+| None of these | What the crossings measured on its kind: 8.1 m for a main road, 5.8 m for one line of a road drawn twice, 6.3 m and 5.3 m for a medium one; + 2 m. 3 m for a small street, 2.5 m one way | the rest |
+| A path or steps | 0: one walks on its line | |
+
+The 2 m of pavement are measured too: where OpenStreetMap draws both a sidewalk and a crossing over the same road, the
+sidewalk is 2.2 m beyond the kerb on main roads and 1.8 m on medium ones (median). Small streets keep a typical width,
+as crossings are only drawn over the wider ones. Where the two pavements of two streets meet, the route turns at the
+corner of the kerbs.
+
+**A road drawn twice.** Most main roads of Pohang are drawn as two one-way lines, one for each direction, 7 to 17 m
+apart. Each line has two sides for the planner, and the side facing the other line is the middle of the road: until 21
+December, a route could follow it there. `fetch_streets.py` now finds these lines: a one-way street with another one-way
+street of the same class beside it (main and medium roads together, small streets together), within 20° of parallel, 2 to
+30 m away, along at least half of its length. A one-way service road beside a main road is not its other line: the
+pavement is between them. That gives 2,295 streets. On the side of the other line there is no pavement: the planner does
+not walk along it, and a runner beside the road is placed on its pavement, never in its middle. The road is still crossed
+at its light, from one line to the other, and drawn through the middle of the road.
+
 ## 4. The formulas
 
 | Symbol | Meaning | Value |
@@ -121,6 +150,7 @@ once if met again within 60 m.
 | $m$ | Green that has to be left to start crossing (`MIN_GREEN_LEFT_S`) | 5 s |
 | $\lambda$ | Extra price of distance, to shorten the route | 0 to 8 |
 | $D$ | Longest detour (`MAX_DETOUR`) | 1.15 |
+| $\kappa$ | Cost of crossing a street, light or not (`CROSSING_COST_S`) | 1 s |
 
 ### 4.1 The wait at a light
 
@@ -171,11 +201,16 @@ This is why the same route can be good at 19:00:00 and bad at 19:00:40.
 ### 4.3 The cost of a route
 
 ```math
-\text{cost}_\lambda = \sum_{\text{streets } s} \frac{\ell_s}{v}\,\bigl(w_{k(s)} + \lambda\bigr) \;+\; \alpha \sum_{\text{lights } l} W_l(t_l)
+\text{cost}_\lambda = \sum_{\text{streets } s} \frac{\ell_s}{v}\,\bigl(w_{k(s)} + \lambda\bigr) \;+\; \alpha \sum_{\text{lights } l} W_l(t_l) \;+\; \kappa \times \text{crossings}
 ```
 
 Everything is in seconds, so a detour and a wait can be compared directly. With $\alpha = 2$, avoiding a wait of 20 s is worth up
 to 40 s of running, that is 120 m of path at 3 m/s.
+
+$\kappa$ only breaks ties: it is not counted in the time of arrival. Without it, crossing a street without a light, or at a
+light found green, cost nothing, and a route could cross for nothing, which the map now shows. Worse, at a junction where a
+road changes kind, two lights lead between the same two corners: planning again after each light crossed back and forth
+there, at no cost and with no time passing, forever.
 
 ### 4.4 The longest detour
 
@@ -279,7 +314,7 @@ classDiagram
 | File | What it does |
 | --- | --- |
 | [`fetch_streets.py`](../data-logger/tools/fetch_streets.py) | Run by hand on a computer. Writes `pohang_streets.tsv`, which is shipped with the app |
-| [`StreetGraph.kt`](../data-logger/app/src/main/java/com/mobilecomputing/manual_data_logger/routing/StreetGraph.kt) | Reads that file and builds the corners |
+| [`StreetGraph.kt`](../data-logger/app/src/main/java/com/mobilecomputing/manual_data_logger/routing/StreetGraph.kt) | Reads that file and builds the corners, and the kerbs and pavements a route is drawn on |
 | [`RoutingConfig.kt`](../data-logger/app/src/main/java/com/mobilecomputing/manual_data_logger/routing/RoutingConfig.kt) | Every value of this page: weights, longest detour, unknown wait |
 | [`LightWaits.kt`](../data-logger/app/src/main/java/com/mobilecomputing/manual_data_logger/routing/LightWaits.kt) | The only link with part 2: how long is the wait at this light, at this time? |
 | [`RoutePlanner.kt`](../data-logger/app/src/main/java/com/mobilecomputing/manual_data_logger/routing/RoutePlanner.kt) | The search |
@@ -384,15 +419,18 @@ The route is planned with what the runner believes, then followed with the true 
 
 | Route | Wait | Stops | Lights met | Length | Along main roads |
 | --- | --- | --- | --- | --- | --- |
-| Shortest | 415 s | 6.2 | 7.2 | 3.91 km | 31% |
-| Lights avoided, cycles unknown | 162 s | 2.3 | 2.6 | 4.20 km | 12% |
-| **Planned with the cycles** | **107 s** | 2.4 | 3.5 | 4.19 km | 13% |
-| Same with $\alpha = 1$ | 123 s | 2.7 | 3.8 | 4.15 km | 11% |
-| Same with $\alpha = 4$ | 100 s | 2.2 | 3.4 | 4.21 km | 15% |
+| Shortest | 369 s | 5.5 | 6.4 | 3.77 km | 36% |
+| Lights avoided, cycles unknown | 110 s | 1.7 | 2.1 | 4.06 km | 11% |
+| **Planned with the cycles** | **65 s** | 1.7 | 3.0 | 4.06 km | 12% |
+| Same with $\alpha = 1$ | 81 s | 2.0 | 3.2 | 4.03 km | 11% |
+| Same with $\alpha = 4$ | 58 s | 1.6 | 2.9 | 4.08 km | 14% |
 
-The second and third rows are the comparison that matters. Knowing the cycles, the runner meets **more** lights (3.5 instead of
-2.6) and waits **less** (107 s instead of 162 s): counting lights, as in [1], misses this. $\alpha = 4$ saves 7 s more, for 20 m more and more main roads: 2
+The second and third rows are the comparison that matters. Knowing the cycles, the runner meets **more** lights (3.0 instead of
+2.1) and waits **less** (65 s instead of 110 s): counting lights, as in [1], misses this. $\alpha = 4$ saves 7 s more, for 20 m more and more main roads: 2
 is kept until real runs say otherwise.
+
+These figures are from 21 December, with the middle of roads drawn twice no longer walked along, crossings set back at their
+junction (the street file had lost them on 20 December), and the 1 s per crossing.
 
 **An example**, among the runs of another draw of made-up lights. The planned route is 150 m longer. It leaves the main road where the
 shortest one meets four lights in a row, and waits 176 s instead of 562 s. It was drawn before 19 December, when a street could
@@ -404,27 +442,19 @@ still be crossed in the middle of a junction:
 
 | | Wait |
 | --- | --- |
-| Everything right | 72 s |
-| Pace off by 5% | 96 s (130 s if the first plan is kept) |
-| Pace off by 10% | 96 s (140 s if the first plan is kept) |
-| Half of the lights known | 108 s |
-| A quarter of the lights known | 120 s |
-| Cycles shifted by about 3 s | 88 s |
-| Cycles shifted by about 10 s | 122 s |
-| Cycles shifted by about 30 s | 189 s |
-| Everything right | 122 s |
-| Pace off by 5% | 133 s (138 s if the first plan is kept) |
-| Pace off by 10% | 139 s (157 s if the first plan is kept) |
-| Half of the lights known | 147 s |
-| A quarter of the lights known | 157 s |
-| Cycles shifted by about 3 s | 130 s |
-| Cycles shifted by about 10 s | 155 s |
-| Cycles shifted by about 30 s | 205 s |
+| Everything right | 73 s |
+| Pace off by 5% | 85 s (112 s if the first plan is kept) |
+| Pace off by 10% | 90 s (128 s if the first plan is kept) |
+| Half of the lights known | 105 s |
+| A quarter of the lights known | 110 s |
+| Cycles shifted by about 3 s | 86 s |
+| Cycles shifted by about 10 s | 112 s |
+| Cycles shifted by about 30 s | 170 s |
 
-![Average wait: 122 s with the right cycles, 130 s off by about 3 s, 155 s by about 10 s, 205 s by about 30 s, against 162 s without knowing the cycles.](figures/cycle-error.svg)
+![Average wait: 73 s with the right cycles, 86 s off by about 3 s, 112 s by about 10 s, 170 s by about 30 s, against 110 s without knowing the cycles.](figures/cycle-error.svg)
 
 - **At about 10 s of error, knowing the cycles hardly helps.** At 30 s, it does harm. Part 2 has to be right to a few seconds.
-- With everything right, planning again does worse than keeping the first plan (122 s instead of 107 s). The likely reason is
+- With everything right, planning again does worse than keeping the first plan (73 s instead of 65 s). The likely reason is
   that the 15% of detour then only apply to what is left of the route, so there is less choice.
 
 To run it, from `data-logger/`:
@@ -443,6 +473,11 @@ Every figure is then in `app/build/reports/route-simulation.md`.
 - Parks and riversides are not favoured, only paths in general.
 - The cycles are taken as exact: the planner does not yet count how uncertain the start of a green is.
 - Steps and slopes do not slow the runner down in the time of arrival. Neither does setting off again after a red light.
+- Crossing a street takes no time in the search, though it is drawn: about 20 m over a main road.
+- Roads drawn twice are found from their shape only: where the two lines are further than 30 m apart, or far from
+  parallel, the middle of the road still counts as a pavement.
+- The offsets are estimates wherever OpenStreetMap draws neither a sidewalk nor a crossing: a route may be drawn a few
+  metres off the pavement.
 
 **The results**
 - Made-up lights prove nothing about real ones. No countdown has been compared with a real light yet.

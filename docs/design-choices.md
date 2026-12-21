@@ -138,23 +138,23 @@ green length of part 2, and lights within 60 m sharing a cycle. `RouteSimulation
 
 | Route | Wait | Length |
 | --- | --- | --- |
-| Shortest | 415 s | 3.91 km |
-| Lights avoided, without knowing their cycles | 162 s | 4.20 km |
-| Planned with the cycles | 107 s | 4.19 km |
+| Shortest | 369 s | 3.77 km |
+| Lights avoided, without knowing their cycles | 110 s | 4.06 km |
+| Planned with the cycles | 65 s | 4.06 km |
 
-- **Most of the gain comes from avoiding lights.** Knowing the cycles saves a further 34% of the wait, for the same length.
-- **Cycles have to be right to a few seconds.** With starts of green shifted by about 3 s, the wait is 130 s. At about 10 s,
-  knowing them hardly helps (155 s). At about 30 s, it is worse than not knowing them (205 s).
-- **The pace matters, and planning again helps a little.** With a pace 5% off, the wait is 138 s if the plan is kept, 133 s if
-  it is made again after each light. At 10% off, 157 s and 139 s.
-- **Counting the delay to set off helps.** A runner who takes 2 s to leave after each stop waits 123 s on routes planned
-  without it, 114 s with it: without it, the next lights are reached 2 s later than planned.
-- **Waiting for the best moment to leave saves little time, but stops.** Counting the wait at the start, 103 s are lost
-  instead of 107 s, but the runner stops 1.9 times on the way instead of 2.4.
-- **Every known light helps:** 157 s with a quarter of them, 147 s with half, 122 s with all, planning again each time.
+- **Most of the gain comes from avoiding lights.** Knowing the cycles saves a further 41% of the wait, for the same length.
+- **Cycles have to be right to a few seconds.** With starts of green shifted by about 3 s, the wait is 86 s. At about 10 s,
+  knowing them no longer helps (112 s). At about 30 s, it is worse than not knowing them (170 s).
+- **The pace matters, and planning again helps.** With a pace 5% off, the wait is 112 s if the plan is kept, 85 s if it is
+  made again after each light. At 10% off, 128 s and 90 s.
+- **Counting the delay to set off helps.** A runner who takes 2 s to leave after each stop waits 87 s on routes planned
+  without it, 71 s with it: without it, the next lights are reached 2 s later than planned.
+- **Waiting for the best moment to leave saves little time, but stops.** Counting the wait at the start, 60 s are lost
+  instead of 65 s, but the runner stops 1.3 times on the way instead of 1.7.
+- **Every known light helps:** 110 s with a quarter of them, 105 s with half, 73 s with all, planning again each time.
 
-The gain is probably optimistic. Crossing a street without a light costs nothing here, real lights may follow other plans,
-and runners may already avoid lights rather than take the shortest route.
+The gain is probably optimistic. Crossing a street takes no time here, real lights may follow other plans, and runners may
+already avoid lights rather than take the shortest route. These figures are from 21 December 2026.
 
 ## Between the phone and the cloud
 

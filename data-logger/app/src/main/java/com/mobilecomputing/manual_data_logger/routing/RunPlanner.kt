@@ -31,8 +31,14 @@ sealed interface RunPlan {
 class RunPlanner(private val graph: StreetGraph) {
     private val planner = RoutePlanner(graph)
 
-    /** The way from the runner to one end of their street. */
-    private class Access(val corners: Set<Int>, val line: List<GeoPoint>, val turnsBack: Boolean)
+    /** The way from the runner, [metres] along [street], to one end of it, on either side: [line] follows its middle. */
+    private class Access(
+        val street: Int,
+        val metres: Double,
+        val corners: Set<Int>,
+        val line: List<GeoPoint>,
+        val turnsBack: Boolean
+    )
 
     /** @param speed in metres per second */
     fun plan(request: RunRequest, departureMs: Long, speed: Double, waits: LightWaits): RunPlan {
@@ -59,7 +65,7 @@ class RunPlanner(private val graph: StreetGraph) {
         return listOf(true to toStart.asReversed(), false to toEnd).map { (atStart, line) ->
             val ahead = line.zipWithNext(::offset).firstOrNull { it.length > 1 }?.bearing
             val turnsBack = request.course != null && ahead != null && angleBetween(request.course, ahead) > 90
-            Access(graph.cornersBeside(street, atStart), listOf(request.start) + line, turnsBack)
+            Access(street, place.metres, graph.cornersBeside(street, atStart), listOf(request.start) + line, turnsBack)
         }
     }
 
@@ -73,11 +79,21 @@ class RunPlanner(private val graph: StreetGraph) {
         val line = access.line.toMutableList()
         val lights = mutableListOf<LightStop>()
         val reached = mutableListOf<Double>()
+        val drawn = mutableListOf<GeoPoint>()
+        val marks = mutableListOf(0.0 to 0.0)
         for (to in junctions) {
             val crossed = (lights.lastOrNull() ?: request.crossed?.copy(metres = 0.0))
                 ?.takeIf { metres - it.metres <= RoutingConfig.SAME_CROSSING_M }
             val part = planner.plan(corners, to, departureMs + (seconds * 1000).toLong(), speed, waits, crossed = crossed)
                 ?: return null
+            if (drawn.isEmpty()) {
+                // Drawn on the side of the street of the first corner, the one the runner gets to.
+                drawn += graph.access(request.start, access.street, access.metres, part.corners.first())
+                marks += metres to drawn.metres()
+            }
+            val drawnMetres = marks.last().second
+            marks += part.drawn.marks.drop(1).map { (along, drawnAlong) -> along + metres to drawnAlong + drawnMetres }
+            drawn += part.drawn.line.drop(1)
             visited += part.corners.drop(if (visited.isEmpty()) 0 else 1)
             line += part.line
             lights += part.lights.map { it.copy(metres = it.metres + metres) }
@@ -89,6 +105,10 @@ class RunPlanner(private val graph: StreetGraph) {
         // The last point is rarely at a junction either: the end is counted in a straight line.
         val toEnd = metresBetween(line.last(), request.points.last())
         line += request.points.last()
-        return RunPlan.Found(Route(visited, line, metres + toEnd, seconds + toEnd / speed, lights), reached)
+        marks += metres + toEnd to marks.last().second + metresBetween(drawn.last(), request.points.last())
+        drawn += request.points.last()
+        return RunPlan.Found(
+            Route(visited, line, metres + toEnd, seconds + toEnd / speed, lights, Drawn(drawn, marks)), reached
+        )
     }
 }
