@@ -4,13 +4,17 @@ import com.mobilecomputing.manual_data_logger.data.db.CrossingDirection
 import com.mobilecomputing.manual_data_logger.data.db.SignalStatus
 import com.mobilecomputing.manual_data_logger.geo.Vec
 import com.mobilecomputing.manual_data_logger.sensing.Candidate
+import com.mobilecomputing.manual_data_logger.sensing.Crossed
+import com.mobilecomputing.manual_data_logger.sensing.Inferred
 import com.mobilecomputing.manual_data_logger.sensing.Match
 import com.mobilecomputing.manual_data_logger.sensing.Mode
+import com.mobilecomputing.manual_data_logger.sensing.Motion
 import com.mobilecomputing.manual_data_logger.sensing.Nearest
 import com.mobilecomputing.manual_data_logger.sensing.SensingState
 import com.mobilecomputing.manual_data_logger.sensing.crossing
 import com.mobilecomputing.manual_data_logger.sensing.fix
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -75,6 +79,86 @@ class SensingTextTest {
             assertEquals("Cap 225° SO", headingLabel(225))
             assertEquals("Cap inconnu", headingLabel(null))
         }
+    }
+
+    private fun doing(motion: Motion, mode: Mode = Mode.Idle, sinceMs: Long = 0L) = SensingState(
+        running = true, fix = fix(0.0, 0.0), motion = motion, mode = mode, nearest = Nearest(north, 2.0),
+        motionSinceMs = sinceMs
+    )
+
+    private fun SensingState.said(nowMs: Long = 0L, numbers: Map<String, Long> = emptyMap()): String {
+        val status = status(nowMs, numbers)
+        return status.words + status.sinceMs?.let { " · " + formatClock(nowMs - it) }.orEmpty()
+    }
+
+    @Test
+    fun status_timesAWaitAtACrossing() {
+        val waiting = doing(Motion.WAITING, Mode.Detecting(Match.Matched(candidate)), sinceMs = 1_000L)
+        assertEquals("Waiting for the light · 0:23", waiting.said(24_500L))
+        assertEquals("En attente du feu · 0:23", inFrench { waiting.said(24_500L) })
+        // Not facing it yet, or between two crossings: still a wait.
+        assertEquals("Waiting for the light · 0:05", doing(Motion.WAITING, Mode.Detecting(Match.None)).said(5_000L))
+        // Longer than any red: the green that ends it is not taken for the end of one.
+        assertEquals("Stopped · 3:21", waiting.said(202_000L))
+    }
+
+    @Test
+    fun status_timesAStopAwayFromCrossings() {
+        val stopped = doing(Motion.WAITING, Mode.Unmapped(null), sinceMs = 0L)
+        assertEquals("Stopped · 1:05", stopped.said(65_000L))
+        assertEquals("À l'arrêt · 1:05", inFrench { stopped.said(65_000L) })
+        assertEquals("Stopped · 0:09", doing(Motion.WAITING, Mode.Idle).said(9_999L))
+    }
+
+    @Test
+    fun status_saysHowTheUserMoves() {
+        val predicting = Mode.Predicting(north, CrossingDirection.A_TO_B, 120.0, 85.0)
+        val near = Mode.Detecting(Match.Matched(candidate))
+        assertEquals("Walking to a crossing", doing(Motion.WALKING, predicting).said())
+        assertEquals("Running to a crossing", doing(Motion.RUNNING, predicting).said())
+        assertEquals("Walking near a crossing", doing(Motion.WALKING, near).said())
+        assertEquals("Running near a crossing", doing(Motion.RUNNING, near).said())
+        assertEquals("Walking", doing(Motion.WALKING).said())
+        assertEquals("Running", doing(Motion.RUNNING, Mode.Unmapped(null)).said())
+        assertEquals("Crossing the road", doing(Motion.WALKING, near).copy(onCrossing = true).said())
+        assertEquals("In a vehicle", doing(Motion.WALKING).copy(inVehicle = true).said())
+        inFrench {
+            assertEquals("À pied vers un passage piéton", doing(Motion.WALKING, predicting).said())
+            assertEquals("En courant vers un passage piéton", doing(Motion.RUNNING, predicting).said())
+            assertEquals("À pied près d'un passage piéton", doing(Motion.WALKING, near).said())
+            assertEquals("En courant près d'un passage piéton", doing(Motion.RUNNING, near).said())
+            assertEquals("À pied", doing(Motion.WALKING).said())
+            assertEquals("En courant", doing(Motion.RUNNING).said())
+            assertEquals("Traversée en cours", doing(Motion.WALKING, near).copy(onCrossing = true).said())
+            assertEquals("En véhicule", doing(Motion.WALKING).copy(inVehicle = true).said())
+        }
+    }
+
+    @Test
+    fun status_untilTheMotionIsKnown_isTheSummary() {
+        val unknown = doing(Motion.UNKNOWN, Mode.Detecting(Match.Matched(candidate)))
+        assertEquals(unknown.summary(), unknown.said())
+        assertEquals("Finding your position…", SensingState(running = true, motion = Motion.WALKING).said())
+    }
+
+    @Test
+    fun status_saysForAMomentThatAGreenWasInferred() {
+        val crossed = Crossed(north, CrossingDirection.A_TO_B, 0L, 10_000L, 30_000L, 0.9)
+        val green = doing(Motion.WALKING).copy(lastInferred = Inferred(crossed, atMs = 100_000L))
+        assertEquals("Green inferred · Light\u00A0#12", green.said(105_000L, mapOf("north" to 12L)))
+        assertEquals("not numbered yet", "Green inferred", green.said(105_000L))
+        assertEquals("Vert déduit · Feu n°\u00A012", inFrench { green.said(105_000L, mapOf("north" to 12L)) })
+        assertFalse("the detail is about something else", green.status(105_000L, emptyMap()).withDetail)
+        assertEquals("Walking", green.said(100_000L + GREEN_SHOWN_MS))
+    }
+
+    @Test
+    fun formatClock_givesMinutesAndSeconds() {
+        assertEquals("0:00", formatClock(0L))
+        assertEquals("0:59", formatClock(59_999L))
+        assertEquals("1:00", formatClock(60_000L))
+        assertEquals("12:05", formatClock(725_000L))
+        assertEquals("0:00", formatClock(-500L))
     }
 
     @Test

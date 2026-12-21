@@ -34,6 +34,7 @@ class SensingEngine(private val onCrossed: (Crossed) -> Unit) {
     private var walked: Candidate? = null // the crossing last matched, kept while the user walks across it
     private var lastFix: Fix? = null
     private var inferredGreens = 0
+    private var lastInferred: Inferred? = null
     private var lastMs = 0L
 
     var state = SensingState(running = true)
@@ -123,7 +124,12 @@ class SensingEngine(private val onCrossed: (Crossed) -> Unit) {
         setOffs.update(nowMs, fix, currentMotion, motion.sinceMs, signalled)?.let(::report)
 
         release(nowMs)
-        state = SensingState(true, fix, heading, currentMotion, tier, mode, nearest, inferredGreens, riding)
+        state = SensingState(
+            true, fix, heading, currentMotion, tier, mode, nearest, inferredGreens, riding,
+            motionSinceMs = motion.sinceMs,
+            onCrossing = currentMotion.isMoving && !riding && walked?.let { isOn(it, fix) } == true,
+            lastInferred = lastInferred
+        )
         return state
     }
 
@@ -167,6 +173,7 @@ class SensingEngine(private val onCrossed: (Crossed) -> Unit) {
         for (crossed in ready) {
             if (vehicle.byVehicle(crossed)) continue
             inferredGreens++
+            if (nowMs != Long.MAX_VALUE) lastInferred = Inferred(crossed, nowMs)
             onCrossed(crossed)
         }
     }

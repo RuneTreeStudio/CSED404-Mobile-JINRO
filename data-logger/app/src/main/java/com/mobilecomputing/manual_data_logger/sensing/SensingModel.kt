@@ -71,6 +71,9 @@ enum class Tier(val intervalMs: Long, val usesMotionSensors: Boolean) {
 /** A crossing with a signal, and how far its closest point is. */
 data class Nearest(val crossing: Crossing, val distanceMetres: Double)
 
+/** A green passed on at [atMs], which can be up to 2 min after the user [crossed]. */
+data class Inferred(val crossed: Crossed, val atMs: Long)
+
 data class SensingState(
     val running: Boolean = false,
     val fix: Fix? = null,
@@ -80,7 +83,10 @@ data class SensingState(
     val mode: Mode = Mode.Idle,
     val nearest: Nearest? = null,
     val inferredGreens: Int = 0,
-    val inVehicle: Boolean = false // in a bus, a car or on a scooter: no light is inferred then
+    val inVehicle: Boolean = false, // in a bus, a car or on a scooter: no light is inferred then
+    val motionSinceMs: Long = 0L, // when the current motion began: the first step, or the stop
+    val onCrossing: Boolean = false, // walking across the matched crossing, past its near kerb
+    val lastInferred: Inferred? = null
 ) {
     /** The crossing an observation made now belongs to, unless several could be: then the user picks one. */
     val matched: Candidate?

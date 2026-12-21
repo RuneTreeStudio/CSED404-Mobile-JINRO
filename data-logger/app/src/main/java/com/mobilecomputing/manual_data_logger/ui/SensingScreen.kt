@@ -5,10 +5,9 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,18 +41,21 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -70,8 +72,6 @@ import com.mobilecomputing.manual_data_logger.sensing.SensingState
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
-private const val PILL_LINE_MS = 4_000L // each line of the pill stays this long
-private const val PILL_FADE_MS = 600
 private val PILL_WIDTH = 320.dp
 private val GPS_ACTIVE_COLOR = Color(0xFF2E7D32)
 
@@ -204,25 +204,30 @@ private fun Card(title: String, detail: String, buttons: @Composable () -> Unit)
 private fun Prompt(content: @Composable () -> Unit) = FloatingPanel(content = content)
 
 /**
- * What the session is about, in a pill over the map, always two lines and always as wide, so that it stays still. The
- * first line goes slowly from the state to its detail and back; the second always says how GPS is doing, and the
- * heading: the same one as the map's, rounded to 5° so that the compass does not make it flicker.
+ * What the session is about, in a pill over the map, always as wide, so that it stays still. First what the user is
+ * doing, as the phone senses it, then the crossing's detail in the same run of text, which wraps onto a second line
+ * rather than lose words: the user found it confusing when the two took turns. The last line always says how GPS is
+ * doing, and the heading: the same one as the map's, rounded to 5° so that the compass does not make it flicker.
  */
 @Composable
 fun StatusPill(state: SensingState, viewModel: TrafficLightViewModel, modifier: Modifier = Modifier) {
     val lightLog by viewModel.lightLog.collectAsState()
     val lost = state.fix != null && isStale(state.fix)
-    val summary = state.summary()
-    // Once GPS is lost, what it said about the crossings is out of date.
-    val detail = (if (lost) null else state.detail(lightLog.numbers))?.takeIf { it.isNotEmpty() }
-    var showDetail by remember { mutableStateOf(false) }
-    // A new state is shown first; only the switch from one line to the other fades, not each new distance.
-    LaunchedEffect(summary, detail != null) {
-        showDetail = false
-        while (detail != null) {
-            delay(PILL_LINE_MS)
-            showDetail = !showDetail
+    // Ticks on the second of a wait, so that its time never skips one.
+    val now by produceState(SystemClock.elapsedRealtime(), state.motionSinceMs) {
+        while (true) {
+            value = SystemClock.elapsedRealtime()
+            delay(1_000 - (value - state.motionSinceMs).mod(1_000L))
         }
+    }
+    val status = state.status(now, lightLog.numbers)
+    val headline = status.words + status.sinceMs?.let { " · " + formatClock(now - it) }.orEmpty()
+    // Once GPS is lost, what it said about the crossings is out of date.
+    val detail = (if (lost || !status.withDetail) null else state.detail(lightLog.numbers))?.takeIf { it.isNotEmpty() }
+    val headlineStyle = SpanStyle(fontWeight = FontWeight.Bold)
+    val text = buildAnnotatedString {
+        withStyle(headlineStyle) { append(headline) }
+        detail?.let { append(" · $it") }
     }
     val compass = viewModel.compass.collectAsState() // read only below, so the pill does not recompose 30 times a second
     val declination = remember(state.fix?.latitude?.toInt(), state.fix?.longitude?.toInt()) {
@@ -249,17 +254,15 @@ fun StatusPill(state: SensingState, viewModel: TrafficLightViewModel, modifier: 
         shadowElevation = 4.dp
     ) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
-            Crossfade(targetState = showDetail && detail != null, animationSpec = tween(PILL_FADE_MS), label = "pill") {
-                Text(
-                    if (it) detail.orEmpty() else summary,
-                    modifier = Modifier.fillMaxWidth(),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (it) FontWeight.Medium else FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Text(
+                text,
+                modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
             // Each half keeps its place: a new figure only moves its own end.
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Row(

@@ -8,7 +8,10 @@ import com.mobilecomputing.manual_data_logger.sensing.Candidate
 import com.mobilecomputing.manual_data_logger.sensing.Fix
 import com.mobilecomputing.manual_data_logger.sensing.Match
 import com.mobilecomputing.manual_data_logger.sensing.Mode
+import com.mobilecomputing.manual_data_logger.sensing.Motion
+import com.mobilecomputing.manual_data_logger.sensing.SensingConfig
 import com.mobilecomputing.manual_data_logger.sensing.SensingState
+import com.mobilecomputing.manual_data_logger.sensing.isMoving
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -32,6 +35,59 @@ fun SensingState.summary(): String = if (inVehicle) tr("In a vehicle", "En véhi
         "No crossing nearby",
         "Aucun passage à proximité"
     )
+}
+
+/** How long the pill says that a green was inferred. */
+const val GREEN_SHOWN_MS = 10_000L
+
+/**
+ * What the pill says the user is doing, as the phone senses it. The time since [sinceMs], when set, is shown after
+ * [words]; [withDetail] is false when the line under it would say something else.
+ */
+data class Status(val words: String, val sinceMs: Long? = null, val withDetail: Boolean = true)
+
+/**
+ * The first line of the pill. Unlike [summary], it can change every second, so it is not for the notification.
+ *
+ * A stop is a wait for the light where the session is at a crossing, and as long as the app would still take the green
+ * that ends it for the end of a red ([SensingConfig.MAX_RED_WAIT_MS]).
+ *
+ * @param nowMs elapsed realtime, as the engine's times
+ */
+fun SensingState.status(nowMs: Long, numbers: Map<String, Long>): Status {
+    if (fix == null) return Status(findingPosition())
+    lastInferred?.takeIf { nowMs - it.atMs < GREEN_SHOWN_MS }?.let { green ->
+        val light = numbers[green.crossed.crossing.id]?.let { " · " + lightName(it) }.orEmpty()
+        return Status(tr("Green inferred", "Vert déduit") + light, withDetail = false)
+    }
+    if (inVehicle) return Status(summary())
+    if (onCrossing) return Status(tr("Crossing the road", "Traversée en cours"))
+    val running = motion == Motion.RUNNING
+    return when {
+        motion == Motion.WAITING -> {
+            val forTheLight = mode is Mode.Detecting && nowMs - motionSinceMs <= SensingConfig.MAX_RED_WAIT_MS
+            Status(
+                if (forTheLight) tr("Waiting for the light", "En attente du feu") else tr("Stopped", "À l'arrêt"),
+                sinceMs = motionSinceMs
+            )
+        }
+        !motion.isMoving -> Status(summary())
+        mode is Mode.Predicting -> Status(
+            if (running) tr("Running to a crossing", "En courant vers un passage piéton")
+            else tr("Walking to a crossing", "À pied vers un passage piéton")
+        )
+        mode is Mode.Detecting -> Status(
+            if (running) tr("Running near a crossing", "En courant près d'un passage piéton")
+            else tr("Walking near a crossing", "À pied près d'un passage piéton")
+        )
+        else -> Status(if (running) tr("Running", "En courant") else tr("Walking", "À pied"))
+    }
+}
+
+/** A running time, e.g. "0:23" or "3:40". */
+fun formatClock(ms: Long): String {
+    val seconds = (ms / 1000).coerceAtLeast(0)
+    return "%d:%02d".format(uiLocale, seconds / 60, seconds % 60)
 }
 
 fun findingPosition() = tr("Finding your position…", "Recherche de la position…")

@@ -4,6 +4,7 @@ import com.mobilecomputing.manual_data_logger.data.db.CrossingDirection
 import com.mobilecomputing.manual_data_logger.data.db.SignalStatus
 import com.mobilecomputing.manual_data_logger.geo.Vec
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -224,6 +225,28 @@ class SensingEngineTest {
         walker.wait(5)
         assertEquals("north", walker.engine.state.matched?.crossing?.id)
         assertEquals(Tier.AT_CROSSING, walker.engine.state.tier)
+    }
+
+    /** What the status pill says comes from these. */
+    @Test
+    fun state_tellsTheWaitTheCrossingAndTheGreen() {
+        val walker = Walker(corner, Vec(0.0, -60.0), 1, noiseMetres = 0.5)
+        walker.walkTo(Vec(0.0, 0.0))
+        val stopped = walker.nowMs
+        walker.wait(30)
+        assertEquals(Motion.WAITING, walker.engine.state.motion)
+        assertEquals(stopped.toDouble(), walker.engine.state.motionSinceMs.toDouble(), 3_000.0)
+        assertFalse(walker.engine.state.onCrossing)
+
+        walker.walkTo(Vec(0.0, 12.0))
+        assertTrue("half-way across", walker.engine.state.onCrossing)
+        walker.walkTo(Vec(0.0, 40.0))
+        walker.wait(5)
+        assertFalse("past the far kerb", walker.engine.state.onCrossing)
+
+        val green = walker.engine.state.lastInferred!!
+        assertEquals(walker.crossed.single(), green.crossed)
+        assertTrue("passed on once it could be judged", green.atMs >= green.crossed.startedMs)
     }
 
     @Test

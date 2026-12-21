@@ -312,7 +312,7 @@ fun MainContainerScreen(
                         recentre = recentre,
                         modifier = Modifier.fillMaxSize()
                     )
-                    if (tab == AppTab.SENSING && state.running && !route.choosing) {
+                    if ((tab == AppTab.SENSING || tab == AppTab.ROUTES) && state.running && !route.choosing) {
                         StatusPill(
                             state,
                             viewModel,
