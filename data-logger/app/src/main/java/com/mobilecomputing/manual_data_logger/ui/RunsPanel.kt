@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,6 +20,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
+import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -54,7 +57,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mobilecomputing.manual_data_logger.data.db.RunRoute
-import com.mobilecomputing.manual_data_logger.routing.LineCodec
 import com.mobilecomputing.manual_data_logger.routing.TrackState
 import com.mobilecomputing.manual_data_logger.sensing.SensingState
 import kotlinx.coroutines.delay
@@ -62,12 +64,13 @@ import kotlinx.coroutines.delay
 private val RECORD_COLOR = Color(0xFFD84315) // the track's orange, dark enough for white text
 
 /**
- * The Routes sheet, under the full map. Recording a run comes first, then the runs kept to run again, then planning
- * a route. Only one thing at a time.
+ * The Routes sheet, under the full map. Recording a run comes first, then planning a route, then the routes kept to run
+ * again, in a list of their own so that they are not in the way. Only one thing at a time.
  *
- * @param selected the saved run the user looks at, shown whole on the map
+ * @param selected the saved route the user looks at, shown whole on the map
  * @param selectedLights how many lights [selected] goes across, once counted
- * @param listMaxHeight how high the list of saved runs may grow, so the map keeps most of the screen
+ * @param listOpen whether the list of saved routes is shown, in place of the buttons; back from [selected] goes to it
+ * @param listMaxHeight how high the list of saved routes may grow, so the map keeps most of the screen
  * @param onRecord called as a run starts being recorded, once the session is started
  */
 @Composable
@@ -79,6 +82,8 @@ fun RunsPanel(
     selected: RunRoute?,
     selectedLights: Int?,
     onSelect: (RunRoute?) -> Unit,
+    listOpen: Boolean,
+    onListOpen: (Boolean) -> Unit,
     listMaxHeight: Dp,
     onRecord: () -> Unit
 ) {
@@ -99,14 +104,15 @@ fun RunsPanel(
             if (route.running || route.busy) FollowCard(route, routeViewModel, onRecord = null)
             RecordingCard(shown, state, runs)
         }
-        route.choosing -> RoutePanel(route, routeViewModel)
+        route.choosing -> RoutePanel(route, routeViewModel, onSave = runs::savePlanned)
         route.running || route.busy -> FollowCard(route, routeViewModel, onRecord = record)
         selected != null -> SavedRunCard(
             selected,
             selectedLights,
             onRun = {
-                start { routeViewModel.runSaved(selected.name, LineCodec.decode(selected.line)) }
+                start { routeViewModel.runSaved(selected) }
                 onSelect(null)
+                onListOpen(false) // once the run is over, the buttons
             },
             onRename = { runs.rename(selected, it) },
             onDelete = {
@@ -115,50 +121,24 @@ fun RunsPanel(
             },
             onBack = { onSelect(null) }
         )
+        listOpen -> SavedRoutesList(saved, listMaxHeight, onSelect = onSelect, onBack = { onListOpen(false) })
         else -> RunsHome(
-            saved,
-            listMaxHeight,
             onRecord = record,
             onPlan = { start(routeViewModel::choose) },
-            onSelect = onSelect
+            onOpenList = { onListOpen(true) }
         )
     }
 }
 
 /**
- * Where to start: recording first, as a sports tracker does. The buttons lie straight on the map, nearest the thumb; the
- * saved runs get a panel above them once there are some.
+ * Where to start: recording first, as a sports tracker does. The buttons lie straight on the map, nearest the thumb;
+ * the saved routes are one tap away, under their own button, rather than over the map.
  */
 @Composable
-private fun RunsHome(
-    saved: List<RunRoute>,
-    listMaxHeight: Dp,
-    onRecord: () -> Unit,
-    onPlan: () -> Unit,
-    onSelect: (RunRoute) -> Unit
-) {
+private fun RunsHome(onRecord: () -> Unit, onPlan: () -> Unit, onOpenList: () -> Unit) {
     PanelStack {
         // In a pocket, the phone may freeze the app a couple of minutes into the run.
         BatteryExemptionPanel()
-        if (saved.isNotEmpty()) FloatingPanel {
-            Column(Modifier.padding(top = 12.dp, bottom = 4.dp)) {
-                Text(
-                    tr("Usual routes", "Parcours habituels"),
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    style = MaterialTheme.typography.titleSmall
-                )
-                LazyColumn(Modifier.heightIn(max = listMaxHeight)) {
-                    items(saved, key = { it.id }) { run ->
-                        ListItem(
-                            headlineContent = { Text(run.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            supportingContent = { Text(savedRunDetail(run.metres, null, run.createdAt)) },
-                            modifier = Modifier.clickable { onSelect(run) },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-                        )
-                    }
-                }
-            }
-        }
         Button(
             onClick = onRecord,
             modifier = Modifier
@@ -169,17 +149,79 @@ private fun RunsHome(
         ) {
             ButtonLabel(Icons.Rounded.FiberManualRecord, tr("Record a run", "Enregistrer un parcours"))
         }
-        // Filled like the map's own buttons: an outline alone would not read over the streets.
-        Button(
-            onClick = onPlan,
-            modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.surface,
-                contentColor = MaterialTheme.colorScheme.primary
-            ),
-            elevation = floatingButtonElevation()
-        ) {
-            ButtonLabel(Icons.Rounded.TurnRight, tr("Plan a route", "Planifier un parcours"))
+        Row(horizontalArrangement = Arrangement.spacedBy(PANEL_GAP)) {
+            MapButton(Icons.Rounded.TurnRight, tr("Plan a route", "Planifier"), onPlan, Modifier.weight(1f))
+            MapButton(Icons.Rounded.Bookmarks, myRoutesTitle(), onOpenList, Modifier.weight(1f))
+        }
+    }
+}
+
+/** Filled like the map's own buttons: an outline alone would not read over the streets. */
+@Composable
+private fun MapButton(icon: ImageVector, text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Button(
+        onClick = onClick,
+        modifier = modifier,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.primary
+        ),
+        elevation = floatingButtonElevation(),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        ButtonLabel(icon, text)
+    }
+}
+
+/** The routes kept to run again, newest first, recorded or planned. Touching one shows it whole on the map. */
+@Composable
+private fun SavedRoutesList(
+    saved: List<RunRoute>,
+    listMaxHeight: Dp,
+    onSelect: (RunRoute) -> Unit,
+    onBack: () -> Unit
+) {
+    BackHandler(onBack = onBack)
+    FloatingPanel {
+        Column(Modifier.padding(bottom = 4.dp)) {
+            Row(
+                modifier = Modifier.padding(start = 4.dp, end = 16.dp, top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = backLabel())
+                }
+                Text(myRoutesTitle(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            }
+            if (saved.isEmpty()) {
+                Text(
+                    tr(
+                        "No routes yet. Record a run or plan a route, then save it: it will be here.",
+                        "Aucun parcours pour l'instant. Enregistrez une course ou planifiez un parcours, puis gardez-le : il sera ici."
+                    ),
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                LazyColumn(Modifier.heightIn(max = listMaxHeight)) {
+                    items(saved, key = { it.id }) { run ->
+                        ListItem(
+                            leadingContent = {
+                                Icon(
+                                    if (run.planned) Icons.Rounded.TurnRight else Icons.AutoMirrored.Rounded.DirectionsRun,
+                                    contentDescription = if (run.planned) tr("Planned", "Planifié")
+                                    else tr("Recorded", "Enregistré")
+                                )
+                            },
+                            headlineContent = { Text(run.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            supportingContent = { Text(savedRunDetail(run.metres, null, run.createdAt)) },
+                            modifier = Modifier.clickable { onSelect(run) },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -241,12 +283,12 @@ private fun SaveRunCard(track: TrackState, runs: RunsViewModel, onResume: () -> 
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text(tr("Route name", "Nom du parcours")) },
+                label = { Text(routeNameLabel()) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
             Button(onClick = { runs.save(name) }, modifier = Modifier.fillMaxWidth()) {
-                Text(tr("Save as a usual route", "Enregistrer comme parcours habituel"))
+                Text(tr("Save to My routes", "Garder dans Mes parcours"))
             }
         } else {
             // A run needs two positions at least 5 m apart: standing still, or without GPS, there are not.
@@ -323,7 +365,7 @@ private fun FollowCard(route: RouteState, viewModel: RouteViewModel, onRecord: (
     }
 }
 
-/** One saved run, shown whole on the map. */
+/** One saved route, shown whole on the map. Back goes to the list. */
 @Composable
 private fun SavedRunCard(
     route: RunRoute,
@@ -338,10 +380,7 @@ private fun SavedRunCard(
     var deleting by remember(route.id) { mutableStateOf(false) }
     RunCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = tr(
-                "Back",
-                "Retour"
-            )) }
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = backLabel()) }
             Column(Modifier.weight(1f)) {
                 Text(
                     route.name,
@@ -384,7 +423,7 @@ private fun SavedRunCard(
     if (deleting) {
         Confirm(
             title = tr("Delete “${route.name}”?", "Supprimer « ${route.name} » ?"),
-            text = tr("This usual route cannot be recovered.", "Ce parcours habituel ne pourra pas être retrouvé."),
+            text = tr("This route cannot be recovered.", "Ce parcours ne pourra pas être retrouvé."),
             onConfirm = {
                 deleting = false
                 onDelete()

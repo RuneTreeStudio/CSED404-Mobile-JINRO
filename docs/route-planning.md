@@ -328,7 +328,8 @@ classDiagram
 ### Habit routes
 
 Runners keep a few training routes, and new ones are a struggle [1]. So a run recorded in the *Parcours* tab can be
-kept, then run again with the waits foreseen at its lights.
+kept, then run again with the waits foreseen at its lights. A planned route can be kept too (**Garder**), and both are
+listed under **Mes parcours**.
 
 - **Recording.** While a run is recorded, GPS gives a position every second, whatever the distance to the nearest light
   and with the screen off: the slower rates of the session would cut the corners of the path. A position is kept once it
@@ -340,6 +341,12 @@ kept, then run again with the waits foreseen at its lights.
   beyond one side of the middle of the road to beyond the other side, by at least 3 m or 35% of the length of the
   crossing, while within 12 m of it along the road. Walking past on the pavement stays on one side. The same light met
   again within 60 m is one wait, as in the planner. When in doubt, a light is missed rather than invented.
+- **The lights of a planned route** are kept with it, as the planner found them. Found again from its line, they would
+  often be wrong: the planner crosses where its street file does, set back from the crossings at the junction, and on
+  150 routes through Pohang only 66 got their exact lights back (81 of 309 lights missed, 29 invented). The line kept is
+  the one the map showed, along the pavements, and each light is moved to its place on it: a median 0.4 m, at most 13 m,
+  from where the planner had it. Run again, the route is a little longer than planned (it crosses from kerb to kerb), so
+  up to a minute slower over 3 km; the waits are the same.
 - **Running it again.** The recorded line becomes a route with these lights, and `RouteFollower` follows it as any other:
   the same countdown to the best moment to leave, the same waits expected from the real pace. It is never planned again:
   off it, the runner is told so and gets back to it.

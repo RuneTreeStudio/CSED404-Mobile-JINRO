@@ -20,4 +20,27 @@ class LineCodecTest {
         assertEquals("", LineCodec.encode(emptyList()))
         assertEquals(emptyList<GeoPoint>(), LineCodec.decode(""))
     }
+
+    @Test
+    fun theLightsOfARoute_comeBackWithoutTheirWaits() {
+        val lights = listOf(
+            LightStop("osm:way/1583841700", 3, 12.34, 40.0, known = true),
+            LightStop("local:cd2a3a05-826d-5c35-a58b-61be1cc5f370", -1, 812.0, 0.0, known = false)
+        )
+        val text = LightsCodec.encode(lights)
+        assertEquals("12.3 osm:way/1583841700;812.0 local:cd2a3a05-826d-5c35-a58b-61be1cc5f370", text)
+        assertEquals(
+            listOf(
+                LightStop("osm:way/1583841700", -1, 12.3, 0.0, known = false),
+                LightStop("local:cd2a3a05-826d-5c35-a58b-61be1cc5f370", -1, 812.0, 0.0, known = false)
+            ),
+            LightsCodec.decode(text)
+        )
+    }
+
+    @Test
+    fun aRouteWithoutLights_keepsAnEmptyList() {
+        assertEquals("", LightsCodec.encode(emptyList()))
+        assertEquals(emptyList<LightStop>(), LightsCodec.decode(""))
+    }
 }

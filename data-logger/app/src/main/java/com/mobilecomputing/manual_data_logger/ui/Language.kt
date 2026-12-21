@@ -51,3 +51,5 @@ fun confirmLabel() = tr("Confirm", "Valider")
 fun stopLabel() = tr("Stop", "Arrêter")
 
 fun backToListLabel() = tr("Back to the list", "Revenir à la liste")
+
+fun backLabel() = tr("Back", "Retour")

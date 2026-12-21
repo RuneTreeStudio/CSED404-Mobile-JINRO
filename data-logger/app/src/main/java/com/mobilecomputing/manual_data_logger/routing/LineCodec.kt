@@ -14,3 +14,17 @@ object LineCodec {
             GeoPoint(lat.toDouble(), lon.toDouble())
         }
 }
+
+/** The lights of a route as text, "metres id;metres id", in order along its line. */
+object LightsCodec {
+    fun encode(lights: List<LightStop>): String =
+        lights.joinToString(";") { String.format(Locale.ROOT, "%.1f %s", it.metres, it.lightId) }
+
+    /** Their waits are not kept: they are foreseen again for each run. */
+    fun decode(text: String): List<LightStop> =
+        if (text.isEmpty()) emptyList()
+        else text.split(';').map { entry ->
+            val (metres, id) = entry.split(' ', limit = 2)
+            LightStop(id, -1, metres.toDouble(), 0.0, known = false)
+        }
+}

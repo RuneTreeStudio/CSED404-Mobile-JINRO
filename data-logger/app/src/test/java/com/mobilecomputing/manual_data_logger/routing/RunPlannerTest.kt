@@ -87,9 +87,8 @@ class RunPlannerTest {
         assertEquals(RunPlan.OffTheMap, planner.plan(request, 0, SPEED) { _, _ -> 0.0 })
     }
 
-    @Test
-    fun theWayToTheFirstCorner_isOnItsSideOfTheStreet() {
-        // The same streets, where one walks 3 m from the middle of the small ones and 10 m from the middle of the road.
+    /** The same streets, where one walks 3 m from the middle of the small ones and 10 m from the middle of the road. */
+    private val withPavements = run {
         val junctions = listOf(west, middle, east, point(0.0, 300.0), point(0.0, -300.0))
         val streets = listOf(0 to 1, 1 to 2, 1 to 3, 1 to 4).map { (a, b) ->
             val road = b >= 3
@@ -99,9 +98,13 @@ class RunPlannerTest {
                 listOf(junctions[a], junctions[b]), offset = if (road) 10.0 else 3.0
             )
         }
+        RunPlanner(StreetGraph(junctions, streets))
+    }
+
+    @Test
+    fun theWayToTheFirstCorner_isOnItsSideOfTheStreet() {
         val start = point(-100.0, 20.0)
-        val plan = RunPlanner(StreetGraph(junctions, streets))
-            .plan(RunRequest(start, listOf(east)), 0, SPEED) { _, _ -> 0.0 } as RunPlan.Found
+        val plan = withPavements.plan(RunRequest(start, listOf(east)), 0, SPEED) { _, _ -> 0.0 } as RunPlan.Found
         val drawn = plan.route.drawn.line
         val local = drawn.map { offset(middle, it) }
 
@@ -115,5 +118,24 @@ class RunPlannerTest {
         assertEquals(420.0, plan.route.metres, 5.0)
         assertEquals(120.0, plan.route.lights.single().metres, 5.0)
         assertEquals(drawn.metres(), plan.route.drawnMetres(plan.route.metres), 0.5)
+    }
+
+    @Test
+    fun aSavedRoute_isTheLineShown_withTheLightsOfThePlan() {
+        val start = point(-100.0, 20.0)
+        val route = (withPavements.plan(RunRequest(start, listOf(east)), 0, SPEED) { _, _ -> 40.0 } as RunPlan.Found).route
+        val saved = route.toSaved()
+
+        assertEquals(route.drawn.line, saved.line)
+        assertEquals(saved.line.metres(), saved.metres, 0.1)
+        assertEquals(listOf("light"), saved.lights.map { it.lightId })
+        // Where the line shown crosses the road, beside the junction, not where the middle of the streets does.
+        val place = offset(middle, saved.line.cutAt(saved.lights.single().metres).first.last())
+        assertEquals(0.0, place.x, 1.0)
+        assertEquals(3.0, abs(place.y), 1.0)
+        // Run again, it waits there as planned.
+        val timed = timed(saved, 0, SPEED) { _, _ -> 40.0 }
+        assertEquals(route.waitSeconds, timed.waitSeconds, 0.01)
+        assertTrue(timed.lights.all { it.known })
     }
 }

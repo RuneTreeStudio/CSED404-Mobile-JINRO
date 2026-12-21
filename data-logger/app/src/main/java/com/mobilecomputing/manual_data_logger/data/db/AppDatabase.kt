@@ -8,7 +8,7 @@ import androidx.room.withTransaction
 
 @Database(
     entities = [TrafficLightPoint::class, Crossing::class, InferredGreen::class, TrafficLight::class, RunRoute::class],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {

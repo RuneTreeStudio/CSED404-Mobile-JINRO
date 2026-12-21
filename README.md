@@ -41,8 +41,8 @@ flowchart LR
 | **Status** | Works | Works, not yet compared with a real light | 3.1 and a first part of 3.2 are in the app, not yet tried on a real run |
 
 The app has a single screen: a map of the user and the lights, with a sheet under it for each button of the bottom
-bar. *Suivi* starts a session and records the lights. *Parcours* records a run, keeps it as a habit route to run again,
-and plans a route. *Réglages* holds the exchanges with the cloud and the list of the lights logged: touching one, or one
+bar. *Suivi* starts a session and records the lights. *Parcours* records a run or plans a route, and keeps either as a habit route
+to run again, under *Mes parcours*. *Réglages* holds the exchanges with the cloud and the list of the lights logged: touching one, or one
 of its states, shows it on the map with its details in the sheet, which can be pulled up to see more.
 
 The user starts and stops a session from *Suivi*. It runs in a foreground service, so it continues
@@ -235,8 +235,9 @@ moment to leave in the next minute, and plans again if the runner leaves more th
 
 **Habit routes.** The *Parcours* tab first records a run, as a sports tracker does: the path is drawn on the map with the
 distance, time and average pace, GPS stays at one position a second even with the screen off, and the run can be
-paused. Once finished, it can be kept under a name as a habit route. **Courir ce parcours** follows it again as it was
-run, with the lights it went across and the wait expected at each, the same countdown to the best moment to leave, and
+paused. Once finished, it can be kept under a name as a habit route, as can a planned route with **Garder**. They are
+listed under **Mes parcours**, beside **Planifier**, rather than over the map. **Courir ce parcours** follows one again as it was
+run or planned, with the lights it went across and the wait expected at each, the same countdown to the best moment to leave, and
 the runner's real pace. It is never planned again: off it, the runner is told so. These runs are location traces, so they
 stay on the phone.
 

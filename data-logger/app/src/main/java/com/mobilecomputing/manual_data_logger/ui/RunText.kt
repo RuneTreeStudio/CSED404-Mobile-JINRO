@@ -27,11 +27,23 @@ fun averagePace(metres: Double, ms: Long): String? =
 fun runSummary(metres: Double, ms: Long): String =
     listOfNotNull(formatDistance(metres), formatDuration(ms), averagePace(metres, ms)).joinToString(" · ")
 
+/** Where the routes kept to run again are, recorded or planned. */
+fun myRoutesTitle() = tr("My routes", "Mes parcours")
+
+fun routeNameLabel() = tr("Route name", "Nom du parcours")
+
 /** What a run is called until the user names it, e.g. "Run on 20 Dec at 07:30". Saved in the language of the moment. */
 fun defaultRunName(epochMs: Long, zone: TimeZone = TimeZone.getDefault()): String {
     val day = shortDate(epochMs, zone)
     val time = SimpleDateFormat("HH:mm", Locale.ROOT).apply { timeZone = zone }.format(Date(epochMs))
     return tr("Run on $day at $time", "Course du $day à $time")
+}
+
+/** What a planned route is called until the user names it, e.g. "Route planned on 20 Dec at 07:30". */
+fun defaultPlannedName(epochMs: Long, zone: TimeZone = TimeZone.getDefault()): String {
+    val day = shortDate(epochMs, zone)
+    val time = SimpleDateFormat("HH:mm", Locale.ROOT).apply { timeZone = zone }.format(Date(epochMs))
+    return tr("Route planned on $day at $time", "Parcours prévu le $day à $time")
 }
 
 /** e.g. "20 Dec" or "20 déc." */

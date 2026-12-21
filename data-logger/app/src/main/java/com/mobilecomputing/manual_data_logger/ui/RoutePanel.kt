@@ -1,45 +1,67 @@
 package com.mobilecomputing.manual_data_logger.ui
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.BookmarkAdded
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mobilecomputing.manual_data_logger.data.location.GpsClock
+import com.mobilecomputing.manual_data_logger.routing.Route
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 private const val PACE_STEP_S = 15
+private val COMPACT_BUTTON = PaddingValues(horizontal = 16.dp, vertical = 8.dp) // four buttons on one line, in French too
 
-/** Under the map while the user chooses a route, in place of the panel to record lights. */
+/**
+ * Under the map while the user chooses a route, in place of the panel to record lights.
+ *
+ * @param onSave keeps the route under a name, to run it again as it is
+ */
 @Composable
-fun RoutePanel(state: RouteState, viewModel: RouteViewModel) {
+fun RoutePanel(state: RouteState, viewModel: RouteViewModel, onSave: (String, Route) -> Unit) {
     BackHandler(onBack = viewModel::stopChoosing)
+    val context = LocalContext.current
+    val route = state.route.takeIf { !state.busy } // while it is planned again, the one shown is no longer the one asked
+    var naming by remember { mutableStateOf(false) }
+    var kept by remember { mutableStateOf<Route?>(null) } // the route last saved, not to be saved twice
+    val saved = route != null && route === kept
 
     FloatingPanel {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -66,15 +88,53 @@ fun RoutePanel(state: RouteState, viewModel: RouteViewModel) {
                 TextButton(onClick = viewModel::clear) {
                     Text(if (state.points.isEmpty()) cancelLabel() else tr("Clear", "Effacer"))
                 }
-                TextButton(onClick = viewModel::removeLastPoint, enabled = state.points.isNotEmpty()) {
-                    Text(tr("Remove the point", "Retirer le point"))
+                IconButton(onClick = viewModel::removeLastPoint, enabled = state.points.isNotEmpty()) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.Undo,
+                        contentDescription = tr("Remove the last point", "Retirer le dernier point")
+                    )
                 }
                 Spacer(Modifier.weight(1f))
-                Button(onClick = viewModel::leaveNow, enabled = state.route != null && !state.busy) {
+                OutlinedButton(
+                    onClick = { naming = true },
+                    enabled = route != null && !saved,
+                    contentPadding = COMPACT_BUTTON
+                ) {
+                    ButtonLabel(
+                        if (saved) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd,
+                        if (saved) tr("Saved", "Gardé") else saveLabel()
+                    )
+                }
+                Button(onClick = viewModel::leaveNow, enabled = route != null, contentPadding = COMPACT_BUTTON) {
                     Text(tr("Start", "Partir"))
                 }
             }
         }
+    }
+
+    if (naming && route != null) {
+        var name by rememberSaveable { mutableStateOf(defaultPlannedName(GpsClock.nowMs())) }
+        AlertDialog(
+            onDismissRequest = { naming = false },
+            title = { Text(tr("Save this route", "Garder ce parcours")) },
+            text = {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(routeNameLabel()) },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onSave(name, route)
+                    kept = route
+                    naming = false
+                    Toast.makeText(context, tr("Saved to My routes", "Gardé dans Mes parcours"), Toast.LENGTH_SHORT).show()
+                }) { Text(saveLabel()) }
+            },
+            dismissButton = { TextButton(onClick = { naming = false }) { Text(cancelLabel()) } }
+        )
     }
 }
 
@@ -157,3 +217,6 @@ private fun clock(epochMs: Long) = SimpleDateFormat("HH:mm", Locale.ROOT).format
 fun planningRoute() = tr("Planning the route…", "Calcul du parcours…")
 
 fun finishLabel() = tr("Finish", "Terminer")
+
+/** "Garder": "Enregistrer" is to record a run. */
+private fun saveLabel() = tr("Save", "Garder")

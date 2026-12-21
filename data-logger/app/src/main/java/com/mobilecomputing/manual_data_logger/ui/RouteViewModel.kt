@@ -6,12 +6,16 @@ import androidx.lifecycle.viewModelScope
 import com.mobilecomputing.manual_data_logger.data.cloud.CycleDownload
 import com.mobilecomputing.manual_data_logger.data.db.AppDatabase
 import com.mobilecomputing.manual_data_logger.data.db.Crossing
+import com.mobilecomputing.manual_data_logger.data.db.RunRoute
 import com.mobilecomputing.manual_data_logger.data.location.GpsClock
 import com.mobilecomputing.manual_data_logger.routing.Ahead
 import com.mobilecomputing.manual_data_logger.routing.CycleWaits
 import com.mobilecomputing.manual_data_logger.routing.Departure
 import com.mobilecomputing.manual_data_logger.routing.GeoPoint
 import com.mobilecomputing.manual_data_logger.routing.LightLine
+import com.mobilecomputing.manual_data_logger.routing.LightStop
+import com.mobilecomputing.manual_data_logger.routing.LightsCodec
+import com.mobilecomputing.manual_data_logger.routing.LineCodec
 import com.mobilecomputing.manual_data_logger.routing.LightWaits
 import com.mobilecomputing.manual_data_logger.routing.PaceMeter
 import com.mobilecomputing.manual_data_logger.routing.Route
@@ -55,7 +59,7 @@ import kotlin.math.abs
  * @property plannedSpeed what [route] was planned with, in metres per second: the chosen pace, then the real one
  * @property replanned true for a moment after the runner left the route or changed pace, and got another one
  * @property problem why there is no route
- * @property habit the name of the saved run being run again, which is followed as it is, never planned again
+ * @property habit the name of the saved route being run again, which is followed as it is, never planned again
  */
 data class RouteState(
     val choosing: Boolean = false,
@@ -146,20 +150,21 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Follows a saved run as it was recorded, with the waits foreseen at the lights it goes across, from the best moment
-     * to leave in the next minute.
+     * Follows a saved route as it was recorded or planned, with the waits foreseen at the lights it goes across, from
+     * the best moment to leave in the next minute.
      */
-    fun runSaved(name: String, line: List<GeoPoint>) {
+    fun runSaved(saved: RunRoute) {
         clear()
+        val line = LineCodec.decode(saved.line)
         if (line.size < 2) return
         pace = PaceMeter()
-        _state.update { it.copy(running = true, busy = true, habit = name) }
+        _state.update { it.copy(running = true, busy = true, habit = saved.name) }
         planning = viewModelScope.launch {
             val crossings = AppDatabase.getDatabase(getApplication()).crossingDao().getAllFlow().first()
             loadWaits()
             val speed = _state.value.speed
             val (departureMs, route) = withContext(Dispatchers.Default) {
-                val route = fixedRoute(line, lightsAlong(line, crossings.lightLines()))
+                val route = fixedRoute(line, saved.lightsOn(line, crossings))
                 Departure.best(GpsClock.nowMs(), { timed(route, it, speed, waits) }, { it })!!
             }
             plannedAtMs = departureMs
@@ -338,6 +343,10 @@ class RouteViewModel(application: Application) : AndroidViewModel(application) {
         const val NOTICE_MS = 8_000L
     }
 }
+
+/** The lights [line], the line of this route, goes across: kept with a planned route, found from it for a recorded run. */
+fun RunRoute.lightsOn(line: List<GeoPoint>, crossings: List<Crossing>): List<LightStop> =
+    lights?.let(LightsCodec::decode) ?: lightsAlong(line, crossings.lightLines())
 
 /** The crossings with a light, as the planner of a saved run sees them. */
 fun List<Crossing>.lightLines(): List<LightLine> =

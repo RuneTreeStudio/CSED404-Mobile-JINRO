@@ -40,6 +40,12 @@ class RunTextTest {
     }
 
     @Test
+    fun aPlannedRouteIsNamedAfterWhenItWasPlanned() {
+        assertEquals("Route planned on 20 Dec at 07:30", defaultPlannedName(morning, seoul))
+        assertEquals("Parcours prévu le 20 déc. à 07:30", inFrench { defaultPlannedName(morning, seoul) })
+    }
+
+    @Test
     fun aSavedRun_saysHowLongItIsAndItsLights() {
         assertEquals("4.2 km · 3 lights · 20 Dec", savedRunDetail(4_200.0, 3, morning, seoul))
         assertEquals("850 m · 1 light · 20 Dec", savedRunDetail(850.0, 1, morning, seoul))

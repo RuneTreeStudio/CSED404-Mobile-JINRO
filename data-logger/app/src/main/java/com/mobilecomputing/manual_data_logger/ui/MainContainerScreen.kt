@@ -64,7 +64,6 @@ import com.mobilecomputing.manual_data_logger.data.db.SignalStatus
 import com.mobilecomputing.manual_data_logger.data.db.TrafficLightPoint
 import com.mobilecomputing.manual_data_logger.data.location.GpsClock
 import com.mobilecomputing.manual_data_logger.routing.LineCodec
-import com.mobilecomputing.manual_data_logger.routing.lightsAlong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -114,6 +113,7 @@ fun MainContainerScreen(
     var fromList by remember { mutableStateOf(false) }
     var lightFrom by remember { mutableStateOf(AppTab.SENSING) } // where back goes from one light
     var selectedRunId by remember { mutableStateOf<Long?>(null) }
+    var runListOpen by remember { mutableStateOf(false) } // the saved routes, in the Routes tab
     var recentre by remember { mutableIntStateOf(0) } // a new value centres the map on the user
     var panelsHeight by remember { mutableIntStateOf(0) } // in pixels, 0 when no panel is shown
     var askedId by remember { mutableStateOf<String?>(null) }
@@ -150,7 +150,8 @@ fun MainContainerScreen(
     val selectedLights by produceState<Int?>(null, selectedLine, crossings) {
         value = null
         val line = selectedLine ?: return@produceState
-        value = withContext(Dispatchers.Default) { lightsAlong(line, crossings.lightLines()).size }
+        val run = selectedRun ?: return@produceState
+        value = withContext(Dispatchers.Default) { run.lightsOn(line, crossings).size }
     }
     val placing = tab == AppTab.ROUTES && route.choosing
 
@@ -251,7 +252,7 @@ fun MainContainerScreen(
                 if (panelsHeight == 0) 0.dp else (panelsHeightDp + PANEL_MARGIN).coerceAtMost(halfHeight),
                 label = "panels"
             )
-            val runListHeight = maxHeight * 0.3f
+            val runListHeight = maxHeight * 0.4f
             val sheetHeight by animateDpAsState(if (full) maxHeight * 0.85f else maxHeight * 0.5f, label = "sheet")
             // The panels lie over the map, which keeps its size and its buttons where they are.
             Box(Modifier.fillMaxSize()) {
@@ -356,6 +357,8 @@ fun MainContainerScreen(
                         selected = selectedRun,
                         selectedLights = selectedLights,
                         onSelect = { selectedRunId = it?.id },
+                        listOpen = runListOpen,
+                        onListOpen = { runListOpen = it },
                         listMaxHeight = runListHeight,
                         onRecord = { recentre++ }
                     )

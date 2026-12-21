@@ -66,9 +66,20 @@ fun lightsAlong(line: List<GeoPoint>, lights: List<LightLine>): List<LightStop> 
 
 private const val NEAR_DEGREES = 0.001 // about 110 m north, 90 m east in Korea: more than any crossing and its reach
 
-/** A recorded run, to follow like a planned route. Its time and waits come from [timed]. */
+/** A saved run, to follow like a planned route. Its time and waits come from [timed]. */
 fun fixedRoute(line: List<GeoPoint>, lights: List<LightStop>): Route =
     Route(emptyList(), line, line.metres(), 0.0, lights)
+
+/**
+ * A planned route as it is kept, to be followed as it is: along the line the map showed, on the pavements, with the
+ * lights the planner found moved to their place on it. Lights and progress are then both measured along that one line.
+ * [lightsAlong] would not find them again: the planner crosses where its streets do, set back from the crossings.
+ */
+fun Route.toSaved(): Route = fixedRoute(
+    drawn.line,
+    lights.map { it.copy(corner = -1, metres = drawnMetres(it.metres), waitSeconds = 0.0, known = false) }
+        .sortedBy { it.metres }
+)
 
 /** [route] for a departure at [departureMs], at [speed] metres per second, with the waits foreseen at its lights. */
 fun timed(route: Route, departureMs: Long, speed: Double, waits: LightWaits): Route {
